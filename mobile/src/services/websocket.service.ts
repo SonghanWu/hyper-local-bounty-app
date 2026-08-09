@@ -46,7 +46,11 @@ class WebSocketService {
       // Create socket connection
       this.socket = io(BACKEND_URL, {
         auth: { token },
-        transports: ['websocket'],
+        // Allow polling as a fallback: websocket-only had no recovery path, so
+        // any upgrade hiccup behind the ALB caused a permanent "transport error"
+        // reconnect loop. Socket.io still prefers websocket and upgrades to it
+        // when available; polling only kicks in if the websocket transport fails.
+        transports: ['websocket', 'polling'],
         reconnection: true,
         reconnectionDelay: 1000,
         reconnectionDelayMax: 5000,

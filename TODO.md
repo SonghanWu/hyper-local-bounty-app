@@ -1,5 +1,59 @@
 # TODO - Future Enhancements
 
+> Priority order as of 2026-08-09: §0.1 (production keeps breaking every 7 days) → §9 content
+> moderation and §5 email verification (both needed before a public launch) → §8 Stripe (needed
+> before real money) → everything else.
+
+## 0.1. Auto-redeploy on RDS secret rotation ⚠️ PRODUCTION BUG
+
+**Status:** Not fixed. Recovered manually on 2026-08-09 by forcing a new deployment.
+
+**Problem:** `DB_PASSWORD` comes from the RDS-managed secret `rds!cluster-7ba3d496-...`, which
+rotates automatically **every 7 days**. ECS injects secrets as environment variables **at container
+start**, so a running task keeps whatever password it read on boot. After the first rotation the
+task can no longer authenticate and every database-backed endpoint returns 500:
+
+```
+ERROR [ExceptionsHandler] password authentication failed for user "bounty_user"
+```
+
+`/health` does not touch the database, so it — and therefore the ALB health check and the ECS
+service status — stay green throughout. The outage is completely silent.
+
+This happened in production: the task started 2026-07-22 and the API was broken from roughly
+2026-07-24 until 2026-08-09, with no alarm firing. **Any deployment older than 7 days is broken.**
+
+**Immediate recovery:**
+```bash
+aws ecs update-service --cluster pingig-cluster --service pingig-service --force-new-deployment
+```
+
+**Permanent fix (chosen approach):** an EventBridge rule that watches for the Secrets Manager
+rotation event on this secret and triggers `ecs update-service --force-new-deployment` automatically.
+
+**Steps:**
+1. Create an EventBridge rule matching source `aws.secretsmanager`, detail-type
+   `AWS Service Event via CloudTrail`, event name `RotationSucceeded`, filtered to the
+   `rds!cluster-7ba3d496-...` secret ARN. (CloudTrail must be enabled in the account for this
+   event to be delivered — verify before relying on it.)
+2. Target a small Lambda (or an EventBridge → ECS API target) that calls
+   `UpdateService` with `forceNewDeployment: true` on `pingig-cluster` / `pingig-service`.
+3. Give the target role `ecs:UpdateService` on the service, plus `iam:PassRole` if it needs it.
+4. Test by rotating the secret manually (`aws secretsmanager rotate-secret`) and confirming a new
+   deployment starts and `POST /auth/login` still works afterwards.
+
+**Also worth doing regardless:**
+- Add a **database-backed** health endpoint (e.g. `/health/deep` running `SELECT 1`) and point a
+  CloudWatch alarm at it, so this class of failure is detected instead of silently persisting.
+- The ALB target group health check should use that deep endpoint, so a task that cannot reach the
+  database is replaced rather than kept in service.
+
+**Alternatives considered:** RDS IAM database authentication (cleanest — no password at all, but
+requires changing the backend connection logic and IAM policies), or having the app read the secret
+from Secrets Manager at runtime and re-read it on connection failure.
+
+---
+
 ## 0. DNS Migration to Route 53
 
 **Why:** pin-gig.com DNS is currently managed by Vercel, which causes friction every time we need to add AWS-related records (ACM, ALB, SES, CloudFront, etc.). Moving to Route 53 centralizes all DNS management inside AWS.

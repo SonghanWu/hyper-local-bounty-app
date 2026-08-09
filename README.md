@@ -48,27 +48,49 @@ The API will be available at `http://localhost:3000`
 
 ### Mobile App Setup
 
+The app uses native modules (`react-native-maps`, `expo-notifications`, `expo-dev-client`), so
+**Expo Go will not run it**. You need a development build.
+
 ```bash
 cd mobile
 
 # Install dependencies
 npm install
 
-# Start Expo development server
-npx expo start
+# Build and launch the dev client (first run compiles native code and takes a while)
+npm run ios       # → expo run:ios
+npm run android   # → expo run:android
+
+# On later runs, when no native dependency changed, the JS bundler alone is enough
+npx expo start --dev-client
 ```
 
-#### Important: IP Address Configuration
+`npm run android` needs `GOOGLE_MAPS_ANDROID_API_KEY` in `mobile/.env.local`; `app.config.js`
+injects it at build time so the key stays out of version control.
 
-**Problem**: When testing on a physical device (not simulator), the mobile app needs your computer's local IP address to connect to the backend.
+#### Choosing which backend the app talks to
 
-**Quick Fix**: Run this command whenever your IP changes:
+`mobile/config/api.config.ts` has two switches:
+
+```ts
+const IS_PRODUCTION = true;   // false → local backend
+const USE_LOCALHOST = false;  // true  → localhost (iOS simulator only)
+```
+
+With `IS_PRODUCTION = true` the app talks to `https://api.pin-gig.com`. For local development
+against a physical device, set `IS_PRODUCTION = false`, leave `USE_LOCALHOST = false`, and point
+the app at your machine's LAN IP:
 
 ```bash
-./update-ip.sh
+./update-ip.sh   # detects your WiFi IP and writes it into mobile/config/api.config.ts
 ```
 
-This script will automatically detect your WiFi IP and update `mobile/config/api.config.ts`.
+#### Do not put this repo in a cloud-synced folder
+
+Keep the project out of iCloud-synced `Desktop`/`Documents` (and Dropbox/OneDrive/Google Drive).
+iCloud creates duplicate `... 2.xcodeproj` files that EAS and Xcode pick up by mistake, and its
+real-time sync contends with the thousands of files a CocoaPods + Xcode build writes, which hangs
+the build. `~/Projects` or similar is fine.
 
 ---
 
@@ -175,7 +197,33 @@ This script will automatically detect your WiFi IP and update `mobile/config/api
   - Deep linking: tapping notification opens order detail
   - Notification permissions requested after login
 
-### Phase 5 🚧 Next: Real-time Chat (1-on-1 per Order)
+### Phase 5 ✅ Complete: Real-time Chat (1-on-1 per Order)
+
+- Socket.io chat gateway with one room per order (room ID = order ID)
+  - `join_chat` / `leave_chat` / `send_message` / `typing` events
+  - Access control: only the order's requester and helper can join a room
+- Message persistence in PostgreSQL (`chat_messages` table: orderId, senderId, message, createdAt)
+- Message history API: `GET /chat/:orderId/messages`
+- Mobile ChatScreen built on `react-native-gifted-chat`
+  - Loads history over REST, then streams live messages over WebSocket
+  - Typing indicator
+
+### Phase 6 ✅ Complete: Production Deployment (AWS)
+
+- Backend runs on **AWS ECS Fargate** (`us-east-1`), fronted by an **ALB** with **ACM** TLS
+  - Cluster `pingig-cluster`, service `pingig-service`, task family `pingig-app`
+  - Public API: `https://api.pin-gig.com`
+- **Aurora PostgreSQL Serverless v2** (`pingig-db`) with PostGIS
+- **ElastiCache Serverless Redis** (TLS enabled in production)
+- **CI/CD** via GitHub Actions (`.github/workflows/deploy.yml`), triggered on push to `main`:
+  integration tests → build & push image to ECR → register task definition → run one-off
+  migration task on the *new* image → update the ECS service
+- Marketing site + privacy policy (`website/`) deployed on **Vercel** at `https://pin-gig.com`
+  (privacy URL for App Store: `https://pin-gig.com/privacy`)
+- Mobile app configured for **EAS Build**; local iOS/Android development uses a
+  **dev client** (`npm run ios` → `expo run:ios`)
+
+See [Production Operations](#production-operations) for the deployment topology and known gotchas.
 
 ---
 
@@ -484,6 +532,78 @@ if (userBalance < rewardAmount) {
 
 ---
 
+## Production Operations
+
+### Topology
+
+| Component | Where it runs |
+|---|---|
+| API (NestJS) | ECS Fargate — cluster `pingig-cluster`, service `pingig-service`, task family `pingig-app` |
+| Ingress | ALB `pingig-alb` + ACM certificate → `https://api.pin-gig.com` |
+| Database | Aurora PostgreSQL Serverless v2 `pingig-db` (PostGIS), user `bounty_user` |
+| Cache / geo | ElastiCache Serverless Redis (TLS in production) |
+| Images | ECR, built and pushed by GitHub Actions |
+| Config | `DB_HOST` / `DB_DATABASE` / `REDIS_HOST` from SSM Parameter Store; `DB_USERNAME` / `DB_PASSWORD` / `JWT_SECRET` from Secrets Manager |
+| Logs | CloudWatch group `/ecs/pingig-app`, stream `ecs/pingig-app/<taskId>` |
+| Marketing site | Vercel project `website` → `https://pin-gig.com` |
+
+### Deploying
+
+Push to `main`. The pipeline runs integration tests, builds the image, registers a new task
+definition revision, runs migrations **on that new revision**, and then updates the service.
+
+To run a one-off task (migration or diagnostic) by hand:
+
+```bash
+aws ecs run-task --cluster pingig-cluster --task-definition pingig-app:<rev> \
+  --launch-type FARGATE --network-configuration \
+  'awsvpcConfiguration={subnets=[...],securityGroups=[sg-00033e9c0f871ae51],assignPublicIp=ENABLED}'
+```
+
+### Known gotchas
+
+**1. PostGIS must be created by a migration.**
+Nearby-order and nearby-user queries use PostGIS (`ST_MakePoint` / `ST_DWithin` / `::geography`).
+Local and CI use the `postgis/postgis` Docker image, which ships the extension preinstalled, so
+CI passes even when production is broken — Aurora does **not** install it automatically. Migration
+`1780000000000-EnablePostgisAndSpatialIndex` creates the extension plus the GiST indexes
+`IDX_orders_geog` / `IDX_users_geog`. Symptom if missing: 500 with `type "geography" does not exist`.
+
+**2. The migration step must use the task definition from the current build.**
+If the migration one-off task runs against family `pingig-app` (i.e. the *previous* deploy's image),
+a migration added in the same commit is silently skipped — `migration:run` finds nothing pending and
+exits 0. The workflow therefore renders → registers → migrates on the new revision → deploys.
+
+**3. The RDS master secret rotates every 7 days; running tasks do not pick it up.**
+`DB_PASSWORD` comes from the RDS-managed secret `rds!cluster-...`, and ECS injects secrets as
+environment variables **at container start**. When the secret rotates, a long-running task keeps the
+old password and every database-backed endpoint starts returning 500. `/health` does not touch the
+database, so both it and the ALB health check stay green — the outage is silent.
+
+Symptom in CloudWatch: `password authentication failed for user "bounty_user"`.
+
+Immediate recovery:
+
+```bash
+aws ecs update-service --cluster pingig-cluster --service pingig-service --force-new-deployment
+```
+
+This is why any deployment older than 7 days will have a broken API. See TODO.md §0.1 for the
+permanent fix (EventBridge rule on the rotation event → automatic redeployment).
+
+### Health checks
+
+```bash
+curl https://api.pin-gig.com/health                              # does NOT touch the database
+curl -X POST https://api.pin-gig.com/auth/login \
+  -H 'Content-Type: application/json' \
+  -d '{"identifier":"...","password":"..."}'                     # does touch the database
+```
+
+Always check a database-backed endpoint, not just `/health`, when verifying a deploy.
+
+---
+
 ## Testing
 
 ### Run All Tests
@@ -492,7 +612,8 @@ cd /path/to/project
 bash tests/run-all-tests.sh
 ```
 
-This runs 6 test suites covering Phases 2, 3, and 4.
+This runs 7 test suites covering Phases 2 through 5. The suites assume a backend on
+`http://localhost:3000` unless the individual script says otherwise.
 
 ### Test Coverage
 
@@ -507,6 +628,22 @@ This runs 6 test suites covering Phases 2, 3, and 4.
 **Phase 4 Tests:**
 5. Virtual wallet (Balance $100, transfers with 10% fee, order payments)
 6. User profile (Name/password updates with verification)
+
+**Phase 5 Tests:**
+7. Chat (room access control, message persistence, history API)
+
+### Standalone diagnostics
+
+`tests/test-websocket-transports.js` is a transport-level regression check for the Socket.io
+client configuration. It registers a throwaway user, connects with `['websocket']` and with
+`['websocket', 'polling']`, holds each connection past the gateway's 25s ping interval, and reports
+whether either config drops or enters a reconnect loop. It is not part of `run-all-tests.sh`
+because it registers a user against whatever backend it targets.
+
+```bash
+node tests/test-websocket-transports.js                      # defaults to production
+node tests/test-websocket-transports.js http://localhost:3000
+```
 
 See [tests/README.md](tests/README.md) for detailed test documentation.
 
