@@ -578,29 +578,44 @@ exits 0. The workflow therefore renders → registers → migrates on the new re
 `DB_PASSWORD` comes from the RDS-managed secret `rds!cluster-...`, and ECS injects secrets as
 environment variables **at container start**. When the secret rotates, a long-running task keeps the
 old password and every database-backed endpoint starts returning 500. `/health` does not touch the
-database, so both it and the ALB health check stay green — the outage is silent.
+database, so both it and the ALB health check stay green — the outage is silent. Production was
+broken this way from roughly 2026-07-24 to 2026-08-09 with no alarm firing.
 
 Symptom in CloudWatch: `password authentication failed for user "bounty_user"`.
 
-Immediate recovery:
+Manual recovery, if it is ever needed again:
 
 ```bash
 aws ecs update-service --cluster pingig-cluster --service pingig-service --force-new-deployment
 ```
 
-This is why any deployment older than 7 days will have a broken API. See TODO.md §0.1 for the
-permanent fix (EventBridge rule on the rotation event → automatic redeployment).
+This is now handled automatically by the deep-health watchdog (below).
 
-### Health checks
+### Health checks and monitoring
+
+Two endpoints, with deliberately different jobs:
+
+| Endpoint | Touches dependencies | Used by |
+|---|---|---|
+| `/health` | No — liveness only | ALB target group health check |
+| `/health/deep` | Yes — `SELECT 1` and a Redis `PING` | Watchdog Lambda and CloudWatch alarm |
+
+The ALB check is intentionally left on the shallow endpoint. Pointing it at `/health/deep` would
+mean a single Aurora failover marks every task unhealthy at once and ECS starts replacing all of
+them, turning a 30-second blip into a full outage. Detection belongs in the alarm, not in the load
+balancer.
+
+`pingig-health-watchdog` (Lambda, every 5 minutes) probes `/health/deep`, publishes a
+`PinGig/Health → DeepHealthy` metric, and forces a new ECS deployment when — and only when — the
+endpoint explicitly reports a failed dependency. Alarm `pingig-api-deep-health` notifies the
+`pingig-alerts` SNS topic. See [infra/README.md](infra/README.md) for the full setup and how to
+update the Lambda.
+
+When verifying a deploy by hand, check a dependency-backed endpoint, never just `/health`:
 
 ```bash
-curl https://api.pin-gig.com/health                              # does NOT touch the database
-curl -X POST https://api.pin-gig.com/auth/login \
-  -H 'Content-Type: application/json' \
-  -d '{"identifier":"...","password":"..."}'                     # does touch the database
+curl https://api.pin-gig.com/health/deep    # 200 healthy, 503 with per-check detail otherwise
 ```
-
-Always check a database-backed endpoint, not just `/health`, when verifying a deploy.
 
 ---
 

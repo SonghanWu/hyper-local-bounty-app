@@ -14,25 +14,25 @@
 
 ---
 
-## Status
+## 当前状态
 
-All six phases in this plan are complete. Phase 6 was delivered on managed AWS services rather than
-the originally planned Nginx + PM2 setup — see the revision note in that section.
+本计划的六个阶段全部完成。Phase 6 最终没有按原计划用 Nginx + PM2 自建，而是落在 AWS 托管服务上，
+详见该章节的方案调整说明。
 
-| Phase | Scope | Status |
+| 阶段 | 范围 | 状态 |
 |---|---|---|
-| 1 | Infrastructure & authentication | ✅ Complete |
-| 2 | Real-time location (LBS core) | ✅ Complete |
-| 3 | Order lifecycle | ✅ Complete |
-| 4 | Virtual wallet | ✅ Complete |
-| 5 | Chat & notifications | ✅ Complete |
-| 6 | Deployment | ✅ Complete (AWS ECS/Aurora/ElastiCache + ALB) |
+| 1 | 基础架构与用户认证 | ✅ 已完成 |
+| 2 | 实时位置服务（LBS 核心） | ✅ 已完成 |
+| 3 | 订单生命周期 | ✅ 已完成 |
+| 4 | 虚拟钱包 | ✅ 已完成 |
+| 5 | 聊天与通知 | ✅ 已完成 |
+| 6 | 部署上线 | ✅ 已完成（AWS ECS / Aurora / ElastiCache + ALB） |
 
-Remaining work is tracked in [TODO.md](TODO.md) — content moderation and email verification are the
-main gaps before a public launch, and Stripe replaces the mock wallet when real money is involved.
+剩余工作都记在 [TODO.md](TODO.md) 里。公开发布前主要缺两块：内容审查和邮箱验证；等真正涉及真钱时，
+用 Stripe 替换掉现在的虚拟钱包。
 
-Note: Task 2.3 lists background location permission as optional. Only foreground location is
-implemented; background location updates remain a TODO (see TODO.md §2).
+注意：Task 2.3 里把后台位置权限写成了「可选」。目前只实现了前台定位，后台位置更新仍然是待办
+（见 TODO.md §2）。
 
 ---
 
@@ -144,36 +144,32 @@ implemented; background location updates remain a TODO (see TODO.md §2).
 
 ---
 
-## Phase 6: 部署与高可用准备 (Deployment) — ✅ Complete (plan revised)
+## Phase 6: 部署与高可用准备 (Deployment) — ✅ 已完成（方案有调整）
 
 **目标：** 准备上线环境。
 
-**Revision note:** the original "Docker + Nginx + PM2" plan was not used. Since the goal is to run at
-scale, the backend runs on managed AWS services instead: the ALB takes over the reverse-proxy and
-load-balancing role, and ECS takes over process management and restarts, so neither Nginx nor PM2 is
-needed. Docker Compose is still used, but only for local development and CI.
+**方案调整说明：** 原计划的「Docker + Nginx + PM2 自建」没有采用。既然目标是规模化运行，后端改为
+跑在 AWS 托管服务上：ALB 承担反向代理和负载均衡，ECS 承担进程管理和自动重启，所以 Nginx 和 PM2
+都不再需要。Docker Compose 保留，但只用于本地开发和 CI。
 
-### DevOps Task 6.1: Containerization & managed runtime ✅
-- [x] Write `Dockerfile` for Node.js app (built for `linux/amd64` to match Fargate).
-- [x] ~~Configure Nginx as Reverse Proxy~~ → replaced by an **AWS ALB** (TLS terminated by an ACM certificate, serving `api.pin-gig.com`).
-- [x] ~~Set up PM2~~ → replaced by **ECS Fargate** (self-healing, rolling deploys, health checks handled by ECS + ALB).
-- [x] Managed data layer: Aurora PostgreSQL Serverless v2 (with PostGIS) + ElastiCache Serverless Redis (TLS in production).
-- [x] Externalized configuration: `DB_HOST` / `DB_DATABASE` / `REDIS_HOST` from SSM Parameter Store;
-      `DB_USERNAME` / `DB_PASSWORD` / `JWT_SECRET` from Secrets Manager.
+### DevOps Task 6.1: 容器化与托管运行 ✅
+- [x] 为 Node.js 应用编写 `Dockerfile`（构建 `linux/amd64`，匹配 Fargate）。
+- [x] ~~用 Nginx 做反向代理~~ → 改用 **AWS ALB**（由 ACM 证书终止 TLS，对外提供 `api.pin-gig.com`）。
+- [x] ~~用 PM2 管理进程~~ → 改用 **ECS Fargate**（自愈、滚动部署、健康检查都由 ECS + ALB 负责）。
+- [x] 托管数据层：Aurora PostgreSQL Serverless v2（含 PostGIS）+ ElastiCache Serverless Redis（生产启用 TLS）。
+- [x] 配置外置：`DB_HOST` / `DB_DATABASE` / `REDIS_HOST` 放 SSM Parameter Store，
+      `DB_USERNAME` / `DB_PASSWORD` / `JWT_SECRET` 放 Secrets Manager。
 
-### DevOps Task 6.2: CI/CD Pipeline ✅
-- [x] Set up GitHub Actions to run tests and build Docker images (`.github/workflows/deploy.yml`, triggered on push to `main`).
-- [x] Pipeline order: integration tests → build & push image to ECR → register new task definition → **run migrations on the new revision** → update the ECS service.
-- [x] Marketing site and privacy policy (`website/`) deployed on Vercel at `pin-gig.com`.
+### DevOps Task 6.2: CI/CD 流水线 ✅
+- [x] 用 GitHub Actions 跑测试并构建镜像（`.github/workflows/deploy.yml`，push 到 `main` 触发）。
+- [x] 流水线顺序：集成测试 → 构建并推送镜像到 ECR → 注册新的 task definition → **在新 revision 上跑迁移** → 更新 ECS 服务。
+- [x] 官网与隐私政策（`website/`）部署在 Vercel，域名 `pin-gig.com`。
 
-**Known operational gotchas (see "Production Operations" in README.md):**
-1. The PostGIS extension must be created by a migration — the `postgis/postgis` image used in CI
-   ships it preinstalled, but Aurora does not install it automatically.
-2. Migrations must run on the task definition produced by the current build, otherwise a migration
-   added in the same commit is silently skipped.
-3. The RDS managed secret rotates every 7 days, and ECS only injects secrets at container start.
-   A task running longer than that keeps the old password, so every database-backed endpoint returns
-   500 while `/health` — which does not touch the database — stays green. Permanent fix: TODO.md §0.1.
+**已知运维坑（详见 README 的 "Production Operations" 章节）：**
+1. PostGIS 扩展必须由迁移来创建 —— CI 用的 `postgis/postgis` 镜像自带这个扩展，但 Aurora 不会自动装。
+2. 迁移必须跑在本次构建产出的 task definition 上，否则同一个 commit 里新加的迁移会被静默跳过。
+3. RDS 托管密钥每 7 天轮换一次，而 ECS 只在容器启动时注入密钥。运行超过 7 天的任务还拿着旧密码，
+   于是所有走数据库的接口都返回 500，而 `/health` 因为不查库依然是绿的。永久修复见 TODO.md §0.1。
 
 ---
 

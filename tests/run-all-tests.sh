@@ -12,6 +12,18 @@ NC='\033[0m' # No Color
 
 FAILED=0
 
+# Test 0: Health endpoints (liveness stays shallow, readiness touches deps)
+echo -e "${YELLOW}Test 0: Health endpoints${NC}"
+node tests/test-health-endpoints.js
+if [ $? -eq 0 ]; then
+  echo -e "${GREEN}✅ Test 0 PASSED${NC}\n"
+else
+  echo -e "${RED}❌ Test 0 FAILED${NC}\n"
+  FAILED=$((FAILED + 1))
+fi
+
+sleep 2
+
 # Test 1: Logout disables push notifications
 echo -e "${YELLOW}Test 1: Logout disables push notifications${NC}"
 node tests/test-logout-push-notifications.js

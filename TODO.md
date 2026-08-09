@@ -1,56 +1,59 @@
 # TODO - Future Enhancements
 
-> Priority order as of 2026-08-09: §0.1 (production keeps breaking every 7 days) → §9 content
-> moderation and §5 email verification (both needed before a public launch) → §8 Stripe (needed
-> before real money) → everything else.
+> 2026-08-09 的优先级排序：§0.1（生产每 7 天挂一次）→ §9 内容审查 和 §5 邮箱验证（上架公开发布前
+> 必须做）→ §8 Stripe（涉及真钱前必须做）→ 其余。
 
-## 0.1. Auto-redeploy on RDS secret rotation ⚠️ PRODUCTION BUG
+## 0.1. RDS 密钥轮换后自动重新部署 ⚠️ 生产 BUG
 
-**Status:** Not fixed. Recovered manually on 2026-08-09 by forcing a new deployment.
+**状态：** 已修复（2026-08-09）。
 
-**Problem:** `DB_PASSWORD` comes from the RDS-managed secret `rds!cluster-7ba3d496-...`, which
-rotates automatically **every 7 days**. ECS injects secrets as environment variables **at container
-start**, so a running task keeps whatever password it read on boot. After the first rotation the
-task can no longer authenticate and every database-backed endpoint returns 500:
+**问题：** `DB_PASSWORD` 来自 RDS 托管密钥 `rds!cluster-7ba3d496-...`，这个密钥**每 7 天自动轮换**
+一次。而 ECS 是在**容器启动时**把密钥作为环境变量注入的，所以正在运行的任务一直拿着启动那一刻读到
+的密码。第一次轮换之后任务就再也认证不上了，所有走数据库的接口全部返回 500：
 
 ```
 ERROR [ExceptionsHandler] password authentication failed for user "bounty_user"
 ```
 
-`/health` does not touch the database, so it — and therefore the ALB health check and the ECS
-service status — stay green throughout. The outage is completely silent.
+`/health` 不查数据库，所以它、ALB 健康检查、ECS 服务状态自始至终都是绿的 —— 这次故障是完全静默的。
 
-This happened in production: the task started 2026-07-22 and the API was broken from roughly
-2026-07-24 until 2026-08-09, with no alarm firing. **Any deployment older than 7 days is broken.**
+这个坑真实发生过：任务是 2026-07-22 启动的，API 大约从 2026-07-24 一直坏到 2026-08-09，期间没有任何
+告警。**换句话说，任何部署超过 7 天的版本都是坏的。**
 
-**Immediate recovery:**
+**紧急恢复手段（以后再遇到类似情况可以直接用）：**
 ```bash
 aws ecs update-service --cluster pingig-cluster --service pingig-service --force-new-deployment
 ```
 
-**Permanent fix (chosen approach):** an EventBridge rule that watches for the Secrets Manager
-rotation event on this secret and triggers `ecs update-service --force-new-deployment` automatically.
+**永久修复（实际采用的方案）：** 原本打算用 EventBridge 监听 Secrets Manager 的 `RotationSucceeded`
+事件，但这个事件是经由 CloudTrail 投递的，而这个账号**没有配置任何 CloudTrail trail**，规则永远不会
+触发。所以改成了**定时探测 + 自愈看门狗**：不依赖 CloudTrail，而且能覆盖所有导致数据库/Redis 连不上
+的情况，不只是密钥轮换。代价是反应慢一点（最多 5 分钟才发现，再加上部署时间）。
 
-**Steps:**
-1. Create an EventBridge rule matching source `aws.secretsmanager`, detail-type
-   `AWS Service Event via CloudTrail`, event name `RotationSucceeded`, filtered to the
-   `rds!cluster-7ba3d496-...` secret ARN. (CloudTrail must be enabled in the account for this
-   event to be delivered — verify before relying on it.)
-2. Target a small Lambda (or an EventBridge → ECS API target) that calls
-   `UpdateService` with `forceNewDeployment: true` on `pingig-cluster` / `pingig-service`.
-3. Give the target role `ecs:UpdateService` on the service, plus `iam:PassRole` if it needs it.
-4. Test by rotating the secret manually (`aws secretsmanager rotate-secret`) and confirming a new
-   deployment starts and `POST /auth/login` still works afterwards.
+已落地的资源（详见 [infra/README.md](infra/README.md)）：
 
-**Also worth doing regardless:**
-- Add a **database-backed** health endpoint (e.g. `/health/deep` running `SELECT 1`) and point a
-  CloudWatch alarm at it, so this class of failure is detected instead of silently persisting.
-- The ALB target group health check should use that deep endpoint, so a task that cannot reach the
-  database is replaced rather than kept in service.
+| 资源 | 名称 |
+|---|---|
+| Lambda | `pingig-health-watchdog`（源码在 `infra/lambda/health-watchdog/handler.py`） |
+| 定时触发 | EventBridge 规则 `pingig-health-watchdog-schedule`，每 5 分钟 |
+| 指标 | `PinGig/Health` → `DeepHealthy`、`AutoRedeploys` |
+| 告警 | `pingig-api-deep-health`，连续 3 个 5 分钟周期不健康就触发 |
+| 通知 | SNS 主题 `pingig-alerts` → 邮件 `team@pin-gig.com`（**需要去邮箱点确认订阅**） |
 
-**Alternatives considered:** RDS IAM database authentication (cleanest — no password at all, but
-requires changing the backend connection logic and IAM policies), or having the app read the secret
-from Secrets Manager at runtime and re-read it on connection failure.
+看门狗每次探测 `GET /health/deep`，上报指标；**只有**当端点明确返回 503 且带上出错的依赖时，才会
+强制重新部署 ECS。超时、404、ALB 502 这些只告警不重部署 —— 对未知故障无脑重启，容易把一次抖动变成
+重启循环。另外有 15 分钟冷却，避免部署还在滚动时又触发一次。
+
+**同时做的加固：**
+- 新增查库的健康端点 `/health/deep`（同时探测 PostgreSQL 和 Redis），任一失败返回 503。
+- `/health` 保持"浅"检查（什么依赖都不碰），继续给 ALB 目标组用。**故意不把 ALB 健康检查改成
+  `/health/deep`**：那样一次 Aurora 故障切换就会让所有任务同时被判定不健康、被杀掉重建，把一个
+  30 秒的抖动放大成一次完整停服。发现问题交给告警，不交给负载均衡器。
+- `tests/test-health-endpoints.js` 固化了这个约定（`/health` 必须保持浅、`/health/deep` 必须报告
+  各依赖状态），已加进 `run-all-tests.sh`，CI 每次都会跑。
+
+**当时考虑过但没选的方案：** RDS IAM 数据库认证（最干净 —— 彻底不用密码，但要改后端连接逻辑和
+IAM 策略）；或者让应用在运行时从 Secrets Manager 读密钥、连接失败时重新读取。
 
 ---
 
