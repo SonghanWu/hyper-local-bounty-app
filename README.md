@@ -1,4 +1,4 @@
-# Hyper-local Bounty App
+# Hyper-local Bounty App (pin-gig.com)
 
 A location-based task marketplace where users can post tasks with rewards and nearby users can accept and complete them.
 
