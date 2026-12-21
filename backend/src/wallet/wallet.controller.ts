@@ -7,6 +7,7 @@ import {
   Request,
   Query,
   BadRequestException,
+  NotFoundException,
 } from '@nestjs/common';
 import { WalletService } from './wallet.service';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
@@ -55,11 +56,12 @@ export class WalletController {
   }
 
   /**
-   * Manual transfer between users (admin/testing only)
+   * Manual transfer between users (testing only)
    * POST /wallet/transfer
    *
-   * Note: In production, transfers should only happen through order completion.
-   * This endpoint is for testing purposes.
+   * Disabled when NODE_ENV=production: money must only move through orders.
+   * Otherwise anyone could farm the free starting balance across accounts
+   * and move it around without paying the platform fee.
    */
   @Post('transfer')
   async transfer(
@@ -71,6 +73,10 @@ export class WalletController {
       platformFeePercentage?: number;
     },
   ) {
+    if (process.env.NODE_ENV === 'production') {
+      throw new NotFoundException();
+    }
+
     const fromUserId = req.user.id;
     const { toUserId, amount, platformFeePercentage = 10 } = body;
 

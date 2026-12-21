@@ -1,12 +1,16 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource } from 'typeorm';
+import { Repository, DataSource, EntityManager } from 'typeorm';
 import { Order, OrderStatus } from './order.entity';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
 import { NearbyOrdersDto } from './dto/nearby-orders.dto';
 import { LocationGateway } from '../location/location.gateway';
-import { WalletService } from '../wallet/wallet.service';
+import {
+  WalletService,
+  DEFAULT_PLATFORM_FEE_PERCENTAGE,
+  toCents,
+} from '../wallet/wallet.service';
 import { NotificationsService } from '../notifications/notifications.service';
 
 @Injectable()
@@ -24,21 +28,38 @@ export class OrdersService {
     userId: string,
     createOrderDto: CreateOrderDto,
   ): Promise<Order> {
-    // Check if user has sufficient balance to post this order
-    const userBalance = await this.walletService.getBalance(userId);
-    if (userBalance < createOrderDto.rewardAmount) {
-      throw new BadRequestException(
-        `Insufficient balance to post this order. Required: $${createOrderDto.rewardAmount}, Available: $${userBalance}`,
+    // Create the order and hold its reward in escrow atomically, so a
+    // requester can never post more rewards than they can actually pay.
+    const savedOrder = await this.dataSource.transaction(async (manager) => {
+      const order = await manager.save(
+        Order,
+        manager.create(Order, {
+          ...createOrderDto,
+          requesterId: userId,
+          status: OrderStatus.PENDING,
+          escrowedAmount: 0,
+        }),
       );
-    }
 
-    const order = this.ordersRepository.create({
-      ...createOrderDto,
-      requesterId: userId,
-      status: OrderStatus.PENDING,
+      try {
+        await this.walletService.holdEscrow(
+          manager,
+          userId,
+          createOrderDto.rewardAmount,
+          order.id,
+        );
+      } catch (error) {
+        if (error instanceof BadRequestException && /Insufficient balance/.test(error.message)) {
+          throw new BadRequestException(
+            `Insufficient balance to post this order. ${error.message.replace('Insufficient balance. ', '')}`,
+          );
+        }
+        throw error;
+      }
+
+      order.escrowedAmount = createOrderDto.rewardAmount;
+      return manager.save(Order, order);
     });
-
-    const savedOrder = await this.ordersRepository.save(order);
 
     // Send push notifications to nearby users (async, non-blocking)
     this.notificationsService
@@ -198,51 +219,60 @@ export class OrdersService {
   }
 
   async completeOrder(orderId: string, userId: string): Promise<Order> {
-    const order = await this.ordersRepository.findOne({
-      where: { id: orderId },
-      relations: ['requester', 'helper'],
+    // Lock the order row so two concurrent "complete" requests cannot both
+    // pay the helper, and do the payment and the status change in ONE DB
+    // transaction so money never moves without the order being COMPLETED.
+    await this.dataSource.transaction(async (manager) => {
+      const order = await this.lockOrder(manager, orderId);
+
+      // Only requester can mark order as completed
+      if (order.requesterId !== userId) {
+        throw new BadRequestException('Only the requester can mark this order as completed');
+      }
+
+      // Order must be ACCEPTED to be completed
+      if (order.status !== OrderStatus.ACCEPTED) {
+        throw new BadRequestException(
+          `Order must be ACCEPTED to be completed. Current status: ${order.status}`,
+        );
+      }
+
+      try {
+        const escrowCents = toCents(order.escrowedAmount ?? 0);
+        const result = escrowCents > 0
+          ? await this.walletService.releaseEscrow(
+              manager,
+              order.helperId,
+              order.escrowedAmount,
+              order.id,
+              DEFAULT_PLATFORM_FEE_PERCENTAGE,
+            )
+          : // Legacy order posted before escrow existed: pay from balance
+            await this.walletService.transferWithManager(
+              manager,
+              order.requesterId,
+              order.helperId,
+              order.rewardAmount,
+              order.id,
+              DEFAULT_PLATFORM_FEE_PERCENTAGE,
+            );
+
+        console.log(
+          `💰 Payment completed for order ${orderId}: ${order.rewardAmount} (${result.netAmount} after fee)`,
+        );
+      } catch (error) {
+        throw new BadRequestException(
+          `Payment failed: ${error.message}. Order cannot be completed.`,
+        );
+      }
+
+      order.status = OrderStatus.COMPLETED;
+      order.completedAt = new Date();
+      order.escrowedAmount = 0;
+      await manager.save(Order, order);
     });
 
-    if (!order) {
-      throw new NotFoundException(`Order with ID ${orderId} not found`);
-    }
-
-    // Only requester can mark order as completed
-    if (order.requesterId !== userId) {
-      throw new BadRequestException('Only the requester can mark this order as completed');
-    }
-
-    // Order must be ACCEPTED to be completed
-    if (order.status !== OrderStatus.ACCEPTED) {
-      throw new BadRequestException(
-        `Order must be ACCEPTED to be completed. Current status: ${order.status}`,
-      );
-    }
-
-    // Transfer reward from requester to helper (10% platform fee)
-    try {
-      const transferResult = await this.walletService.transfer(
-        order.requesterId,
-        order.helperId,
-        order.rewardAmount,
-        order.id,
-        10, // 10% platform fee
-      );
-
-      console.log(
-        `💰 Payment completed for order ${orderId}: ${order.rewardAmount} (${transferResult.netAmount} after fee)`,
-      );
-    } catch (error) {
-      throw new BadRequestException(
-        `Payment failed: ${error.message}. Order cannot be completed.`,
-      );
-    }
-
-    // Update status
-    order.status = OrderStatus.COMPLETED;
-    order.completedAt = new Date();
-
-    await this.ordersRepository.save(order);
+    const order = await this.findOrderById(orderId);
 
     // Send WebSocket notification to helper
     this.locationGateway.sendOrderAcceptedNotification(order.helperId, {
@@ -260,110 +290,161 @@ export class OrdersService {
     userId: string,
     updateOrderDto: UpdateOrderDto,
   ): Promise<Order> {
-    const order = await this.ordersRepository.findOne({
-      where: { id: orderId },
-      relations: ['requester'],
+    await this.dataSource.transaction(async (manager) => {
+      const order = await this.lockOrder(manager, orderId);
+
+      // Only requester can edit order
+      if (order.requesterId !== userId) {
+        throw new BadRequestException('Only the requester can edit this order');
+      }
+
+      // Only PENDING or CANCELLED orders can be edited
+      if (order.status !== OrderStatus.PENDING && order.status !== OrderStatus.CANCELLED) {
+        throw new BadRequestException(
+          `Cannot edit order with status ${order.status}. Only PENDING or CANCELLED orders can be edited.`,
+        );
+      }
+
+      const wasCancelled = order.status === OrderStatus.CANCELLED;
+      const newReward = updateOrderDto.rewardAmount !== undefined
+        ? updateOrderDto.rewardAmount
+        : order.rewardAmount;
+
+      if (toCents(newReward) <= 0) {
+        throw new BadRequestException('Reward amount must be greater than 0');
+      }
+
+      // Keep the escrow equal to the reward. A cancelled order has been
+      // refunded, so reactivating it holds the full reward again.
+      // Legacy PENDING orders (escrow 0) start being escrowed here too.
+      const heldCents = wasCancelled ? 0 : toCents(order.escrowedAmount ?? 0);
+      const diffCents = toCents(newReward) - heldCents;
+
+      if (diffCents > 0) {
+        await this.walletService.holdEscrow(manager, userId, diffCents / 100, order.id);
+      } else if (diffCents < 0) {
+        await this.walletService.refundEscrow(
+          manager,
+          userId,
+          -diffCents / 100,
+          order.id,
+          `Reward lowered for order "${order.title}"`,
+        );
+      }
+
+      if (wasCancelled) {
+        order.status = OrderStatus.PENDING;
+      }
+      if (updateOrderDto.title !== undefined) {
+        order.title = updateOrderDto.title;
+      }
+      if (updateOrderDto.description !== undefined) {
+        order.description = updateOrderDto.description;
+      }
+      order.rewardAmount = newReward;
+      order.escrowedAmount = newReward;
+
+      await manager.save(Order, order);
     });
 
-    if (!order) {
-      throw new NotFoundException(`Order with ID ${orderId} not found`);
-    }
-
-    // Only requester can edit order
-    if (order.requesterId !== userId) {
-      throw new BadRequestException('Only the requester can edit this order');
-    }
-
-    // Only PENDING or CANCELLED orders can be edited
-    if (order.status !== OrderStatus.PENDING && order.status !== OrderStatus.CANCELLED) {
-      throw new BadRequestException(
-        `Cannot edit order with status ${order.status}. Only PENDING or CANCELLED orders can be edited.`,
-      );
-    }
-
-    // If editing a CANCELLED order, reactivate it to PENDING
-    if (order.status === OrderStatus.CANCELLED) {
-      order.status = OrderStatus.PENDING;
-    }
-
-    // Update fields
-    if (updateOrderDto.title !== undefined) {
-      order.title = updateOrderDto.title;
-    }
-    if (updateOrderDto.description !== undefined) {
-      order.description = updateOrderDto.description;
-    }
-    if (updateOrderDto.rewardAmount !== undefined) {
-      order.rewardAmount = updateOrderDto.rewardAmount;
-    }
-
-    return await this.ordersRepository.save(order);
+    return this.findOrderById(orderId);
   }
 
   async cancelOrder(orderId: string, userId: string): Promise<Order> {
-    const order = await this.ordersRepository.findOne({
-      where: { id: orderId },
-      relations: ['requester', 'helper'],
+    let notify: { to: string; payload: any } | null = null;
+
+    await this.dataSource.transaction(async (manager) => {
+      const order = await this.lockOrder(manager, orderId);
+
+      // Both requester and helper can cancel
+      if (order.requesterId !== userId && order.helperId !== userId) {
+        throw new BadRequestException('Only the requester or helper can cancel this order');
+      }
+
+      // Cannot cancel completed orders
+      if (order.status === OrderStatus.COMPLETED) {
+        throw new BadRequestException('Cannot cancel a completed order');
+      }
+
+      // Already cancelled by requester
+      if (order.status === OrderStatus.CANCELLED) {
+        throw new BadRequestException('Order is already cancelled');
+      }
+
+      const isRequester = order.requesterId === userId;
+
+      if (isRequester) {
+        // Requester cancel: refund the held reward, mark as CANCELLED
+        const escrowCents = toCents(order.escrowedAmount ?? 0);
+        if (escrowCents > 0) {
+          await this.walletService.refundEscrow(
+            manager,
+            order.requesterId,
+            order.escrowedAmount,
+            order.id,
+            `Refund for cancelled order "${order.title}"`,
+          );
+        }
+        const previousHelperId = order.helperId;
+        order.status = OrderStatus.CANCELLED;
+        order.escrowedAmount = 0;
+        await manager.save(Order, order);
+
+        if (previousHelperId) {
+          notify = {
+            to: previousHelperId,
+            payload: {
+              orderId: order.id,
+              title: order.title,
+              status: 'CANCELLED',
+              message: `Order "${order.title}" has been cancelled by requester`,
+            },
+          };
+        }
+      } else {
+        // Helper cancel: return to PENDING (escrow stays held)
+        if (order.status === OrderStatus.PENDING) {
+          throw new BadRequestException('Order is not accepted yet');
+        }
+
+        order.status = OrderStatus.PENDING;
+        order.helperId = null;
+        order.acceptedAt = null;
+        await manager.save(Order, order);
+
+        notify = {
+          to: order.requesterId,
+          payload: {
+            orderId: order.id,
+            title: order.title,
+            status: 'PENDING',
+            message: `Helper has withdrawn from order "${order.title}". Order is now available again.`,
+          },
+        };
+      }
     });
+
+    if (notify) {
+      this.locationGateway.sendOrderAcceptedNotification(notify.to, notify.payload);
+    }
+
+    return this.findOrderById(orderId);
+  }
+
+  /**
+   * SELECT ... FOR UPDATE on an order inside the given transaction.
+   */
+  private async lockOrder(manager: EntityManager, orderId: string): Promise<Order> {
+    const order = await manager
+      .createQueryBuilder(Order, 'order')
+      .setLock('pessimistic_write')
+      .where('order.id = :orderId', { orderId })
+      .getOne();
 
     if (!order) {
       throw new NotFoundException(`Order with ID ${orderId} not found`);
     }
-
-    // Both requester and helper can cancel
-    if (order.requesterId !== userId && order.helperId !== userId) {
-      throw new BadRequestException('Only the requester or helper can cancel this order');
-    }
-
-    // Cannot cancel completed orders
-    if (order.status === OrderStatus.COMPLETED) {
-      throw new BadRequestException('Cannot cancel a completed order');
-    }
-
-    // Already cancelled by requester
-    if (order.status === OrderStatus.CANCELLED) {
-      throw new BadRequestException('Order is already cancelled');
-    }
-
-    const isRequester = order.requesterId === userId;
-    const isHelper = order.helperId === userId;
-
-    // Different logic for requester vs helper cancel
-    if (isRequester) {
-      // Requester cancel: mark as CANCELLED (permanent)
-      order.status = OrderStatus.CANCELLED;
-      await this.ordersRepository.save(order);
-
-      // Notify helper if exists
-      if (order.helperId) {
-        this.locationGateway.sendOrderAcceptedNotification(order.helperId, {
-          orderId: order.id,
-          title: order.title,
-          status: 'CANCELLED',
-          message: `Order "${order.title}" has been cancelled by requester`,
-        });
-      }
-    } else if (isHelper) {
-      // Helper cancel: return to PENDING (helper can re-accept later)
-      if (order.status === OrderStatus.PENDING) {
-        throw new BadRequestException('Order is not accepted yet');
-      }
-
-      order.status = OrderStatus.PENDING;
-      order.helperId = null;
-      order.helper = null;
-      order.acceptedAt = null;
-      await this.ordersRepository.save(order);
-
-      // Notify requester
-      this.locationGateway.sendOrderAcceptedNotification(order.requesterId, {
-        orderId: order.id,
-        title: order.title,
-        status: 'PENDING',
-        message: `Helper has withdrawn from order "${order.title}". Order is now available again.`,
-      });
-    }
-
     return order;
   }
+
 }

@@ -106,6 +106,18 @@ else
   FAILED=$((FAILED + 1))
 fi
 
+sleep 2
+
+# Test 8: Payment escrow
+echo -e "${YELLOW}Test 8: Payment escrow (hold, refund, no double pay)${NC}"
+node tests/test-payment-escrow.js
+if [ $? -eq 0 ]; then
+  echo -e "${GREEN}✅ Test 8 PASSED${NC}\n"
+else
+  echo -e "${RED}❌ Test 8 FAILED${NC}\n"
+  FAILED=$((FAILED + 1))
+fi
+
 # Summary
 echo "=================================="
 if [ $FAILED -eq 0 ]; then
