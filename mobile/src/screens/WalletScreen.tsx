@@ -24,7 +24,14 @@ interface Transaction {
   fromUserId: string | null;
   toUserId: string | null;
   amount: number;
-  type: 'TRANSFER' | 'PLATFORM_FEE' | 'REFUND' | 'TOP_UP' | 'WITHDRAWAL';
+  type:
+    | 'TRANSFER'
+    | 'PLATFORM_FEE'
+    | 'REFUND'
+    | 'TOP_UP'
+    | 'WITHDRAWAL'
+    | 'ESCROW_HOLD'
+    | 'ESCROW_RELEASE';
   status: 'PENDING' | 'COMPLETED' | 'FAILED' | 'CANCELLED';
   description: string;
   createdAt: string;
@@ -108,6 +115,10 @@ export default function WalletScreen() {
         return '💰';
       case 'WITHDRAWAL':
         return '🏧';
+      case 'ESCROW_HOLD':
+        return '🔒';
+      case 'ESCROW_RELEASE':
+        return '💸';
       default:
         return '💵';
     }
@@ -125,6 +136,10 @@ export default function WalletScreen() {
         return '#4CAF50';
       case 'WITHDRAWAL':
         return '#F44336';
+      case 'ESCROW_HOLD':
+        return '#FF9800';
+      case 'ESCROW_RELEASE':
+        return '#4CAF50';
       default:
         return '#757575';
     }

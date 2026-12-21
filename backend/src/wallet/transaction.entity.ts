@@ -16,6 +16,8 @@ export enum TransactionType {
   REFUND = 'REFUND',               // Order cancellation refund
   TOP_UP = 'TOP_UP',               // Account balance top-up (future)
   WITHDRAWAL = 'WITHDRAWAL',       // Cash out (future)
+  ESCROW_HOLD = 'ESCROW_HOLD',     // Reward held when an order is posted
+  ESCROW_RELEASE = 'ESCROW_RELEASE', // Held reward paid to the helper
 }
 
 export enum TransactionStatus {

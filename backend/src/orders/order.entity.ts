@@ -30,6 +30,11 @@ export class Order {
   @Column('decimal', { precision: 10, scale: 2 })
   rewardAmount: number;
 
+  // Amount currently held in escrow for this order. 0 for legacy orders
+  // created before escrow existed, and after the order is paid or cancelled.
+  @Column('decimal', { precision: 10, scale: 2, default: 0 })
+  escrowedAmount: number;
+
   @Column({
     type: 'enum',
     enum: OrderStatus,

@@ -4,9 +4,33 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource } from 'typeorm';
+import { Repository, DataSource, EntityManager } from 'typeorm';
 import { User } from '../users/user.entity';
 import { Transaction, TransactionType, TransactionStatus } from './transaction.entity';
+
+export const DEFAULT_PLATFORM_FEE_PERCENTAGE = 10;
+
+/**
+ * Money helpers. All arithmetic is done in integer cents so that
+ * NUMERIC(10,2) columns never drift because of floating point errors.
+ * TypeORM returns decimal columns as strings, so every input goes through
+ * toCents() before being compared or added.
+ */
+export function toCents(value: number | string): number {
+  const n = typeof value === 'string' ? parseFloat(value) : value;
+  if (n === null || n === undefined || !Number.isFinite(n)) {
+    return NaN;
+  }
+  return Math.round(n * 100);
+}
+
+export function fromCents(cents: number): number {
+  return cents / 100;
+}
+
+function formatCents(cents: number): string {
+  return `$${fromCents(cents).toFixed(2)}`;
+}
 
 @Injectable()
 export class WalletService {
@@ -44,218 +68,312 @@ export class WalletService {
     });
   }
 
+  // ---------------------------------------------------------------------------
+  // Escrow API (used by OrdersService inside its own DB transaction)
+  // ---------------------------------------------------------------------------
+
   /**
-   * Transfer money between users (with optional platform fee)
-   * This is used when an order is completed
-   *
-   * @param fromUserId - Sender (requester)
-   * @param toUserId - Receiver (helper)
-   * @param amount - Total amount to transfer
-   * @param orderId - Related order ID
-   * @param platformFeePercentage - Platform fee (0-100, default 10%)
+   * Take `amount` out of the requester's balance and hold it for an order.
+   * Must be called inside a DB transaction (pass its EntityManager) so the
+   * hold and the order write commit or roll back together.
    */
-  async transfer(
-    fromUserId: string,
-    toUserId: string,
-    amount: number,
-    orderId?: string,
-    platformFeePercentage: number = 10,
-  ): Promise<{ success: boolean; transactionId: string; netAmount: number }> {
-    // Convert amount to number (TypeORM decimal may return string)
-    const numericAmount = parseFloat(amount.toString());
+  async holdEscrow(
+    manager: EntityManager,
+    userId: string,
+    amount: number | string,
+    orderId: string,
+  ): Promise<void> {
+    const cents = this.assertPositiveCents(amount, 'Escrow amount');
 
-    // Validate inputs
-    if (isNaN(numericAmount) || numericAmount <= 0) {
-      throw new BadRequestException('Transfer amount must be a positive number');
+    const user = await this.lockUser(manager, userId, 'User not found');
+    const balanceCents = toCents(user.balance);
+    if (balanceCents < cents) {
+      throw new BadRequestException(
+        `Insufficient balance. Required: ${formatCents(cents)}, Available: ${formatCents(balanceCents)}`,
+      );
     }
 
-    if (platformFeePercentage < 0 || platformFeePercentage > 100) {
-      throw new BadRequestException('Platform fee must be between 0 and 100');
-    }
+    user.balance = fromCents(balanceCents - cents) as any;
+    await manager.save(User, user);
 
-    // Calculate platform fee and net amount
-    const platformFee = (numericAmount * platformFeePercentage) / 100;
-    const netAmount = numericAmount - platformFee;
-
-    // Use database transaction to ensure atomicity
-    const queryRunner = this.dataSource.createQueryRunner();
-    await queryRunner.connect();
-    await queryRunner.startTransaction();
-
-    try {
-      // 1. Lock and validate sender
-      const sender = await queryRunner.manager.findOne(User, {
-        where: { id: fromUserId },
-        lock: { mode: 'pessimistic_write' },
-      });
-
-      if (!sender) {
-        throw new NotFoundException('Sender not found');
-      }
-
-      const senderBalance = parseFloat(sender.balance.toString());
-      if (senderBalance < amount) {
-        throw new BadRequestException(
-          `Insufficient balance. Required: ${amount}, Available: ${senderBalance}`,
-        );
-      }
-
-      // 2. Lock and validate receiver
-      const receiver = await queryRunner.manager.findOne(User, {
-        where: { id: toUserId },
-        lock: { mode: 'pessimistic_write' },
-      });
-
-      if (!receiver) {
-        throw new NotFoundException('Receiver not found');
-      }
-
-      // 3. Create main transaction record (PENDING)
-      const description = platformFee > 0
-        ? `Transfer: $${numericAmount.toFixed(2)} (Platform fee: $${platformFee.toFixed(2)}, Net: $${netAmount.toFixed(2)})`
-        : `Transfer: $${netAmount.toFixed(2)}`;
-
-      const transaction = queryRunner.manager.create(Transaction, {
-        fromUserId: fromUserId,
-        toUserId: toUserId,
-        amount: netAmount,
-        type: TransactionType.TRANSFER,
-        status: TransactionStatus.PENDING,
+    await manager.save(
+      Transaction,
+      manager.create(Transaction, {
+        fromUserId: userId,
+        toUserId: null, // Held by the platform until the order ends
+        amount: fromCents(cents),
+        type: TransactionType.ESCROW_HOLD,
+        status: TransactionStatus.COMPLETED,
         orderId,
-        description,
-      });
-      await queryRunner.manager.save(Transaction, transaction);
+        description: `Reward held for order: ${formatCents(cents)}`,
+      }),
+    );
+  }
 
-      // 4. Update balances
-      const newSenderBalance = senderBalance - numericAmount;
-      const newReceiverBalance = parseFloat(receiver.balance.toString()) + netAmount;
+  /**
+   * Pay out a held reward to the helper, minus the platform fee.
+   */
+  async releaseEscrow(
+    manager: EntityManager,
+    helperId: string,
+    amount: number | string,
+    orderId: string,
+    platformFeePercentage: number = DEFAULT_PLATFORM_FEE_PERCENTAGE,
+  ): Promise<{ transactionId: string; netAmount: number }> {
+    const cents = this.assertPositiveCents(amount, 'Escrow amount');
+    const { feeCents, netCents } = this.splitFee(cents, platformFeePercentage);
 
-      sender.balance = newSenderBalance as any;
-      receiver.balance = newReceiverBalance as any;
+    const helper = await this.lockUser(manager, helperId, 'Helper not found');
+    helper.balance = fromCents(toCents(helper.balance) + netCents) as any;
+    await manager.save(User, helper);
 
-      await queryRunner.manager.save(User, sender);
-      await queryRunner.manager.save(User, receiver);
+    const payout = await manager.save(
+      Transaction,
+      manager.create(Transaction, {
+        fromUserId: null, // Paid out of escrow, not from the requester's balance again
+        toUserId: helperId,
+        amount: fromCents(netCents),
+        type: TransactionType.ESCROW_RELEASE,
+        status: TransactionStatus.COMPLETED,
+        orderId,
+        description: `Reward paid: ${formatCents(cents)} (Platform fee: ${formatCents(feeCents)}, Net: ${formatCents(netCents)})`,
+      }),
+    );
 
-      // 5. Create platform fee transaction if applicable
-      if (platformFee > 0) {
-        const feeTransaction = queryRunner.manager.create(Transaction, {
-          fromUserId: fromUserId,
-          toUserId: null, // Platform receives the fee
-          amount: platformFee,
+    if (feeCents > 0) {
+      await manager.save(
+        Transaction,
+        manager.create(Transaction, {
+          fromUserId: null,
+          toUserId: null,
+          amount: fromCents(feeCents),
           type: TransactionType.PLATFORM_FEE,
           status: TransactionStatus.COMPLETED,
           orderId,
           description: `Platform fee (${platformFeePercentage}%) from order`,
-        });
-        await queryRunner.manager.save(Transaction, feeTransaction);
-      }
-
-      // 6. Mark main transaction as completed
-      transaction.status = TransactionStatus.COMPLETED;
-      await queryRunner.manager.save(Transaction, transaction);
-
-      // Commit transaction
-      await queryRunner.commitTransaction();
-
-      console.log(
-        `✅ Transfer completed: ${sender.name} -> ${receiver.name}, Amount: ${numericAmount} (Net: ${netAmount}, Fee: ${platformFee})`,
+        }),
       );
-
-      return {
-        success: true,
-        transactionId: transaction.id,
-        netAmount,
-      };
-    } catch (error) {
-      // Rollback on error
-      await queryRunner.rollbackTransaction();
-      console.error('❌ Transfer failed:', error.message);
-
-      // Log failed transaction (optional)
-      try {
-        const failedTransaction = this.transactionRepository.create({
-          fromUserId,
-          toUserId,
-          amount,
-          type: TransactionType.TRANSFER,
-          status: TransactionStatus.FAILED,
-          orderId,
-          failureReason: error.message,
-        });
-        await this.transactionRepository.save(failedTransaction);
-      } catch (logError) {
-        console.error('❌ Failed to log failed transaction:', logError);
-      }
-
-      throw error;
-    } finally {
-      await queryRunner.release();
     }
+
+    return { transactionId: payout.id, netAmount: fromCents(netCents) };
   }
 
   /**
-   * Refund money to user (used when order is cancelled)
-   *
-   * @param toUserId - User to refund
-   * @param amount - Refund amount
-   * @param orderId - Related order ID
+   * Return a held reward to the requester (order cancelled or reward lowered).
    */
-  async refund(
-    toUserId: string,
-    amount: number,
+  async refundEscrow(
+    manager: EntityManager,
+    userId: string,
+    amount: number | string,
     orderId: string,
     reason: string,
-  ): Promise<{ success: boolean; transactionId: string }> {
-    if (amount <= 0) {
-      throw new BadRequestException('Refund amount must be positive');
-    }
+  ): Promise<void> {
+    const cents = this.assertPositiveCents(amount, 'Refund amount');
 
-    const queryRunner = this.dataSource.createQueryRunner();
-    await queryRunner.connect();
-    await queryRunner.startTransaction();
+    const user = await this.lockUser(manager, userId, 'User not found');
+    user.balance = fromCents(toCents(user.balance) + cents) as any;
+    await manager.save(User, user);
 
-    try {
-      // Lock and validate user
-      const user = await queryRunner.manager.findOne(User, {
-        where: { id: toUserId },
-        lock: { mode: 'pessimistic_write' },
-      });
-
-      if (!user) {
-        throw new NotFoundException('User not found');
-      }
-
-      // Create refund transaction
-      const transaction = queryRunner.manager.create(Transaction, {
-        fromUserId: null, // Platform refunds
-        toUserId: toUserId,
-        amount,
+    await manager.save(
+      Transaction,
+      manager.create(Transaction, {
+        fromUserId: null,
+        toUserId: userId,
+        amount: fromCents(cents),
         type: TransactionType.REFUND,
         status: TransactionStatus.COMPLETED,
         orderId,
         description: reason,
-      });
-      await queryRunner.manager.save(Transaction, transaction);
+      }),
+    );
+  }
 
-      // Update balance
-      const newBalance = parseFloat(user.balance.toString()) + amount;
-      user.balance = newBalance as any;
-      await queryRunner.manager.save(User, user);
+  /**
+   * Direct balance-to-balance transfer inside an existing DB transaction.
+   * Only used for legacy orders that were created before escrow existed.
+   */
+  async transferWithManager(
+    manager: EntityManager,
+    fromUserId: string,
+    toUserId: string,
+    amount: number | string,
+    orderId: string | null,
+    platformFeePercentage: number = DEFAULT_PLATFORM_FEE_PERCENTAGE,
+  ): Promise<{ transactionId: string; netAmount: number }> {
+    const cents = this.assertPositiveCents(amount, 'Transfer amount');
+    const { feeCents, netCents } = this.splitFee(cents, platformFeePercentage);
 
-      await queryRunner.commitTransaction();
+    if (fromUserId === toUserId) {
+      throw new BadRequestException('Cannot transfer to yourself');
+    }
 
-      console.log(`✅ Refund completed: ${user.name}, Amount: ${amount}`);
+    // Always lock users in the same (id) order to avoid deadlocks when
+    // A->B and B->A transfers run at the same time.
+    const [firstId, secondId] = [fromUserId, toUserId].sort();
+    const first = await this.lockUser(manager, firstId, 'User not found');
+    const second = await this.lockUser(manager, secondId, 'User not found');
+    const sender = first.id === fromUserId ? first : second;
+    const receiver = first.id === fromUserId ? second : first;
 
-      return {
-        success: true,
-        transactionId: transaction.id,
-      };
+    const senderBalanceCents = toCents(sender.balance);
+    if (senderBalanceCents < cents) {
+      throw new BadRequestException(
+        `Insufficient balance. Required: ${formatCents(cents)}, Available: ${formatCents(senderBalanceCents)}`,
+      );
+    }
+
+    sender.balance = fromCents(senderBalanceCents - cents) as any;
+    receiver.balance = fromCents(toCents(receiver.balance) + netCents) as any;
+    await manager.save(User, sender);
+    await manager.save(User, receiver);
+
+    const description = feeCents > 0
+      ? `Transfer: ${formatCents(cents)} (Platform fee: ${formatCents(feeCents)}, Net: ${formatCents(netCents)})`
+      : `Transfer: ${formatCents(netCents)}`;
+
+    const transaction = await manager.save(
+      Transaction,
+      manager.create(Transaction, {
+        fromUserId,
+        toUserId,
+        amount: fromCents(netCents),
+        type: TransactionType.TRANSFER,
+        status: TransactionStatus.COMPLETED,
+        orderId,
+        description,
+      }),
+    );
+
+    if (feeCents > 0) {
+      await manager.save(
+        Transaction,
+        manager.create(Transaction, {
+          fromUserId,
+          toUserId: null,
+          amount: fromCents(feeCents),
+          type: TransactionType.PLATFORM_FEE,
+          status: TransactionStatus.COMPLETED,
+          orderId,
+          description: `Platform fee (${platformFeePercentage}%) from order`,
+        }),
+      );
+    }
+
+    return { transactionId: transaction.id, netAmount: fromCents(netCents) };
+  }
+
+  /**
+   * Standalone transfer (opens its own DB transaction). Used by the
+   * dev-only /wallet/transfer endpoint.
+   */
+  async transfer(
+    fromUserId: string,
+    toUserId: string,
+    amount: number | string,
+    orderId?: string,
+    platformFeePercentage: number = DEFAULT_PLATFORM_FEE_PERCENTAGE,
+  ): Promise<{ success: boolean; transactionId: string; netAmount: number }> {
+    try {
+      const result = await this.dataSource.transaction((manager) =>
+        this.transferWithManager(
+          manager,
+          fromUserId,
+          toUserId,
+          amount,
+          orderId ?? null,
+          platformFeePercentage,
+        ),
+      );
+      return { success: true, ...result };
     } catch (error) {
-      await queryRunner.rollbackTransaction();
-      console.error('❌ Refund failed:', error.message);
+      await this.logFailedTransfer(fromUserId, toUserId, amount, orderId, error);
       throw error;
-    } finally {
-      await queryRunner.release();
+    }
+  }
+
+  /**
+   * Standalone refund (opens its own DB transaction).
+   */
+  async refund(
+    toUserId: string,
+    amount: number | string,
+    orderId: string,
+    reason: string,
+  ): Promise<{ success: boolean }> {
+    await this.dataSource.transaction((manager) =>
+      this.refundEscrow(manager, toUserId, amount, orderId, reason),
+    );
+    return { success: true };
+  }
+
+  // ---------------------------------------------------------------------------
+  // Internals
+  // ---------------------------------------------------------------------------
+
+  private assertPositiveCents(amount: number | string, label: string): number {
+    const cents = toCents(amount);
+    if (isNaN(cents) || cents <= 0) {
+      throw new BadRequestException(`${label} must be a positive number`);
+    }
+    return cents;
+  }
+
+  private splitFee(
+    cents: number,
+    platformFeePercentage: number,
+  ): { feeCents: number; netCents: number } {
+    if (
+      !Number.isFinite(platformFeePercentage) ||
+      platformFeePercentage < 0 ||
+      platformFeePercentage > 100
+    ) {
+      throw new BadRequestException('Platform fee must be between 0 and 100');
+    }
+    const feeCents = Math.round((cents * platformFeePercentage) / 100);
+    return { feeCents, netCents: cents - feeCents };
+  }
+
+  private async lockUser(
+    manager: EntityManager,
+    userId: string,
+    notFoundMessage: string,
+  ): Promise<User> {
+    const user = await manager.findOne(User, {
+      where: { id: userId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!user) {
+      throw new NotFoundException(notFoundMessage);
+    }
+    return user;
+  }
+
+  private async logFailedTransfer(
+    fromUserId: string,
+    toUserId: string,
+    amount: number | string,
+    orderId: string | undefined,
+    error: any,
+  ): Promise<void> {
+    console.error('❌ Transfer failed:', error?.message);
+    const cents = toCents(amount);
+    if (isNaN(cents) || cents <= 0) {
+      return; // Nothing meaningful to record (and NOT NULL amount would fail)
+    }
+    try {
+      await this.transactionRepository.save(
+        this.transactionRepository.create({
+          fromUserId,
+          toUserId,
+          amount: fromCents(cents),
+          type: TransactionType.TRANSFER,
+          status: TransactionStatus.FAILED,
+          orderId,
+          failureReason: error?.message,
+        }),
+      );
+    } catch (logError) {
+      console.error('❌ Failed to log failed transaction:', logError);
     }
   }
 }
