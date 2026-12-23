@@ -46,7 +46,7 @@
         },
         {
           "name": "STRIPE_PUBLISHABLE_KEY",
-          "value": "pk_test_51SkHhUHHo4FLN8geaVoqNgcyfjqQFiwBzpdRK0qNqMbsKOsYTfjEfWNPYLzwr4Wcx5E8Lx1MufqssBymZzz6Sq7Z00L4v0RvQ3"
+          "value": "pk_live_51SkHhUHHo4FLN8ge7FV0B7xaV0HdQIJRCXGYx4oV3g0RYyNB65NToASGuscu9fZzG0DnaGStgfk0rGXad6zkq2F800i9eM3n7g"
         }
       ],
       "secrets": [
@@ -76,11 +76,11 @@
         },
         {
           "name": "STRIPE_SECRET_KEY",
-          "valueFrom": "arn:aws:secretsmanager:us-east-1:105100038977:secret:pingig/stripe-brsXJO:STRIPE_SECRET_KEY::"
+          "valueFrom": "arn:aws:secretsmanager:us-east-1:105100038977:secret:pingig/stripe-live-5R7HjE:STRIPE_SECRET_KEY::"
         },
         {
           "name": "STRIPE_WEBHOOK_SECRET",
-          "valueFrom": "arn:aws:secretsmanager:us-east-1:105100038977:secret:pingig/stripe-brsXJO:STRIPE_WEBHOOK_SECRET::"
+          "valueFrom": "arn:aws:secretsmanager:us-east-1:105100038977:secret:pingig/stripe-live-5R7HjE:STRIPE_WEBHOOK_SECRET::"
         }
       ],
       "logConfiguration": {
