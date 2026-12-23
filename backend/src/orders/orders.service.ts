@@ -22,10 +22,13 @@ import { NotificationsService } from '../notifications/notifications.service';
 import { ModerationService } from '../moderation/moderation.service';
 import { SafetyService, BLOCKED_USER_IDS_SQL } from '../safety/safety.service';
 import { UsersService } from '../users/users.service';
+import { MailService } from '../mail/mail.service';
 import { PaymentsService } from '../payments/payments.service';
 
 /** How long a helper has to answer a cancellation before it goes through. */
 export const CANCEL_RESPONSE_MS = 48 * 60 * 60 * 1000;
+/** How long a requester has to confirm or dispute finished work before it is paid. */
+export const DONE_RESPONSE_MS = 72 * 60 * 60 * 1000;
 const CANCEL_SWEEP_MS = Number(process.env.CANCEL_SWEEP_SECONDS ?? 600) * 1000;
 
 export enum CancelAnswer {
@@ -54,6 +57,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     private safetyService: SafetyService,
     private paymentsService: PaymentsService,
     private usersService: UsersService,
+    private mailService: MailService,
   ) {
     // A Stripe-paid order becomes visible only once the payment succeeds,
     // so that is when nearby helpers get notified.
@@ -63,9 +67,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   onApplicationBootstrap() {
     this.sweepTimer = setInterval(
       () =>
-        this.expireCancelRequests().catch((error) =>
-          this.logger.error(`Cancel request sweep failed: ${error.message}`),
-        ),
+        this.expireCancelRequests()
+          .then(() => this.payUnansweredOrders())
+          .catch((error) => this.logger.error(`Order deadline sweep failed: ${error.message}`)),
       CANCEL_SWEEP_MS,
     );
   }
@@ -296,6 +300,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       // Update order status
       order.status = OrderStatus.ACCEPTED;
       order.helperId = helperId;
+      order.doneAt = null;
+      order.disputedAt = null;
       order.cancelRequestedAt = null;
       order.cancelDeclinedAt = null;
       // Database time, so it compares correctly with chat_messages.createdAt
@@ -347,43 +353,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         );
       }
 
-      if (order.paymentStatus === OrderPaymentStatus.PAID) {
-        // Real money: transfer reward minus fee to the helper's Stripe account.
-        const { netCents } = await this.paymentsService.payoutOrder(manager, order);
-        console.log(`💸 Stripe payout for order ${orderId}: $${(netCents / 100).toFixed(2)} to helper`);
-      } else try {
-        const escrowCents = toCents(order.escrowedAmount ?? 0);
-        const result = escrowCents > 0
-          ? await this.walletService.releaseEscrow(
-              manager,
-              order.helperId,
-              order.escrowedAmount,
-              order.id,
-              DEFAULT_PLATFORM_FEE_PERCENTAGE,
-            )
-          : // Legacy order posted before escrow existed: pay from balance
-            await this.walletService.transferWithManager(
-              manager,
-              order.requesterId,
-              order.helperId,
-              order.rewardAmount,
-              order.id,
-              DEFAULT_PLATFORM_FEE_PERCENTAGE,
-            );
-
-        console.log(
-          `💰 Payment completed for order ${orderId}: ${order.rewardAmount} (${result.netAmount} after fee)`,
-        );
-      } catch (error) {
-        throw new BadRequestException(
-          `Payment failed: ${error.message}. Order cannot be completed.`,
-        );
-      }
-
-      order.status = OrderStatus.COMPLETED;
-      order.completedAt = new Date();
-      order.escrowedAmount = 0;
-      await manager.save(Order, order);
+      await this.payHelper(manager, order);
     });
 
     const order = await this.findOrderById(orderId);
@@ -397,6 +367,160 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     });
 
     return order;
+  }
+
+  /** Pay the held reward to the helper and close a locked, ACCEPTED order. */
+  private async payHelper(manager: EntityManager, order: Order): Promise<void> {
+    if (order.paymentStatus === OrderPaymentStatus.PAID) {
+      // Real money: transfer reward minus fee to the helper's Stripe account.
+      const { netCents } = await this.paymentsService.payoutOrder(manager, order);
+      console.log(`💸 Stripe payout for order ${order.id}: $${(netCents / 100).toFixed(2)} to helper`);
+    } else try {
+      const escrowCents = toCents(order.escrowedAmount ?? 0);
+      const result = escrowCents > 0
+        ? await this.walletService.releaseEscrow(
+            manager,
+            order.helperId,
+            order.escrowedAmount,
+            order.id,
+            DEFAULT_PLATFORM_FEE_PERCENTAGE,
+          )
+        : // Legacy order posted before escrow existed: pay from balance
+          await this.walletService.transferWithManager(
+            manager,
+            order.requesterId,
+            order.helperId,
+            order.rewardAmount,
+            order.id,
+            DEFAULT_PLATFORM_FEE_PERCENTAGE,
+          );
+
+      console.log(
+        `💰 Payment completed for order ${order.id}: ${order.rewardAmount} (${result.netAmount} after fee)`,
+      );
+    } catch (error) {
+      throw new BadRequestException(
+        `Payment failed: ${error.message}. Order cannot be completed.`,
+      );
+    }
+
+    order.status = OrderStatus.COMPLETED;
+    order.completedAt = new Date();
+    order.escrowedAmount = 0;
+    await manager.save(Order, order);
+  }
+
+  /** The helper says the work is done. */
+  async markDone(orderId: string, helperId: string): Promise<Order> {
+    let notify: OrderUpdate;
+    await this.dataSource.transaction(async (manager) => {
+      const order = await this.lockOrder(manager, orderId);
+      if (order.helperId !== helperId) {
+        throw new BadRequestException('Only the helper can mark this order as done');
+      }
+      if (order.status !== OrderStatus.ACCEPTED) {
+        throw new BadRequestException('Only an accepted order can be marked as done');
+      }
+      if (order.cancelDeclinedAt) {
+        throw new BadRequestException('This cancellation is being settled. Contact team@pin-gig.com.');
+      }
+      if (order.cancelRequestedAt) {
+        throw new BadRequestException('Answer the cancellation request first');
+      }
+      if (order.doneAt) {
+        throw new BadRequestException('You already marked this order as done');
+      }
+      order.doneAt = new Date();
+      await manager.save(Order, order);
+      notify = {
+        to: order.requesterId,
+        payload: {
+          orderId: order.id,
+          title: order.title,
+          status: 'DONE',
+          message: `Your helper finished "${order.title}". Confirm it or report a problem within 72 hours, or the helper is paid automatically.`,
+        },
+      };
+    });
+    this.notifyOrderUpdate(notify, { email: true });
+    return this.findOrderById(orderId);
+  }
+
+  /** The requester objects to work the helper marked as done. */
+  async disputeOrder(orderId: string, requesterId: string): Promise<Order> {
+    let notify: OrderUpdate;
+    await this.dataSource.transaction(async (manager) => {
+      const order = await this.lockOrder(manager, orderId);
+      if (order.requesterId !== requesterId) {
+        throw new BadRequestException('Only the requester can report a problem with this order');
+      }
+      if (order.status !== OrderStatus.ACCEPTED || !order.doneAt || order.disputedAt) {
+        throw new BadRequestException('There is no finished work waiting for your answer');
+      }
+      if (this.doneExpired(order)) {
+        throw new BadRequestException(
+          'The 72 hours to report a problem are over. Contact team@pin-gig.com if you still need help.',
+        );
+      }
+      order.disputedAt = new Date();
+      await manager.save(Order, order);
+      this.logger.warn(
+        `ORDER_DISPUTE order=${order.id} requester=${order.requesterId} helper=${order.helperId} reward=${order.rewardAmount}`,
+      );
+      notify = {
+        to: order.helperId,
+        payload: {
+          orderId: order.id,
+          title: order.title,
+          status: 'DISPUTED',
+          message: `The requester reported a problem with "${order.title}", so payment is on hold. Contact team@pin-gig.com if you can't agree.`,
+        },
+      };
+    });
+    this.notifyOrderUpdate(notify, { email: true });
+    return this.findOrderById(orderId);
+  }
+
+  /**
+   * Pay helpers whose requester never answered. Disputed orders are left
+   * alone. Re-checked under the lock, like expireCancelRequests().
+   */
+  async payUnansweredOrders(): Promise<void> {
+    const due = await this.ordersRepository.find({
+      select: ['id'],
+      where: {
+        status: OrderStatus.ACCEPTED,
+        disputedAt: IsNull(),
+        doneAt: LessThanOrEqual(new Date(Date.now() - DONE_RESPONSE_MS)),
+      },
+      order: { doneAt: 'ASC' },
+    });
+    for (const { id } of due) {
+      try {
+        const updates: OrderUpdate[] = [];
+        await this.dataSource.transaction(async (manager) => {
+          const order = await this.lockOrder(manager, id);
+          if (
+            order.status !== OrderStatus.ACCEPTED ||
+            order.disputedAt ||
+            !this.doneExpired(order)
+          ) {
+            return;
+          }
+          await this.payHelper(manager, order);
+          const payload = {
+            orderId: order.id,
+            title: order.title,
+            status: 'COMPLETED',
+            message: `Order "${order.title}" was completed automatically and the helper was paid`,
+          };
+          updates.push({ to: order.helperId, payload }, { to: order.requesterId, payload });
+        });
+        updates.forEach((update) => this.notifyOrderUpdate(update));
+      } catch (error) {
+        this.logger.error(`Automatic payment of order ${id} failed, will retry: ${error.message}`);
+      }
+    }
   }
 
   async updateOrder(
@@ -508,6 +632,13 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       const isRequester = order.requesterId === userId;
 
       if (isRequester && order.status === OrderStatus.ACCEPTED && !this.cancelRequestExpired(order)) {
+        if (order.doneAt) {
+          throw new BadRequestException(
+            order.disputedAt
+              ? 'This order is being settled. Contact team@pin-gig.com.'
+              : 'Your helper says the work is done. Confirm it or report a problem instead.',
+          );
+        }
         // Someone may already be doing the work, so ask them first
         if (order.cancelDeclinedAt) {
           throw new BadRequestException(
@@ -528,9 +659,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             message: `The requester wants to cancel "${order.title}". If you don't respond within 48 hours, it will be cancelled and refunded.`,
           },
         };
-      } else if (isRequester || order.cancelRequestedAt) {
-        // Nobody has accepted, the helper ran out of time, or the helper backs
-        // out while a cancellation is pending (which is the same as agreeing)
+      } else if (isRequester || order.cancelRequestedAt || order.disputedAt) {
+        // Nobody has accepted, the helper ran out of time, or the helper backs out
+        // of a cancellation or dispute (which gives the requester what they asked)
         notify = await this.refundAndCancel(manager, order, isRequester ? order.helperId : order.requesterId);
       } else {
         // Helper cancel: return to PENDING (escrow stays held)
@@ -543,6 +674,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         order.acceptedAt = null;
         order.cancelRequestedAt = null;
         order.cancelDeclinedAt = null;
+        order.doneAt = null;
         await manager.save(Order, order);
 
         notify = {
@@ -557,7 +689,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
     });
 
-    this.notifyOrderUpdate(notify);
+    this.notifyOrderUpdate(notify, { email: notify?.payload.status === 'CANCEL_REQUESTED' });
 
     return this.findOrderById(orderId);
   }
@@ -607,15 +739,15 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /** Settle a declined cancellation by hand (scripts/resolve-dispute). */
   async resolveDispute(orderId: string, outcome: 'refund' | 'payout'): Promise<Order> {
     const order = await this.findOrderById(orderId);
-    if (order.status !== OrderStatus.ACCEPTED || !order.cancelDeclinedAt) {
-      throw new BadRequestException('This order has no declined cancellation');
+    if (order.status !== OrderStatus.ACCEPTED || !(order.cancelDeclinedAt || order.disputedAt)) {
+      throw new BadRequestException('This order has no open dispute');
     }
     if (outcome === 'payout') return this.completeOrder(orderId, order.requesterId);
 
     let notify: OrderUpdate;
     await this.dataSource.transaction(async (manager) => {
       const locked = await this.lockOrder(manager, orderId);
-      if (locked.status !== OrderStatus.ACCEPTED || !locked.cancelDeclinedAt) {
+      if (locked.status !== OrderStatus.ACCEPTED || !(locked.cancelDeclinedAt || locked.disputedAt)) {
         throw new BadRequestException('This order was settled in the meantime');
       }
       notify = await this.refundAndCancel(manager, locked, order.requesterId);
@@ -639,7 +771,6 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         cancelRequestedAt: LessThanOrEqual(new Date(Date.now() - CANCEL_RESPONSE_MS)),
       },
       order: { cancelRequestedAt: 'ASC' },
-      take: 100,
     });
     for (const { id } of due) {
       try {
@@ -655,6 +786,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         this.logger.error(`Could not expire cancel request of order ${id}: ${error.message}`);
       }
     }
+  }
+
+  private doneExpired(order: Order): boolean {
+    return !!order.doneAt && Date.now() - new Date(order.doneAt).getTime() >= DONE_RESPONSE_MS;
   }
 
   private cancelRequestExpired(order: Order): boolean {
@@ -698,8 +833,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     };
   }
 
-  /** In-app event plus a push, since the other person may not have the app open. */
-  private notifyOrderUpdate(update: OrderUpdate | null) {
+  /**
+   * In-app event plus a push, since the other person may not have the app open.
+   * Also emailed when silence has consequences, as push may be turned off.
+   */
+  private notifyOrderUpdate(update: OrderUpdate | null, { email = false } = {}) {
     if (!update) return;
     this.locationGateway.sendOrderAcceptedNotification(update.to, update.payload);
     this.notificationsService
@@ -708,6 +846,20 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         orderId: update.payload.orderId,
       })
       .catch((error) => this.logger.error(`Order update push failed: ${error.message}`));
+    if (email) {
+      this.usersService
+        .findById(update.to)
+        .then((user) =>
+          user?.email && user.emailVerified
+            ? this.mailService.send(
+                user.email,
+                'Your PinGig order needs your attention',
+                `Hi ${user.name},\n\n${update.payload.message}\n\nOpen the PinGig app and go to My Orders to respond.`,
+              )
+            : undefined,
+        )
+        .catch((error) => this.logger.error(`Order update email failed: ${error.message}`));
+    }
   }
 
   /**

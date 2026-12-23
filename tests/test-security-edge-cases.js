@@ -370,6 +370,75 @@ async function cancelConsent() {
   }
 }
 
+async function autoPayout() {
+  console.log('\n— Finished work is paid unless disputed');
+  const [a, h, c] = [await register('Ada'), await register('Hugo'), await register('Cleo')];
+  await enablePayouts(h);
+  const act = (who, o, x) => call('post', `/orders/${o.id}/${x}`, who);
+  const accepted = async () => {
+    const o = await liveOrder(a, 10);
+    await act(h, o, 'accept');
+    return o;
+  };
+  const done = async () => {
+    const o = await accepted();
+    await act(h, o, 'mark-done');
+    return o;
+  };
+  const paid = (o) => o.status === 'COMPLETED' && (!stripe || o.paymentStatus === 'PAID_OUT');
+
+  let o = await liveOrder(a, 10);
+  check((await act(h, o, 'mark-done')).status === 400, "Can't mark an order done before accepting it");
+  await act(h, o, 'accept');
+  check((await act(a, o, 'mark-done')).status === 400, "The requester can't mark it done for the helper");
+  check((await act(c, o, 'mark-done')).status === 400, "A stranger can't mark it done");
+  check((await act(a, o, 'dispute')).status === 400, 'Nothing to dispute before the work is done');
+  let r = await act(h, o, 'mark-done');
+  check(r.data.order?.status === 'ACCEPTED' && !!r.data.order.doneAt, 'Marking done does not pay yet', r.data);
+  check((await act(h, o, 'mark-done')).status === 400, 'Marking done twice is refused');
+  check((await act(a, o, 'cancel')).status === 400, "The requester can't cancel finished work");
+  check(paid((await act(a, o, 'complete')).data.order), 'The requester confirms → paid right away');
+
+  o = await done();
+  check((await act(h, o, 'dispute')).status === 400, "The helper can't dispute");
+  r = await act(a, o, 'dispute');
+  check(r.data.order?.status === 'ACCEPTED' && !!r.data.order.disputedAt, 'The requester reports a problem → on hold');
+  check((await act(a, o, 'dispute')).status === 400, 'Disputing twice is refused');
+  const disputed = o;
+  const both = await done();
+  await act(a, both, 'dispute');
+  r = await act(h, both, 'cancel');
+  check(r.data.order?.status === 'CANCELLED', 'The helper backing out of a dispute refunds the requester');
+
+  o = await accepted();
+  await act(a, o, 'cancel');
+  check((await act(h, o, 'mark-done')).status === 400, 'A pending cancellation must be answered first');
+  await act(h, o, 'cancel-request/decline');
+  check((await act(h, o, 'mark-done')).status === 400, 'A declined cancellation is settled by hand, never paid automatically');
+
+  o = await done();
+  await act(h, o, 'cancel');
+  await act(h, o, 'accept');
+  check(!(await getOrder(a, o.id)).doneAt, 'Withdrawing and accepting again restarts the clock');
+
+  const age = (id, hours) =>
+    execSync(`docker exec bounty-postgres psql -U bounty_user -d ${DB} -c "UPDATE orders SET \\"doneAt\\" = now() - interval '${hours} hours' WHERE id='${id}'"`);
+  o = await done();
+  age(o.id, 73);
+  check((await act(a, o, 'dispute')).status === 400, 'Too late to report a problem after 72 hours');
+
+  // The deadline itself needs a server started with a short sweep
+  if (!process.env.CANCEL_SWEEP_SECONDS) return;
+  const [late, early] = [await done(), await done()];
+  age(late.id, 73);
+  age(early.id, 71);
+  age(disputed.id, 100);
+  await wait(Number(process.env.CANCEL_SWEEP_SECONDS) * 1000 + 1500);
+  check(paid(await getOrder(a, late.id)), 'No answer for 72 hours → the helper is paid by itself');
+  check((await getOrder(a, early.id)).status === 'ACCEPTED', 'Not before 72 hours');
+  check((await getOrder(a, disputed.id)).status === 'ACCEPTED', 'A disputed order is never paid automatically');
+}
+
 async function chat() {
   console.log('\n— Chat and location sockets');
   const [a, b, c] = [await register('Cara'), await register('Cody'), await register('Cleo')];
@@ -440,7 +509,7 @@ async function run() {
   console.log('🧪 Security and edge-case tests');
   stripe = (await call('get', '/payments/config')).data.enabled;
   console.log(`Payments mode: ${stripe ? 'stripe (fake gateway)' : 'virtual'}`);
-  for (const t of [privacy, emailVerification, loginThrottle, inputs, concurrency, webhooks, blocking, cancelConsent, chat]) {
+  for (const t of [privacy, emailVerification, loginThrottle, inputs, concurrency, webhooks, blocking, cancelConsent, autoPayout, chat]) {
     try {
       await t();
     } catch (e) {
