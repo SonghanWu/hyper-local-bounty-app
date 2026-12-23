@@ -1,6 +1,13 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+  OnApplicationBootstrap,
+  OnModuleDestroy,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, EntityManager } from 'typeorm';
+import { Repository, DataSource, EntityManager, IsNull, LessThanOrEqual } from 'typeorm';
 import { Order, OrderPaymentStatus, OrderStatus } from './order.entity';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
@@ -17,8 +24,25 @@ import { SafetyService, BLOCKED_USER_IDS_SQL } from '../safety/safety.service';
 import { UsersService } from '../users/users.service';
 import { PaymentsService } from '../payments/payments.service';
 
+/** How long a helper has to answer a cancellation before it goes through. */
+export const CANCEL_RESPONSE_MS = 48 * 60 * 60 * 1000;
+const CANCEL_SWEEP_MS = Number(process.env.CANCEL_SWEEP_SECONDS ?? 600) * 1000;
+
+export enum CancelAnswer {
+  APPROVE = 'approve',
+  DECLINE = 'decline',
+}
+
+interface OrderUpdate {
+  to: string;
+  payload: { orderId: string; title: string; status: string; message: string };
+}
+
 @Injectable()
-export class OrdersService {
+export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
+  private readonly logger = new Logger(OrdersService.name);
+  private sweepTimer?: NodeJS.Timeout;
+
   constructor(
     @InjectRepository(Order)
     private ordersRepository: Repository<Order>,
@@ -34,6 +58,20 @@ export class OrdersService {
     // A Stripe-paid order becomes visible only once the payment succeeds,
     // so that is when nearby helpers get notified.
     this.paymentsService.onOrderPaid = (order) => this.notifyNearbyHelpers(order);
+  }
+
+  onApplicationBootstrap() {
+    this.sweepTimer = setInterval(
+      () =>
+        this.expireCancelRequests().catch((error) =>
+          this.logger.error(`Cancel request sweep failed: ${error.message}`),
+        ),
+      CANCEL_SWEEP_MS,
+    );
+  }
+
+  onModuleDestroy() {
+    clearInterval(this.sweepTimer);
   }
 
   private async notifyNearbyHelpers(order: Order): Promise<void> {
@@ -258,6 +296,8 @@ export class OrdersService {
       // Update order status
       order.status = OrderStatus.ACCEPTED;
       order.helperId = helperId;
+      order.cancelRequestedAt = null;
+      order.cancelDeclinedAt = null;
       // Database time, so it compares correctly with chat_messages.createdAt
       order.acceptedAt = (() => 'CURRENT_TIMESTAMP') as any;
 
@@ -445,7 +485,7 @@ export class OrdersService {
   }
 
   async cancelOrder(orderId: string, userId: string): Promise<Order> {
-    let notify: { to: string; payload: any } | null = null;
+    let notify: OrderUpdate | null = null;
 
     await this.dataSource.transaction(async (manager) => {
       const order = await this.lockOrder(manager, orderId);
@@ -467,36 +507,31 @@ export class OrdersService {
 
       const isRequester = order.requesterId === userId;
 
-      if (isRequester) {
-        // Requester cancel: refund the held reward, mark as CANCELLED
-        const escrowCents = toCents(order.escrowedAmount ?? 0);
-        if (order.paymentStatus !== OrderPaymentStatus.NOT_REQUIRED) {
-          await this.paymentsService.refundOrder(manager, order);
-        } else if (escrowCents > 0) {
-          await this.walletService.refundEscrow(
-            manager,
-            order.requesterId,
-            order.escrowedAmount,
-            order.id,
-            `Refund for cancelled order "${order.title}"`,
+      if (isRequester && order.status === OrderStatus.ACCEPTED && !this.cancelRequestExpired(order)) {
+        // Someone may already be doing the work, so ask them first
+        if (order.cancelDeclinedAt) {
+          throw new BadRequestException(
+            'Your helper declined this cancellation. Contact team@pin-gig.com and we will settle it.',
           );
         }
-        const previousHelperId = order.helperId;
-        order.status = OrderStatus.CANCELLED;
-        order.escrowedAmount = 0;
-        await manager.save(Order, order);
-
-        if (previousHelperId) {
-          notify = {
-            to: previousHelperId,
-            payload: {
-              orderId: order.id,
-              title: order.title,
-              status: 'CANCELLED',
-              message: `Order "${order.title}" has been cancelled by requester`,
-            },
-          };
+        if (order.cancelRequestedAt) {
+          throw new BadRequestException('You already asked to cancel. Your helper has 48 hours to respond.');
         }
+        order.cancelRequestedAt = new Date();
+        await manager.save(Order, order);
+        notify = {
+          to: order.helperId,
+          payload: {
+            orderId: order.id,
+            title: order.title,
+            status: 'CANCEL_REQUESTED',
+            message: `The requester wants to cancel "${order.title}". If you don't respond within 48 hours, it will be cancelled and refunded.`,
+          },
+        };
+      } else if (isRequester || order.cancelRequestedAt) {
+        // Nobody has accepted, the helper ran out of time, or the helper backs
+        // out while a cancellation is pending (which is the same as agreeing)
+        notify = await this.refundAndCancel(manager, order, isRequester ? order.helperId : order.requesterId);
       } else {
         // Helper cancel: return to PENDING (escrow stays held)
         if (order.status === OrderStatus.PENDING) {
@@ -506,6 +541,8 @@ export class OrdersService {
         order.status = OrderStatus.PENDING;
         order.helperId = null;
         order.acceptedAt = null;
+        order.cancelRequestedAt = null;
+        order.cancelDeclinedAt = null;
         await manager.save(Order, order);
 
         notify = {
@@ -520,11 +557,157 @@ export class OrdersService {
       }
     });
 
-    if (notify) {
-      this.locationGateway.sendOrderAcceptedNotification(notify.to, notify.payload);
-    }
+    this.notifyOrderUpdate(notify);
 
     return this.findOrderById(orderId);
+  }
+
+  /** The helper's answer to a pending cancellation request. */
+  async answerCancelRequest(orderId: string, helperId: string, answer: CancelAnswer): Promise<Order> {
+    let notify: OrderUpdate | null = null;
+    await this.dataSource.transaction(async (manager) => {
+      const order = await this.lockOrder(manager, orderId);
+      if (order.helperId !== helperId) {
+        throw new BadRequestException('Only the helper can answer a cancellation request');
+      }
+      if (
+        order.status !== OrderStatus.ACCEPTED ||
+        !order.cancelRequestedAt ||
+        order.cancelDeclinedAt
+      ) {
+        throw new BadRequestException('There is no open cancellation request');
+      }
+      if (answer === CancelAnswer.APPROVE) {
+        notify = await this.refundAndCancel(manager, order, order.requesterId);
+        return;
+      }
+      if (this.cancelRequestExpired(order)) {
+        throw new BadRequestException('The 48 hours to respond have passed');
+      }
+      order.cancelDeclinedAt = new Date();
+      await manager.save(Order, order);
+      // Settled by hand, like reports: WARN so it stands out in CloudWatch
+      this.logger.warn(
+        `CANCEL_DISPUTE order=${order.id} requester=${order.requesterId} helper=${order.helperId} reward=${order.rewardAmount}`,
+      );
+      notify = {
+        to: order.requesterId,
+        payload: {
+          orderId: order.id,
+          title: order.title,
+          status: 'CANCEL_DECLINED',
+          message: `Your helper declined to cancel "${order.title}". Contact team@pin-gig.com if you can't agree.`,
+        },
+      };
+    });
+    this.notifyOrderUpdate(notify);
+    return this.findOrderById(orderId);
+  }
+
+  /** Settle a declined cancellation by hand (scripts/resolve-dispute). */
+  async resolveDispute(orderId: string, outcome: 'refund' | 'payout'): Promise<Order> {
+    const order = await this.findOrderById(orderId);
+    if (order.status !== OrderStatus.ACCEPTED || !order.cancelDeclinedAt) {
+      throw new BadRequestException('This order has no declined cancellation');
+    }
+    if (outcome === 'payout') return this.completeOrder(orderId, order.requesterId);
+
+    let notify: OrderUpdate;
+    await this.dataSource.transaction(async (manager) => {
+      const locked = await this.lockOrder(manager, orderId);
+      if (locked.status !== OrderStatus.ACCEPTED || !locked.cancelDeclinedAt) {
+        throw new BadRequestException('This order was settled in the meantime');
+      }
+      notify = await this.refundAndCancel(manager, locked, order.requesterId);
+    });
+    this.notifyOrderUpdate(notify);
+    this.notifyOrderUpdate({ ...notify, to: order.helperId });
+    return this.findOrderById(orderId);
+  }
+
+  /**
+   * Cancel and refund orders whose helper never answered, so the requester's
+   * money isn't stuck. Each order is re-checked under its lock, so several
+   * servers can run this at once.
+   */
+  async expireCancelRequests(): Promise<void> {
+    const due = await this.ordersRepository.find({
+      select: ['id'],
+      where: {
+        status: OrderStatus.ACCEPTED,
+        cancelDeclinedAt: IsNull(),
+        cancelRequestedAt: LessThanOrEqual(new Date(Date.now() - CANCEL_RESPONSE_MS)),
+      },
+      order: { cancelRequestedAt: 'ASC' },
+      take: 100,
+    });
+    for (const { id } of due) {
+      try {
+        const updates: OrderUpdate[] = [];
+        await this.dataSource.transaction(async (manager) => {
+          const order = await this.lockOrder(manager, id);
+          if (order.status !== OrderStatus.ACCEPTED || !this.cancelRequestExpired(order)) return;
+          const toHelper = await this.refundAndCancel(manager, order, order.helperId);
+          updates.push(toHelper, { ...toHelper, to: order.requesterId });
+        });
+        updates.forEach((update) => this.notifyOrderUpdate(update));
+      } catch (error) {
+        this.logger.error(`Could not expire cancel request of order ${id}: ${error.message}`);
+      }
+    }
+  }
+
+  private cancelRequestExpired(order: Order): boolean {
+    return (
+      !!order.cancelRequestedAt &&
+      !order.cancelDeclinedAt &&
+      Date.now() - new Date(order.cancelRequestedAt).getTime() >= CANCEL_RESPONSE_MS
+    );
+  }
+
+  /** Give the held reward back and close the order. Returns the message for `notifyUserId`. */
+  private async refundAndCancel(
+    manager: EntityManager,
+    order: Order,
+    notifyUserId: string | null,
+  ): Promise<OrderUpdate | null> {
+    if (order.paymentStatus !== OrderPaymentStatus.NOT_REQUIRED) {
+      await this.paymentsService.refundOrder(manager, order);
+    } else if (toCents(order.escrowedAmount ?? 0) > 0) {
+      await this.walletService.refundEscrow(
+        manager,
+        order.requesterId,
+        order.escrowedAmount,
+        order.id,
+        `Refund for cancelled order "${order.title}"`,
+      );
+    }
+    order.status = OrderStatus.CANCELLED;
+    order.escrowedAmount = 0;
+    await manager.save(Order, order);
+
+    if (!notifyUserId) return null;
+    return {
+      to: notifyUserId,
+      payload: {
+        orderId: order.id,
+        title: order.title,
+        status: 'CANCELLED',
+        message: `Order "${order.title}" has been cancelled and the reward refunded`,
+      },
+    };
+  }
+
+  /** In-app event plus a push, since the other person may not have the app open. */
+  private notifyOrderUpdate(update: OrderUpdate | null) {
+    if (!update) return;
+    this.locationGateway.sendOrderAcceptedNotification(update.to, update.payload);
+    this.notificationsService
+      .sendToUser(update.to, 'Order update', update.payload.message, {
+        type: 'ORDER_UPDATE',
+        orderId: update.payload.orderId,
+      })
+      .catch((error) => this.logger.error(`Order update push failed: ${error.message}`));
   }
 
   /**

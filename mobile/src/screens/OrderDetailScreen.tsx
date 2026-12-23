@@ -45,6 +45,8 @@ interface OrderDetail {
   longitude: number | string;
   createdAt: string;
   acceptedAt?: string;
+  cancelRequestedAt?: string | null;
+  cancelDeclinedAt?: string | null;
   completedAt?: string;
   requester: {
     id: string;
@@ -90,6 +92,11 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       if (response.data.success) {
         const orderData = response.data.order;
         setOrder(orderData);
+
+        // The other person, or the 48-hour timeout, may have ended the order
+        if (orderData.status === 'CANCELLED' || orderData.status === 'COMPLETED') {
+          geofencingService.stopMonitoring(orderData.id);
+        }
 
         // Start geofencing for requester if order is PENDING or ACCEPTED
         if (currentUserId && orderData.requester.id === currentUserId) {
@@ -223,7 +230,11 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const handleCancelOrder = async () => {
     if (!order) return;
 
-    Alert.alert('Cancel Order', 'Are you sure you want to cancel this order?', [
+    const asksHelper = order.requester.id === currentUserId && order.status === 'ACCEPTED';
+    const question = asksHelper
+      ? 'Your helper may already be working on this, so they need to agree. If they don\'t respond within 48 hours, the order is cancelled and you are refunded.'
+      : 'Are you sure you want to cancel this order?';
+    Alert.alert('Cancel Order', question, [
       { text: 'No', style: 'cancel' },
       {
         text: 'Yes, Cancel',
@@ -233,10 +244,12 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
           try {
             const response = await api.post(`/orders/${orderId}/cancel`);
             if (response.data.success) {
-              // Stop geofencing monitoring
-              geofencingService.stopMonitoring(orderId);
-
-              Alert.alert('Cancelled', 'Order has been cancelled');
+              if (response.data.order.status === 'ACCEPTED') {
+                Alert.alert('Cancellation requested', 'We asked your helper. They have 48 hours to respond.');
+              } else {
+                geofencingService.stopMonitoring(orderId);
+                Alert.alert('Cancelled', 'Order has been cancelled');
+              }
               await loadOrderDetail();
             }
           } catch (error: any) {
@@ -249,6 +262,34 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         },
       },
     ]);
+  };
+
+  const answerCancelRequest = (answer: 'approve' | 'decline') => {
+    const approve = answer === 'approve';
+    Alert.alert(
+      approve ? 'Agree to cancel?' : 'Decline cancellation?',
+      approve
+        ? 'The requester is refunded and you will not be paid for this order.'
+        : 'The order stays open. If you can\'t agree with the requester, PinGig will settle it.',
+      [
+        { text: 'Back', style: 'cancel' },
+        {
+          text: approve ? 'Agree' : 'Decline',
+          style: approve ? 'destructive' : 'default',
+          onPress: async () => {
+            setIsProcessing(true);
+            try {
+              await api.post(`/orders/${orderId}/cancel-request/${answer}`);
+              if (approve) geofencingService.stopMonitoring(orderId);
+            } catch (error: any) {
+              Alert.alert('Error', error.response?.data?.message || 'Please try again');
+            }
+            await loadOrderDetail();
+            setIsProcessing(false);
+          },
+        },
+      ],
+    );
   };
 
   const openEditModal = () => {
@@ -319,8 +360,14 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const isHelper = order.helper?.id === currentUserId;
   const canAccept = !isRequester && order.status === 'PENDING';
   const canComplete = isRequester && order.status === 'ACCEPTED';
+  const cancelPending =
+    order.status === 'ACCEPTED' && !!order.cancelRequestedAt && !order.cancelDeclinedAt;
+  const cancelDeclined = order.status === 'ACCEPTED' && !!order.cancelDeclinedAt;
+  // While a request is open the helper answers it instead, and the requester waits
   const canCancel =
     (isRequester || isHelper) &&
+    !cancelPending &&
+    !(isRequester && cancelDeclined) &&
     order.status !== 'COMPLETED' &&
     order.status !== 'CANCELLED';
   const isPaidOrder = !!order.paymentStatus && order.paymentStatus !== 'NOT_REQUIRED';
@@ -436,8 +483,43 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
           )}
         </View>
 
+        {/* Cancellation request */}
+        {(cancelPending || cancelDeclined) && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>
+              {cancelDeclined ? 'Cancellation declined' : 'Cancellation requested'}
+            </Text>
+            <Text style={styles.description}>
+              {cancelDeclined
+                ? "The order stays open. If you can't agree in the chat, contact team@pin-gig.com and we will settle it."
+                : isHelper
+                ? "The requester wants to cancel. If you don't respond within 48 hours, the order is cancelled and refunded."
+                : "Waiting for your helper. If they don't respond within 48 hours, the order is cancelled and you are refunded."}
+            </Text>
+          </View>
+        )}
+
         {/* Action Buttons */}
         <View style={styles.actionsContainer}>
+          {cancelPending && isHelper && (
+            <>
+              <TouchableOpacity
+                style={[styles.button, styles.cancelButton]}
+                onPress={() => answerCancelRequest('approve')}
+                disabled={isProcessing}
+              >
+                <Text style={styles.buttonText}>Agree to Cancel</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.button, styles.acceptButton]}
+                onPress={() => answerCancelRequest('decline')}
+                disabled={isProcessing}
+              >
+                <Text style={styles.buttonText}>Decline</Text>
+              </TouchableOpacity>
+            </>
+          )}
+
           {canPay && (
             <TouchableOpacity
               style={[styles.button, styles.acceptButton]}

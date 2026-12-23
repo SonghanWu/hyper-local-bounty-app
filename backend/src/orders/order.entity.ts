@@ -100,6 +100,15 @@ export class Order {
   @Column({ nullable: true })
   acceptedAt: Date;
 
+  // The requester asked to cancel after a helper accepted. The helper answers;
+  // no answer within CANCEL_RESPONSE_HOURS counts as consent.
+  @Column({ type: 'timestamp', nullable: true })
+  cancelRequestedAt: Date | null;
+
+  // The helper said no. PinGig settles it by hand (scripts/resolve-dispute).
+  @Column({ type: 'timestamp', nullable: true })
+  cancelDeclinedAt: Date | null;
+
   @Column({ nullable: true })
   completedAt: Date;
 }

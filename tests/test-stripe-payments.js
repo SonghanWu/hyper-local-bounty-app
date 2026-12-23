@@ -142,8 +142,9 @@ async function run() {
   await payOrder(o3.id, alice);
   await axios.post(`${BASE_URL}/orders/${o3.id}/accept`, {}, bob.auth);
   await axios.post(`${BASE_URL}/orders/${o3.id}/cancel`, {}, alice.auth);
+  await axios.post(`${BASE_URL}/orders/${o3.id}/cancel-request/approve`, {}, bob.auth);
   order = (await axios.get(`${BASE_URL}/orders/${o3.id}`, alice.auth)).data.order;
-  check(order.status === 'CANCELLED' && order.paymentStatus === 'REFUNDED' && !!order.stripeRefundId, 'Cancelling a paid order refunds it');
+  check(order.status === 'CANCELLED' && order.paymentStatus === 'REFUNDED' && !!order.stripeRefundId, 'Cancelling an accepted order with consent refunds it');
 
   // Replaying the webhook does nothing harmful
   await webhook({ type: 'payment_intent.succeeded', data: { object: { id: order.paymentIntentId, metadata: { orderId: o3.id } } } });
