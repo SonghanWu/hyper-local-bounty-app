@@ -1,11 +1,16 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, StyleSheet, ActivityIndicator, Alert, TouchableOpacity, Text } from 'react-native';
-import { GiftedChat, IMessage } from 'react-native-gifted-chat';
+import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useHeaderHeight } from '@react-navigation/elements';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Bubble, GiftedChat, IMessage, Send } from 'react-native-gifted-chat';
 import * as SecureStore from 'expo-secure-store';
 import { io, Socket } from 'socket.io-client';
 import { API_BASE_URL } from '../../config/api.config';
 import api from '../services/api';
 import { showSafetyMenu } from '../utils/safety';
+import { Loading } from '../components/ui';
+import { colors, fonts, radius } from '../theme';
 
 interface ChatScreenProps {
   route: {
@@ -19,6 +24,8 @@ interface ChatScreenProps {
 
 export default function ChatScreen({ route, navigation }: ChatScreenProps) {
   const { orderId, orderTitle } = route.params;
+  const insets = useSafeAreaInsets();
+  const headerHeight = useHeaderHeight();
   const [messages, setMessages] = useState<IMessage[]>([]);
   const [userId, setUserId] = useState<string>('');
   const [userName, setUserName] = useState<string>('');
@@ -30,9 +37,9 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
   // Set navigation title and the report / block menu
   useEffect(() => {
     navigation.setOptions({
-      title: `Chat: ${orderTitle}`,
+      title: orderTitle,
       headerRight: () => (
-        <TouchableOpacity
+        <Pressable
           onPress={() =>
             showSafetyMenu({
               userId: otherUser?.id,
@@ -42,10 +49,11 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
             })
           }
           accessibilityLabel="Report or block"
-          style={{ paddingHorizontal: 8 }}
+          accessibilityRole="button"
+          style={styles.more}
         >
-          <Text style={{ fontSize: 22, color: '#007AFF' }}>⋯</Text>
-        </TouchableOpacity>
+          <Ionicons name="ellipsis-horizontal" size={22} color={colors.navy} />
+        </Pressable>
       ),
     });
   }, [navigation, orderTitle, orderId, otherUser]);
@@ -197,33 +205,66 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
 
   if (loading) {
     return (
-      <View style={styles.loadingContainer}>
-        <ActivityIndicator size="large" color="#007AFF" />
+      <View style={styles.screen}>
+        <Loading />
       </View>
     );
   }
 
   return (
-    <GiftedChat
-      messages={messages}
-      onSend={(messages) => onSend(messages)}
-      user={{
-        _id: userId,
-        name: userName,
-      }}
-      textInputProps={{ placeholder: 'Type a message...', maxLength: 2000 }}
-      isSendButtonAlwaysVisible
-      isUserAvatarVisible
-      isUsernameVisible
-    />
+    <View style={[styles.screen, { paddingBottom: insets.bottom }]}>
+      <GiftedChat
+        messages={messages}
+        onSend={(messages) => onSend(messages)}
+        user={{
+          _id: userId,
+          name: userName,
+        }}
+        colorScheme="light"
+        textInputProps={{
+          placeholder: 'Type a message',
+          placeholderTextColor: colors.muted,
+          maxLength: 2000,
+          style: styles.input,
+        }}
+        keyboardAvoidingViewProps={{ keyboardVerticalOffset: headerHeight }}
+        isSendButtonAlwaysVisible
+        isUsernameVisible
+        renderAvatar={null}
+        renderBubble={(props) => (
+          <Bubble
+            {...props}
+            wrapperStyle={{ left: styles.theirs, right: styles.mine }}
+            textStyle={{ left: styles.theirText, right: styles.myText }}
+          />
+        )}
+        renderSend={(props) => (
+          <Send {...props} containerStyle={styles.send}>
+            <View style={styles.sendButton}>
+              <Ionicons name="arrow-up" size={20} color={colors.white} />
+            </View>
+          </Send>
+        )}
+      />
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
+  screen: { flex: 1, backgroundColor: colors.paper },
+  more: { width: 44, height: 44, alignItems: 'center', justifyContent: 'center' },
+  theirs: { backgroundColor: colors.white, borderRadius: radius.control, padding: 2 },
+  mine: { backgroundColor: colors.navy, borderRadius: radius.control, padding: 2 },
+  theirText: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 22, color: colors.text },
+  myText: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 22, color: colors.white },
+  input: { fontFamily: fonts.regular, fontSize: 16, color: colors.text },
+  send: { justifyContent: 'center', paddingHorizontal: 8, paddingVertical: 4 },
+  sendButton: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.navy,
     alignItems: 'center',
-    backgroundColor: '#fff',
+    justifyContent: 'center',
   },
 });

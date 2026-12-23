@@ -157,7 +157,7 @@ class GeofencingService {
     // Send local notification
     if (this.settings.notificationEnabled) {
       await this.sendLocalNotification(
-        '📍 Distance Alert',
+        'You are far from this gig',
         `"${orderTitle}" - You are ${distanceText} away (max: ${maxText})`
       );
     }
@@ -165,23 +165,8 @@ class GeofencingService {
     // Show in-app alert with cancel option
     if (this.settings.autoPromptCancel) {
       Alert.alert(
-        '⚠️ You are far from the order',
-        `You are ${distanceText} away from "${orderTitle}"\nMaximum distance: ${maxText}\n\nDo you want to cancel this order?`,
-        [
-          {
-            text: 'Keep Order',
-            style: 'cancel',
-          },
-          {
-            text: 'Cancel Order',
-            style: 'destructive',
-            onPress: () => {
-              // This will be handled by OrderDetailScreen
-              console.log(`User chose to cancel order ${orderId} due to distance`);
-              // Could emit an event here if needed
-            },
-          },
-        ]
+        'You are far from this gig',
+        `You are ${distanceText} away from "${orderTitle}". If you can't make it, open it from My gigs to cancel.`,
       );
     }
   }

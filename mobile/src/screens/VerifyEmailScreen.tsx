@@ -1,19 +1,14 @@
 import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
-  ActivityIndicator,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useHeaderHeight } from '@react-navigation/elements';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../navigation/types';
 import api from '../services/api';
+import { Button, Field, FormError } from '../components/ui';
+import { colors, fonts, type } from '../theme';
 
 interface Props {
   navigation: NativeStackNavigationProp<RootStackParamList, 'VerifyEmail'>;
@@ -25,14 +20,18 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
   const [code, setCode] = useState('');
   const [verifying, setVerifying] = useState(false);
   const [resending, setResending] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const insets = useSafeAreaInsets();
+  const headerHeight = useHeaderHeight();
 
   const goHome = () => navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
 
   const verify = async () => {
     if (!/^\d{6}$/.test(code)) {
-      Alert.alert('Enter the code', 'The code is 6 digits.');
+      setError('Enter the 6-digit code from the email.');
       return;
     }
+    setError(null);
     setVerifying(true);
     try {
       await api.post('/auth/verify-email', { code });
@@ -46,7 +45,7 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
       Alert.alert('Email verified', "You're all set.");
       goHome();
     } catch (error: any) {
-      Alert.alert('Could not verify', error.response?.data?.message || 'Please try again.');
+      setError(error.response?.data?.message || 'Could not verify the code. Please try again.');
     } finally {
       setVerifying(false);
     }
@@ -65,73 +64,57 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <View style={styles.content}>
-        <Text style={styles.title}>Verify your email</Text>
-        <Text style={styles.subtitle}>
-          We sent a 6-digit code to {email}. Enter it below to start posting and accepting tasks.
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={headerHeight}
+    >
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Text style={type.title}>Check your email</Text>
+        <Text style={[type.body, styles.subtitle]}>
+          We sent a 6-digit code to {email}. Enter it to start posting and accepting gigs.
         </Text>
 
-        <TextInput
-          style={styles.codeInput}
+        <Field
+          label="6-digit code"
+          style={styles.code}
           value={code}
           onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, 6))}
           keyboardType="number-pad"
           textContentType="oneTimeCode"
           autoComplete="one-time-code"
           maxLength={6}
-          placeholder="123456"
           autoFocus
         />
 
-        <TouchableOpacity
-          style={[styles.button, verifying && styles.buttonDisabled]}
-          onPress={verify}
-          disabled={verifying}
-        >
-          {verifying ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.buttonText}>Verify</Text>
-          )}
-        </TouchableOpacity>
-
-        <TouchableOpacity onPress={resend} disabled={resending} style={styles.linkButton}>
-          <Text style={styles.linkText}>{resending ? 'Sending...' : 'Resend code'}</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity onPress={goHome} style={styles.linkButton}>
-          <Text style={styles.laterText}>I'll do this later</Text>
-        </TouchableOpacity>
-      </View>
-    </SafeAreaView>
+        <FormError message={error} />
+        <Button label="Verify email" onPress={verify} loading={verifying} />
+        <Button
+          kind="secondary"
+          label="Send a new code"
+          style={styles.next}
+          onPress={resend}
+          loading={resending}
+        />
+        <Button kind="link" label="I'll do this later" style={styles.next} onPress={goHome} />
+      </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#fff' },
-  content: { flex: 1, padding: 24, justifyContent: 'center' },
-  title: { fontSize: 28, fontWeight: 'bold', color: '#333', marginBottom: 12 },
-  subtitle: { fontSize: 16, color: '#666', marginBottom: 32, lineHeight: 22 },
-  codeInput: {
-    borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 10,
-    padding: 16,
+  screen: { flex: 1, backgroundColor: colors.paper },
+  content: { paddingHorizontal: 24, paddingTop: 8 },
+  subtitle: { color: colors.muted, marginTop: 4, marginBottom: 24 },
+  code: {
+    fontFamily: fonts.bold,
     fontSize: 28,
-    letterSpacing: 8,
+    letterSpacing: 10,
     textAlign: 'center',
-    marginBottom: 20,
+    minHeight: 64,
   },
-  button: {
-    backgroundColor: '#007AFF',
-    padding: 16,
-    borderRadius: 10,
-    alignItems: 'center',
-  },
-  buttonDisabled: { opacity: 0.6 },
-  buttonText: { color: '#fff', fontSize: 18, fontWeight: '600' },
-  linkButton: { marginTop: 18, alignItems: 'center' },
-  linkText: { color: '#007AFF', fontSize: 16 },
-  laterText: { color: '#999', fontSize: 15 },
+  next: { marginTop: 8 },
 });

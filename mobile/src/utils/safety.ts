@@ -72,7 +72,7 @@ function confirmBlock(target: SafetyTarget) {
   const who = target.userName || 'this user';
   Alert.alert(
     `Block ${who}?`,
-    "You won't see each other's orders and can't message each other. You can unblock later.",
+    "You won't see each other's gigs and can't message each other. You can unblock later.",
     [
       { text: 'Cancel', style: 'cancel' },
       {

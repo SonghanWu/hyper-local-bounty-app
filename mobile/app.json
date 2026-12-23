@@ -78,7 +78,7 @@
     },
     "notification": {
       "icon": "./assets/icon.png",
-      "color": "#007AFF"
+      "color": "#012D50"
     },
     "web": {
       "favicon": "./assets/favicon.png"
@@ -91,6 +91,7 @@
     "owner": "mason_wu",
     "scheme": "pingig",
     "plugins": [
+      "expo-font",
       [
         "@stripe/stripe-react-native",
         {
