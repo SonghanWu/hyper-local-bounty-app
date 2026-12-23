@@ -4,6 +4,7 @@ import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import * as Notifications from 'expo-notifications';
 import LoginScreen from './src/screens/LoginScreen';
 import RegisterScreen from './src/screens/RegisterScreen';
+import VerifyEmailScreen from './src/screens/VerifyEmailScreen';
 import HomeScreen from './src/screens/HomeScreen';
 import MapScreen from './src/screens/MapScreen';
 import OrderDetailScreen from './src/screens/OrderDetailScreen';
@@ -93,6 +94,11 @@ export default function App() {
             title: 'Create Account',
             headerBackTitle: 'Back',
           }}
+        />
+        <Stack.Screen
+          name="VerifyEmail"
+          component={VerifyEmailScreen}
+          options={{ title: 'Verify Email', headerBackVisible: false }}
         />
         <Stack.Screen
           name="Home"
