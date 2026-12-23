@@ -17,6 +17,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import websocketService from '../services/websocket.service';
 import locationService from '../services/location.service';
+import { openLink, PRIVACY_URL, SUPPORT_URL, TERMS_URL } from '../utils/links';
 
 export default function ProfileScreen() {
   const navigation =
@@ -263,6 +264,18 @@ export default function ProfileScreen() {
           </Text>
         </TouchableOpacity>
 
+        <View style={styles.links}>
+          {[
+            { label: 'Help & Support', url: SUPPORT_URL },
+            { label: 'Terms of Use', url: TERMS_URL },
+            { label: 'Privacy Policy', url: PRIVACY_URL },
+          ].map(({ label, url }) => (
+            <TouchableOpacity key={url} onPress={() => openLink(url)} accessibilityRole="link">
+              <Text style={styles.link}>{label}</Text>
+            </TouchableOpacity>
+          ))}
+        </View>
+
         <TouchableOpacity
           style={styles.deleteButton}
           onPress={handleDeleteAccount}
@@ -279,6 +292,16 @@ export default function ProfileScreen() {
 }
 
 const styles = StyleSheet.create({
+  links: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginVertical: 12,
+  },
+  link: {
+    color: '#007AFF',
+    fontSize: 14,
+    padding: 4,
+  },
   deleteButton: {
     marginTop: 12,
     marginBottom: 40,

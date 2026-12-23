@@ -134,6 +134,7 @@ export class UsersService {
       user.pushNotificationsEnabled = false;
       user.emailVerificationCodeHash = null;
       user.emailVerificationExpiresAt = null;
+      user.passwordResetCodeHash = null;
       user.deletedAt = new Date();
       await manager.save(User, user);
     });

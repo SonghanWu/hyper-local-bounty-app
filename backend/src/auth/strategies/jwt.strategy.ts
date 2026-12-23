@@ -19,7 +19,7 @@ export class JwtStrategy extends PassportStrategy(Strategy) {
 
   async validate(payload: any) {
     const user = await this.authService.validateUser(payload.sub);
-    if (!user || user.deletedAt) {
+    if (!user?.acceptsTokenFrom(payload.iat)) {
       throw new UnauthorizedException();
     }
     return user;

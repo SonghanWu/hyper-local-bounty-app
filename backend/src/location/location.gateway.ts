@@ -64,7 +64,7 @@ export class LocationGateway
 
       // The token outlives a deleted account
       const user = await this.usersService.findById(userId);
-      if (!user || user.deletedAt) {
+      if (!user?.acceptsTokenFrom(payload.iat)) {
         client.disconnect();
       }
     } catch (error) {

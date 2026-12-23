@@ -8,7 +8,8 @@ const WINDOW_SECONDS = 15 * 60;
 /**
  * Slows down password guessing: 10 failed logins per account and client
  * address in 15 minutes. Keyed on both, so an attacker elsewhere can't lock
- * the real owner out. If Redis is down, logins still work.
+ * the real owner out. If Redis is down, logins still work. Password reset
+ * requests are counted the same way.
  */
 @Injectable()
 export class LoginThrottleService {
@@ -30,7 +31,7 @@ export class LoginThrottleService {
     }
     if (failures >= MAX_FAILURES) {
       throw new HttpException(
-        'Too many failed logins. Try again in 15 minutes.',
+        'Too many attempts. Try again in 15 minutes.',
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }

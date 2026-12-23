@@ -115,6 +115,11 @@ export class Order {
   @Column({ type: 'timestamp', nullable: true })
   disputedAt: Date | null;
 
+  // The requester's bank opened a card dispute (chargeback). The money can't be
+  // refunded or paid out until the bank decides.
+  @Column({ type: 'timestamp', nullable: true })
+  chargebackAt: Date | null;
+
   // The helper said no. PinGig settles it by hand (scripts/resolve-dispute).
   @Column({ type: 'timestamp', nullable: true })
   cancelDeclinedAt: Date | null;

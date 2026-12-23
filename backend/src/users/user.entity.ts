@@ -90,6 +90,23 @@ export class User {
   @Exclude()
   emailVerificationSentAt: Date | null;
 
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  @Exclude()
+  passwordResetCodeHash: string | null;
+
+  @Column({ type: 'timestamp', nullable: true })
+  @Exclude()
+  passwordResetSentAt: Date | null;
+
+  @Column({ type: 'int', default: 0 })
+  @Exclude()
+  passwordResetAttempts: number;
+
+  // Logins from before this moment are refused (set by a password reset)
+  @Column({ type: 'timestamp', nullable: true })
+  @Exclude()
+  sessionsValidFrom: Date | null;
+
   // Set when the user deletes their account. Personal data is wiped at the
   // same time; the row is kept so past orders and transactions still add up.
   @Column({ type: 'timestamp', nullable: true })
@@ -111,6 +128,13 @@ export class User {
     return { id: this.id, name: this.name, avatar: this.avatar, rating: this.rating };
   }
 
+  /** Whether a token issued at `iat` (seconds, from the JWT) may still be used. */
+  acceptsTokenFrom(iat: number): boolean {
+    if (this.deletedAt) return false;
+    // iat has no milliseconds, so compare whole seconds
+    return !this.sessionsValidFrom || iat >= Math.floor(new Date(this.sessionsValidFrom).getTime() / 1000);
+  }
+
   /** The caller's own profile, without login and verification secrets. */
   toOwnProfile() {
     const {
@@ -119,6 +143,10 @@ export class User {
       emailVerificationExpiresAt,
       emailVerificationAttempts,
       emailVerificationSentAt,
+      passwordResetCodeHash,
+      passwordResetSentAt,
+      passwordResetAttempts,
+      sessionsValidFrom,
       ...profile
     } = this;
     return profile;

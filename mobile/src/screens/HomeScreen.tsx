@@ -18,7 +18,7 @@ import websocketService, { NearbyUser } from '../services/websocket.service';
 import locationService, { UserLocation } from '../services/location.service';
 import geofencingService from '../services/geofencing.service';
 import api from '../services/api';
-import { payForOrder } from '../services/payments';
+import { getPaymentsConfig, payForOrder, PaymentsConfig } from '../services/payments';
 import { handleEmailNotVerified } from '../utils/verifyEmail';
 
 type HomeScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'Home'>;
@@ -55,10 +55,12 @@ export default function HomeScreen({ navigation }: Props) {
   const [orderTitle, setOrderTitle] = useState('');
   const [orderDescription, setOrderDescription] = useState('');
   const [orderReward, setOrderReward] = useState('');
+  const [payments, setPayments] = useState<PaymentsConfig | null>(null);
 
   useEffect(() => {
     initializeServices();
     loadUserInfo();
+    getPaymentsConfig().then(setPayments).catch(() => {});
 
     return () => {
       // Cleanup on unmount
@@ -100,7 +102,7 @@ export default function HomeScreen({ navigation }: Props) {
     if (!hasPermission) {
       Alert.alert(
         'Location Permission Required',
-        'This app needs location access to show nearby bounties and users.'
+        'PinGig needs your location to show tasks near you and to place the tasks you post.'
       );
       setIsLoading(false);
       return;
@@ -119,16 +121,15 @@ export default function HomeScreen({ navigation }: Props) {
     const success = await locationService.startTracking();
     if (success) {
       setIsTracking(true);
-      Alert.alert('Location Tracking', 'Location tracking started successfully');
+      Alert.alert('Location sharing is on', 'We will notify you about new tasks near you.');
     } else {
-      Alert.alert('Error', 'Failed to start location tracking');
+      Alert.alert('Error', 'Could not read your location. Check location access in Settings.');
     }
   };
 
   const handleStopTracking = () => {
     locationService.stopTracking();
     setIsTracking(false);
-    Alert.alert('Location Tracking', 'Location tracking stopped');
   };
 
   const handleFindNearbyUsers = async () => {
@@ -202,7 +203,7 @@ export default function HomeScreen({ navigation }: Props) {
 
   const handlePostOrder = async () => {
     if (!currentLocation) {
-      Alert.alert('Error', 'Current location not available. Please enable location tracking first.');
+      Alert.alert('Error', 'Your location is not available. Allow location access in Settings.');
       return;
     }
 
@@ -320,21 +321,16 @@ export default function HomeScreen({ navigation }: Props) {
           </TouchableOpacity>
         </View>
 
-        {/* Connection Status */}
-        <View style={styles.statusCard}>
-          <Text style={styles.statusLabel}>WebSocket Status:</Text>
-          <View style={styles.statusIndicator}>
-            <View
-              style={[
-                styles.statusDot,
-                { backgroundColor: isConnected ? '#4CAF50' : '#F44336' },
-              ]}
-            />
-            <Text style={styles.statusText}>
-              {isConnected ? 'Connected' : 'Disconnected'}
-            </Text>
+        {/* Only shown when something is wrong */}
+        {!isConnected && !isLoading && (
+          <View style={styles.card}>
+            <Text style={styles.cardTitle}>Can't reach PinGig</Text>
+            <Text style={styles.locationText}>Check your internet connection and try again.</Text>
+            <TouchableOpacity style={styles.secondaryButton} onPress={initializeServices}>
+              <Text style={styles.secondaryButtonText}>Try Again</Text>
+            </TouchableOpacity>
           </View>
-        </View>
+        )}
 
         {/* Post Order Button */}
         <View style={styles.card}>
@@ -347,7 +343,7 @@ export default function HomeScreen({ navigation }: Props) {
             disabled={!isConnected || isLoading}
           >
             <Text style={styles.postOrderButtonText}>
-              📝 Post a New Order {!isConnected && '(Disabled - Not Connected)'}
+              📝 Post a New Order
             </Text>
           </TouchableOpacity>
 
@@ -382,22 +378,12 @@ export default function HomeScreen({ navigation }: Props) {
 
         {/* Current Location */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Current Location</Text>
-          {currentLocation ? (
-            <View>
-              <Text style={styles.locationText}>
-                Latitude: {currentLocation.latitude.toFixed(6)}
-              </Text>
-              <Text style={styles.locationText}>
-                Longitude: {currentLocation.longitude.toFixed(6)}
-              </Text>
-              <Text style={styles.locationText}>
-                Accuracy: {currentLocation.accuracy?.toFixed(1) || 'N/A'}m
-              </Text>
-            </View>
-          ) : (
-            <Text style={styles.noDataText}>Location not available</Text>
-          )}
+          <Text style={styles.cardTitle}>Your Location</Text>
+          <Text style={styles.locationText}>
+            {currentLocation
+              ? 'Found. Tasks you post are placed here.'
+              : 'Not available. Allow location access in Settings to find and post tasks.'}
+          </Text>
           <TouchableOpacity
             style={styles.secondaryButton}
             onPress={handleRefreshLocation}
@@ -411,7 +397,7 @@ export default function HomeScreen({ navigation }: Props) {
 
         {/* Location Tracking Controls */}
         <View style={styles.card}>
-          <Text style={styles.cardTitle}>Location Tracking</Text>
+          <Text style={styles.cardTitle}>Location Sharing</Text>
           <View style={styles.statusIndicator}>
             <View
               style={[
@@ -420,7 +406,7 @@ export default function HomeScreen({ navigation }: Props) {
               ]}
             />
             <Text style={styles.statusText}>
-              {isTracking ? 'Tracking Active' : 'Tracking Inactive'}
+              {isTracking ? 'On while the app is open' : 'Off'}
             </Text>
           </View>
           <TouchableOpacity
@@ -429,7 +415,7 @@ export default function HomeScreen({ navigation }: Props) {
             disabled={!isConnected}
           >
             <Text style={styles.buttonText}>
-              {isTracking ? 'Stop Tracking' : 'Start Tracking'}
+              {isTracking ? 'Turn Off' : 'Turn On'}
             </Text>
           </TouchableOpacity>
         </View>
@@ -596,10 +582,17 @@ export default function HomeScreen({ navigation }: Props) {
                 keyboardType="decimal-pad"
               />
 
+              {payments?.enabled && (
+                <Text style={styles.feeNote}>
+                  Minimum ${payments.minRewardUsd}. You pay the reward now and it is held until the
+                  task is done. The helper receives it minus PinGig's {payments.platformFeePercentage}% fee.
+                </Text>
+              )}
+
               {currentLocation && (
                 <View style={styles.locationInfo}>
                   <Text style={styles.locationInfoText}>
-                    📍 Order location: {currentLocation.latitude.toFixed(4)}, {currentLocation.longitude.toFixed(4)}
+                    📍 Your task will be placed at your current location.
                   </Text>
                 </View>
               )}
@@ -651,22 +644,6 @@ const styles = StyleSheet.create({
     color: '#FFF',
     fontWeight: '600',
   },
-  statusCard: {
-    backgroundColor: '#FFF',
-    borderRadius: 12,
-    padding: 15,
-    marginBottom: 15,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  statusLabel: {
-    fontSize: 14,
-    color: '#666',
-    marginBottom: 8,
-  },
   statusIndicator: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -704,11 +681,12 @@ const styles = StyleSheet.create({
     color: '#666',
     marginBottom: 4,
   },
-  noDataText: {
-    fontSize: 14,
-    color: '#999',
-    fontStyle: 'italic',
-    marginBottom: 12,
+  feeNote: {
+    fontSize: 13,
+    lineHeight: 18,
+    color: '#666',
+    marginTop: 8,
+    marginBottom: 8,
   },
   button: {
     backgroundColor: '#007AFF',

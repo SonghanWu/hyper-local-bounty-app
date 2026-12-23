@@ -17,6 +17,20 @@ Notifications.setNotificationHandler({
   }),
 });
 
+/**
+ * Android 13+ only shows the permission prompt, and only hands out a push
+ * token, once a notification channel exists. Call before asking for either.
+ */
+export async function ensureNotificationChannel(): Promise<void> {
+  if (Platform.OS !== 'android') return;
+  await Notifications.setNotificationChannelAsync('default', {
+    name: 'default',
+    importance: Notifications.AndroidImportance.MAX,
+    vibrationPattern: [0, 250, 250, 250],
+    lightColor: '#FF231F7C',
+  });
+}
+
 class NotificationService {
   private expoPushToken: string | null = null;
 
@@ -31,6 +45,8 @@ class NotificationService {
     }
 
     try {
+      await ensureNotificationChannel();
+
       // Check existing permissions
       const { status: existingStatus } =
         await Notifications.getPermissionsAsync();
@@ -69,16 +85,6 @@ class NotificationService {
       // Save token to backend (only if we got a token)
       if (this.expoPushToken) {
         await this.savePushTokenToBackend(this.expoPushToken);
-      }
-
-      // Configure notification channels for Android
-      if (Platform.OS === 'android') {
-        await Notifications.setNotificationChannelAsync('default', {
-          name: 'default',
-          importance: Notifications.AndroidImportance.MAX,
-          vibrationPattern: [0, 250, 250, 250],
-          lightColor: '#FF231F7C',
-        });
       }
 
       return this.expoPushToken;

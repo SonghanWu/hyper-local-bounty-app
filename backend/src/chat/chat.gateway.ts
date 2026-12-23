@@ -74,7 +74,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       // The token outlives a deleted account. Checked after userId is set, so
       // events the client sends right after connecting aren't refused.
       const user = await this.usersService.findById(userId);
-      if (!user || user.deletedAt) {
+      if (!user?.acceptsTokenFrom(payload.iat)) {
         client.disconnect();
       }
     } catch (error) {

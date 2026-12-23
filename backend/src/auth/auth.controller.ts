@@ -1,5 +1,8 @@
 import { Controller, Post, Body, Get, UseGuards, Req, HttpCode } from '@nestjs/common';
 import { EmailVerificationService } from './email-verification.service';
+import { PasswordResetService } from './password-reset.service';
+import { LoginThrottleService } from './login-throttle.service';
+import { ForgotPasswordDto, ResetPasswordDto } from './dto/password-reset.dto';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
@@ -16,7 +19,32 @@ export class AuthController {
   constructor(
     private authService: AuthService,
     private emailVerification: EmailVerificationService,
+    private passwordReset: PasswordResetService,
+    private throttle: LoginThrottleService,
   ) {}
+
+  /** POST /auth/forgot-password { email } — same answer whether or not the account exists */
+  @Post('forgot-password')
+  @HttpCode(200)
+  async forgotPassword(@Req() req, @Body() dto: ForgotPasswordDto) {
+    // Counted per client address, so nobody can mail-bomb a list of people
+    await this.throttle.assertAllowed('password-reset', clientIp(req));
+    await this.throttle.recordFailure('password-reset', clientIp(req));
+    const { devCode } = await this.passwordReset.sendCode(dto.email);
+    return {
+      success: true,
+      message: 'If this email has an account, we sent a code to it.',
+      ...(devCode ? { devResetCode: devCode } : {}),
+    };
+  }
+
+  /** POST /auth/reset-password { email, code, newPassword } */
+  @Post('reset-password')
+  @HttpCode(200)
+  async resetPassword(@Body() dto: ResetPasswordDto) {
+    await this.passwordReset.reset(dto.email, dto.code, dto.newPassword);
+    return { success: true, message: 'Password changed. Log in with your new password.' };
+  }
 
   /** POST /auth/verify-email { code } */
   @Post('verify-email')
