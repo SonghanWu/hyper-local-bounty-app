@@ -1,0 +1,36 @@
+/**
+ * Click-through tests: the real app on two simulated phones, talking to a real
+ * local backend. See flows/README.md. Run with `npm run test:flows`.
+ */
+const preset = require('jest-expo/jest-preset');
+
+module.exports = {
+  preset: 'jest-expo',
+  testMatch: ['<rootDir>/flows/**/*.flow.ts?(x)'],
+  globalSetup: '<rootDir>/flows/support/start-backend.js',
+  globalTeardown: '<rootDir>/flows/support/stop-backend.js',
+  setupFiles: [
+    'react-native-gesture-handler/jestSetup',
+    '<rootDir>/flows/support/device.tsx',
+  ],
+  transform: {
+    ...preset.transform,
+    // Load imports up front: a phone's modules must all come from its own copy
+    '\\.[jt]sx?$': [
+      'babel-jest',
+      {
+        caller: { name: 'metro', bundler: 'metro', platform: 'ios' },
+        configFile: false,
+        presets: [['babel-preset-expo', { lazyImports: false }]],
+        plugins: ['react-native-reanimated/plugin'],
+      },
+    ],
+  },
+  // The app's React Native builds of these expect a phone's network stack
+  moduleNameMapper: {
+    '^axios$': '<rootDir>/node_modules/axios/dist/node/axios.cjs',
+    '^socket.io-client$': '<rootDir>/node_modules/socket.io-client/build/cjs/index.js',
+    '^engine.io-client$': '<rootDir>/node_modules/engine.io-client/build/cjs/index.js',
+  },
+  testTimeout: 120000,
+};

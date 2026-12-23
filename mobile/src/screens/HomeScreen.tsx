@@ -321,6 +321,7 @@ export default function HomeScreen({ navigation }: Props) {
           label="Post a gig"
           onPress={() => setShowPostForm(true)}
           disabled={!isConnected || isStarting}
+          loading={isPosting}
         />
       </View>
 

@@ -1,0 +1,34 @@
+# Click-through tests
+
+Each test hands one to three people a simulated phone running the real app
+(`App.tsx`, every screen, real HTTP and sockets) and lets them tap, type, answer
+dialogs and go back. All phones talk to one real backend.
+
+```bash
+cd mobile
+npm run test:flows                                # needs PostgreSQL and Redis on localhost
+npx jest -c jest.flows.config.js cancel           # one file, without rebuilding the backend
+SEEDS=7,8,9 STEPS=600 npx jest -c jest.flows.config.js random   # other random walks
+ROUNDS=20 npx jest -c jest.flows.config.js lifecycle            # more gigs in a row
+```
+
+The run builds a fresh `bounty_flow_test_<port>` database and starts its own
+backend with the in-memory Stripe and dispute judge, so it can't reach real
+services. It also fails if the backend logged an error that no screen showed.
+
+| File | What happens in it |
+|---|---|
+| `full-lifecycle` | Sign up, post, pay, accept, chat, finish, get paid; repeated with roles swapped; closing the payment sheet over and over |
+| `cancel-and-dispute` | Cancelling, dropping out, reported problems, chargebacks, two helpers racing for one gig |
+| `accounts-and-screens` | Tabs and map, late verification, shared phone, editing, deleting, blocking, no location, impatient taps |
+| `random-taps` | Seeded random tapping; no crash, no nonsense text, and the books must be right at the end |
+
+`support/phone.tsx` only does what a person can: tapping something hidden,
+disabled or behind a dialog fails. When a step fails, it prints what was on screen.
+
+## What these can't catch
+
+Stand-ins replace the native parts (`support/device.tsx`): Stripe's sheet, the
+map, GPS, push, and iOS's own animations. The rule that a modal gets stuck when
+the payment sheet opens too early is copied from a real iPhone, but layout,
+touch areas and native crashes still need a look on a device.

@@ -27,6 +27,7 @@ beforeEach(() => {
   payments = require('../src/services/payments');
   alert = jest.spyOn(require('react-native').Alert as typeof Alert, 'alert').mockImplementation(() => {});
   api.post.mockResolvedValue({ data: SHEET });
+  api.get.mockResolvedValue({ data: { order: { paymentStatus: 'PAID' } } });
   stripe.initPaymentSheet.mockResolvedValue({});
   stripe.presentPaymentSheet.mockResolvedValue({});
 });
@@ -44,6 +45,15 @@ describe('payForOrder', () => {
       }),
     );
     expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('waits for the webhook, so the app does not ask to pay again', async () => {
+    api.get
+      .mockRejectedValueOnce(new Error('offline'))
+      .mockResolvedValueOnce({ data: { order: { paymentStatus: 'REQUIRES_PAYMENT' } } });
+    expect(await payments.payForOrder('o1')).toBe('paid');
+    expect(api.get).toHaveBeenCalledTimes(3);
+    expect(api.get).toHaveBeenCalledWith('/orders/o1');
   });
 
   it('stays quiet when the user closes the sheet', async () => {

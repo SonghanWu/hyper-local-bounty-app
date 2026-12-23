@@ -11,6 +11,7 @@ Comprehensive automated tests for all phases of the hyper-local bounty app.
 | Backend units: Stripe requests, webhook signatures, fees, content filter | `backend/src/**/*.spec.ts` | `cd backend && npm test` |
 | Money flows on a real database: payouts, chargebacks, disputes, notifications | `backend/test/*.e2e-spec.ts` | `cd backend && npm run test:e2e` |
 | App: payment sheet and payout setup | `mobile/__tests__` | `cd mobile && npm test` |
+| Click-through: two people tapping through whole gigs in the real app, against a real backend | `mobile/flows` ([how it works](../mobile/flows/README.md)) | `cd mobile && npm run test:flows` |
 | HTTP and socket tests against a running server | `tests/*.js` (this folder) | see below |
 
 CI runs all of them on every pull request, the last group in both payment modes.
