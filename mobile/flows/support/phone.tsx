@@ -190,15 +190,17 @@ export class Phone {
 
   /** Close whatever is open and return to the first tab. */
   async goHome() {
+    // News, or the end of a payment, can pop up at any moment on the way
     await this.until(() => {
       if (device.dialogs.length) device.dialogs.length = 0;
       else if (this.hasButton('Close') && !this.hasButton('Nearby')) void this.tapNow('Close');
       else if (this.canGoBack()) void this.goBack();
-      else return this.hasButton('Nearby');
+      else if (this.hasButton('Nearby') && !this.isCovered()) {
+        if (this.reads('Gigs near you')) return true;
+        fireEvent.press(this.pressables('Nearby')[0]);
+      }
       return false;
     }, 'to get back to the first tab');
-    await this.tap('Nearby');
-    await this.sees('Gigs near you');
   }
 
   async type(label: Match, text: string) {
