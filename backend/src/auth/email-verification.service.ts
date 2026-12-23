@@ -1,0 +1,128 @@
+import {
+  BadRequestException,
+  HttpException,
+  HttpStatus,
+  Injectable,
+  Logger,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { createHash, randomInt, timingSafeEqual } from 'crypto';
+import { User } from '../users/user.entity';
+import { MailService } from '../mail/mail.service';
+
+const CODE_TTL_MS = 15 * 60 * 1000;
+const RESEND_COOLDOWN_MS = 60 * 1000;
+const MAX_ATTEMPTS = 5;
+
+/**
+ * 6-digit email verification codes. Only a hash of the code is stored; a code
+ * expires after 15 minutes and is invalidated after 5 wrong attempts.
+ */
+@Injectable()
+export class EmailVerificationService {
+  private readonly logger = new Logger(EmailVerificationService.name);
+  private readonly autoVerifyDomain?: string;
+  private readonly exposeCodes: boolean;
+
+  constructor(
+    @InjectRepository(User) private usersRepository: Repository<User>,
+    private mailService: MailService,
+    config: ConfigService,
+  ) {
+    const isProd = config.get<string>('NODE_ENV') === 'production';
+    // Test-only conveniences. Both are ignored in production.
+    this.autoVerifyDomain = isProd ? undefined : config.get<string>('TEST_AUTO_VERIFY_DOMAIN');
+    this.exposeCodes = !isProd && mailService.isLogDriver;
+  }
+
+  private hash(userId: string, code: string): string {
+    return createHash('sha256').update(`${userId}:${code}`).digest('hex');
+  }
+
+  /** Called right after registration. Never throws: a mail failure must not block sign-up. */
+  async onRegistered(user: User): Promise<{ devCode?: string }> {
+    if (
+      this.autoVerifyDomain &&
+      user.email?.toLowerCase().endsWith(`@${this.autoVerifyDomain.toLowerCase()}`)
+    ) {
+      await this.usersRepository.update(user.id, { emailVerified: true });
+      user.emailVerified = true;
+      return {};
+    }
+    try {
+      return await this.sendCode(user, { ignoreCooldown: true });
+    } catch (error) {
+      this.logger.error(`Failed to send verification email to user ${user.id}: ${error.message}`);
+      return {};
+    }
+  }
+
+  async sendCode(user: User, opts: { ignoreCooldown?: boolean } = {}): Promise<{ devCode?: string }> {
+    if (user.emailVerified) {
+      throw new BadRequestException('Email is already verified');
+    }
+    if (!user.email) {
+      throw new BadRequestException('No email address on this account');
+    }
+    const now = Date.now();
+    if (
+      !opts.ignoreCooldown &&
+      user.emailVerificationSentAt &&
+      now - new Date(user.emailVerificationSentAt).getTime() < RESEND_COOLDOWN_MS
+    ) {
+      throw new HttpException(
+        'Please wait a minute before requesting another code',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+
+    const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+    await this.usersRepository.update(user.id, {
+      emailVerificationCodeHash: this.hash(user.id, code),
+      emailVerificationExpiresAt: new Date(now + CODE_TTL_MS),
+      emailVerificationAttempts: 0,
+      emailVerificationSentAt: new Date(now),
+    });
+
+    await this.mailService.send(
+      user.email,
+      `${code} is your PinGig verification code`,
+      `Hi ${user.name},\n\nYour PinGig verification code is ${code}.\n` +
+        `It expires in 15 minutes.\n\nIf you didn't sign up for PinGig, you can ignore this email.`,
+    );
+
+    return this.exposeCodes ? { devCode: code } : {};
+  }
+
+  async verify(userId: string, code: string): Promise<void> {
+    const user = await this.usersRepository.findOne({ where: { id: userId } });
+    if (!user) throw new BadRequestException('User not found');
+    if (user.emailVerified) return;
+
+    if (!user.emailVerificationCodeHash || !user.emailVerificationExpiresAt) {
+      throw new BadRequestException('No verification code was sent. Request a new one.');
+    }
+    if (new Date(user.emailVerificationExpiresAt).getTime() < Date.now()) {
+      throw new BadRequestException('This code has expired. Request a new one.');
+    }
+    if (user.emailVerificationAttempts >= MAX_ATTEMPTS) {
+      throw new BadRequestException('Too many wrong attempts. Request a new code.');
+    }
+
+    const expected = Buffer.from(user.emailVerificationCodeHash, 'hex');
+    const actual = Buffer.from(this.hash(user.id, String(code ?? '').trim()), 'hex');
+    if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
+      await this.usersRepository.increment({ id: user.id }, 'emailVerificationAttempts', 1);
+      throw new BadRequestException('Incorrect code');
+    }
+
+    await this.usersRepository.update(user.id, {
+      emailVerified: true,
+      emailVerificationCodeHash: null,
+      emailVerificationExpiresAt: null,
+      emailVerificationAttempts: 0,
+    });
+  }
+}

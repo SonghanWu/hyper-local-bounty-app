@@ -72,6 +72,10 @@ jobs:
           JWT_SECRET: ci-test-secret-do-not-use-in-prod
           NODE_ENV: development
           PORT: 3000
+          MAIL_DRIVER: log
+          # Existing tests register @test.com users and post orders right away;
+          # auto-verify them. Ignored when NODE_ENV=production.
+          TEST_AUTO_VERIFY_DOMAIN: test.com
         run: node dist/main.js &
 
       - name: Wait for backend to be ready

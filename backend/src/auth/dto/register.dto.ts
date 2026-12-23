@@ -1,9 +1,11 @@
+import { Transform } from 'class-transformer';
 import { IsEmail, IsOptional, IsString, MinLength, Matches } from 'class-validator';
 
 export class RegisterDto {
-  @IsOptional()
+  // Email is required: it's how accounts are verified (no SMS costs).
+  @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
   @IsEmail()
-  email?: string;
+  email: string;
 
   @IsOptional()
   @IsString()

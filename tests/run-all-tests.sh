@@ -128,6 +128,16 @@ else
   FAILED=$((FAILED + 1))
 fi
 
+# Test 10: Email verification
+echo -e "${YELLOW}Test 10: Email verification (6-digit codes)${NC}"
+node tests/test-email-verification.js
+if [ $? -eq 0 ]; then
+  echo -e "${GREEN}✅ Test 10 PASSED${NC}\n"
+else
+  echo -e "${RED}❌ Test 10 FAILED${NC}\n"
+  FAILED=$((FAILED + 1))
+fi
+
 # Summary
 echo "=================================="
 if [ $FAILED -eq 0 ]; then
