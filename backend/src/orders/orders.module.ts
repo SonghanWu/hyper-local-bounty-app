@@ -7,6 +7,7 @@ import { LocationModule } from '../location/location.module';
 import { WalletModule } from '../wallet/wallet.module';
 import { UsersModule } from '../users/users.module';
 import { NotificationsModule } from '../notifications/notifications.module';
+import { RedisModule } from '../redis/redis.module';
 
 @Module({
   imports: [
@@ -15,6 +16,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     WalletModule,
     NotificationsModule,
     UsersModule,
+    RedisModule,
   ],
   controllers: [OrdersController],
   providers: [OrdersService],

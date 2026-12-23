@@ -10,7 +10,8 @@ Comprehensive automated tests for all phases of the hyper-local bounty app.
 |---|---|---|
 | Backend units: Stripe requests, webhook signatures, fees, content filter | `backend/src/**/*.spec.ts` | `cd backend && npm test` |
 | Money flows on a real database: payouts, chargebacks, disputes, notifications | `backend/test/*.e2e-spec.ts` | `cd backend && npm run test:e2e` |
-| App: payment sheet and payout setup | `mobile/__tests__` | `cd mobile && npm test` |
+| Every field at its limits, every state of a gig × every person × every action, logins, flooding, sockets | `backend/test/{input-validation,order-states,security,sockets}.e2e-spec.ts` | same |
+| App: payments, every screen × every way a request can fail, sessions, store permissions | `mobile/__tests__` | `cd mobile && npm test` |
 | Click-through: two people tapping through whole gigs in the real app, against a real backend | `mobile/flows` ([how it works](../mobile/flows/README.md)) | `cd mobile && npm run test:flows` |
 | HTTP and socket tests against a running server | `tests/*.js` (this folder) | see below |
 
@@ -18,6 +19,13 @@ CI runs all of them on every pull request, the last group in both payment modes.
 `npm run test:e2e` needs PostgreSQL and Redis on localhost and recreates its own
 `bounty_e2e_test` database each time. Stripe, Bedrock, email and push are always
 stand-ins, so none of these tests can move real money.
+
+## What needs a real phone
+
+Frame rate, battery and heat, real calls and SMS, switching between Wi-Fi and mobile data,
+push delivery, the camera notch and hinge of a foldable, and installing over an old store build.
+The simulated versions of these (dropped connections, a killed app, old saved data) are in
+`mobile/flows`.
 
 ## Load test
 
@@ -28,7 +36,7 @@ to compare numbers.
 ```bash
 createdb bounty_load                     # then run the migrations with DB_DATABASE=bounty_load
 psql -d bounty_load -f tests/load/seed.sql
-# server: DB_DATABASE=bounty_load NODE_ENV=test JWT_SECRET=load PAYMENTS_MODE=stripe STRIPE_FAKE=true
+# server: DB_DATABASE=bounty_load NODE_ENV=test RATE_LIMITS=off JWT_SECRET=load PAYMENTS_MODE=stripe STRIPE_FAKE=true
 JWT_SECRET=load node tests/load/load-test.js              # everything
 JWT_SECRET=load SOCKETS=3000 node tests/load/load-test.js location chat
 ```

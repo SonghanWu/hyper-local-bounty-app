@@ -99,6 +99,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
   const [balance, setBalance] = useState<number>(0);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [loaded, setLoaded] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [realMoney, setRealMoney] = useState(false);
@@ -147,6 +148,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
         setTransactions(
           paymentsFromOrders(orders.data.orders, JSON.parse(stored!).id, config.platformFeePercentage),
         );
+        setLoaded(true);
         return;
       }
 
@@ -157,6 +159,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
         );
         setTransactions(validTransactions);
       }
+      setLoaded(true);
     } catch (error: any) {
       console.error('Failed to load wallet data:', error);
       Alert.alert(
@@ -215,94 +218,106 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
         }
       >
         <Text style={[type.title, styles.title]}>Wallet</Text>
-
-        {realMoney ? (
-          /* Helpers get paid to their bank through Stripe */
-          <View style={styles.card}>
-            <Text style={styles.cardLabel}>Payouts</Text>
-            <Text style={styles.cardStatus}>
-              {payouts?.payoutsEnabled
-                ? 'Ready to receive payments'
-                : payouts?.connected
-                  ? 'Setup not finished'
-                  : 'Not set up yet'}
-            </Text>
-            <Text style={styles.cardBody}>
-              Rewards for gigs you complete collect in your Stripe balance. On the 1st of each month
-              Stripe sends them to your bank once they reach $25; smaller amounts roll over to the
-              next month.
-            </Text>
-            <Button
-              kind={payouts?.payoutsEnabled ? 'secondary' : 'money'}
-              label={payouts?.payoutsEnabled ? 'Update payout details' : 'Set up payouts'}
-              onPress={startPayoutOnboarding}
-            />
-          </View>
+        {!loaded ? (
+          // Not "$0" and "no payments": we don't know
+          <Message
+            icon="cloud-offline-outline"
+            title="Couldn't load your wallet"
+            body="Check your connection and try again."
+          >
+            <Button label="Try again" onPress={handleRefresh} loading={isRefreshing} />
+          </Message>
         ) : (
-          <View style={styles.card}>
-            <Text style={styles.cardLabel}>Your balance</Text>
-            <Text style={styles.balance}>${Number(balance).toFixed(2)}</Text>
-            <Text style={styles.cardLabel}>Virtual currency</Text>
-          </View>
-        )}
+          <>
+            {realMoney ? (
+              /* Helpers get paid to their bank through Stripe */
+              <View style={styles.card}>
+                <Text style={styles.cardLabel}>Payouts</Text>
+                <Text style={styles.cardStatus}>
+                  {payouts?.payoutsEnabled
+                    ? 'Ready to receive payments'
+                    : payouts?.connected
+                      ? 'Setup not finished'
+                      : 'Not set up yet'}
+                </Text>
+                <Text style={styles.cardBody}>
+                  Rewards for gigs you complete collect in your Stripe balance. On the 1st of each month
+                  Stripe sends them to your bank once they reach $25; smaller amounts roll over to the
+                  next month.
+                </Text>
+                <Button
+                  kind={payouts?.payoutsEnabled ? 'secondary' : 'money'}
+                  label={payouts?.payoutsEnabled ? 'Update payout details' : 'Set up payouts'}
+                  onPress={startPayoutOnboarding}
+                />
+              </View>
+            ) : (
+              <View style={styles.card}>
+                <Text style={styles.cardLabel}>Your balance</Text>
+                <Text style={styles.balance}>${Number(balance).toFixed(2)}</Text>
+                <Text style={styles.cardLabel}>Virtual currency</Text>
+              </View>
+            )}
 
-        <Text style={[type.heading, styles.historyTitle]}>History</Text>
-        <View style={styles.history}>
-          {transactions.length === 0 ? (
-            <Message
-              icon="receipt-outline"
-              title="No payments yet"
-              body="What you pay for gigs and earn from them shows up here."
-            />
-          ) : (
-            transactions.map((transaction) => {
-              const incoming = transaction.toUserId === currentUserId;
-              const { orderId, status } = transaction;
-              return (
-                <Pressable
-                  key={transaction.id}
-                  accessibilityRole={orderId ? 'button' : undefined}
-                  disabled={!orderId}
-                  onPress={() => navigation.navigate('OrderDetail', { orderId: orderId! })}
-                  style={({ pressed }) => [
-                    styles.row,
-                    pressed && { backgroundColor: colors.navyTint },
-                  ]}
-                >
-                  <View style={[styles.rowIcon, incoming && { backgroundColor: colors.greenTint }]}>
-                    <Ionicons
-                      name={TRANSACTION_ICONS[transaction.type] ?? 'cash-outline'}
-                      size={20}
-                      color={incoming ? colors.green : colors.navy}
-                    />
-                  </View>
-                  <View style={styles.rowText}>
-                    <Text style={type.strong} numberOfLines={2}>
-                      {transaction.description || 'Payment'}
-                    </Text>
-                    <Text style={type.small}>
-                      {transaction.createdAt ? formatRelativeTime(transaction.createdAt) : ''}
-                    </Text>
-                    {status !== 'COMPLETED' && (
-                      <Text
-                        style={[type.small, status === 'FAILED' && { color: colors.red }]}
-                      >
-                        {status === 'FAILED'
-                          ? 'Failed'
-                          : status === 'CANCELLED'
-                            ? 'Cancelled'
-                            : 'Pending'}
+            <Text style={[type.heading, styles.historyTitle]}>History</Text>
+            <View style={styles.history}>
+              {transactions.length === 0 ? (
+                <Message
+                  icon="receipt-outline"
+                  title="No payments yet"
+                  body="What you pay for gigs and earn from them shows up here."
+                />
+              ) : (
+                transactions.map((transaction) => {
+                  const incoming = transaction.toUserId === currentUserId;
+                  const { orderId, status } = transaction;
+                  return (
+                    <Pressable
+                      key={transaction.id}
+                      accessibilityRole={orderId ? 'button' : undefined}
+                      disabled={!orderId}
+                      onPress={() => navigation.navigate('OrderDetail', { orderId: orderId! })}
+                      style={({ pressed }) => [
+                        styles.row,
+                        pressed && { backgroundColor: colors.navyTint },
+                      ]}
+                    >
+                      <View style={[styles.rowIcon, incoming && { backgroundColor: colors.greenTint }]}>
+                        <Ionicons
+                          name={TRANSACTION_ICONS[transaction.type] ?? 'cash-outline'}
+                          size={20}
+                          color={incoming ? colors.green : colors.navy}
+                        />
+                      </View>
+                      <View style={styles.rowText}>
+                        <Text style={type.strong} numberOfLines={2}>
+                          {transaction.description || 'Payment'}
+                        </Text>
+                        <Text style={type.small}>
+                          {transaction.createdAt ? formatRelativeTime(transaction.createdAt) : ''}
+                        </Text>
+                        {status !== 'COMPLETED' && (
+                          <Text
+                            style={[type.small, status === 'FAILED' && { color: colors.red }]}
+                          >
+                            {status === 'FAILED'
+                              ? 'Failed'
+                              : status === 'CANCELLED'
+                                ? 'Cancelled'
+                                : 'Pending'}
+                          </Text>
+                        )}
+                      </View>
+                      <Text style={[styles.amount, incoming && { color: colors.green }]}>
+                        {incoming ? '+' : '−'}${getDisplayAmount(transaction).toFixed(2)}
                       </Text>
-                    )}
-                  </View>
-                  <Text style={[styles.amount, incoming && { color: colors.green }]}>
-                    {incoming ? '+' : '−'}${getDisplayAmount(transaction).toFixed(2)}
-                  </Text>
-                </Pressable>
-              );
-            })
-          )}
-        </View>
+                    </Pressable>
+                  );
+                })
+              )}
+            </View>
+          </>
+        )}
       </ScrollView>
     </SafeAreaView>
   );

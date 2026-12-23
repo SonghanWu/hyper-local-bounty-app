@@ -130,6 +130,17 @@ class NotificationService {
   }
 
   /**
+   * The notification whose tap started the app, if any (not available on the web)
+   */
+  getLastResponse(): Notifications.NotificationResponse | null {
+    try {
+      return Notifications.getLastNotificationResponse();
+    } catch {
+      return null;
+    }
+  }
+
+  /**
    * Get the current push token
    */
   getToken(): string | null {

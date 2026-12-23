@@ -1,4 +1,4 @@
-import axios from 'axios';
+import axios, { AxiosError } from 'axios';
 import * as SecureStore from 'expo-secure-store';
 import { AuthResponse, RegisterRequest, LoginRequest, User } from '../types/user.types';
 import { API_BASE_URL } from '../../config/api.config';
@@ -29,13 +29,37 @@ api.interceptors.request.use(
   }
 );
 
+let onSessionExpired: (() => void) | null = null;
+let expiredToken: string | null = null;
+
+/** Called once when the server no longer accepts the saved login. */
+export function setSessionExpiredHandler(handler: (() => void) | null) {
+  onSessionExpired = handler;
+}
+
+/** Logins last a week and end early when the password changes on another phone. */
+async function dropExpiredSession(error: any) {
+  const sent = error.config?.headers?.Authorization;
+  if (error.response?.status !== 401 || !sent) return;
+  // Not one from before a new login, and only the first of several requests at once
+  const token = await SecureStore.getItemAsync('token');
+  if (sent !== `Bearer ${token}` || token === expiredToken) return;
+  expiredToken = token;
+  await SecureStore.deleteItemAsync('token');
+  onSessionExpired?.();
+}
+
 // Add response interceptor for debugging
 api.interceptors.response.use(
   (response) => {
+    // A public Wi-Fi's own login page answers instead of our server
+    if (typeof response.data === 'string') {
+      throw new AxiosError('Not an answer from PinGig', AxiosError.ERR_BAD_RESPONSE, response.config, response.request);
+    }
     console.log(`[API Response] ${response.status} ${response.config.url}`);
     return response;
   },
-  (error) => {
+  async (error) => {
     if (error.response) {
       console.log(`[API Error] ${error.response.status} ${error.response.config.url}`);
       console.log('[API Error Data]', JSON.stringify(error.response.data, null, 2));
@@ -46,6 +70,7 @@ api.interceptors.response.use(
     } else {
       console.log('[API Error]', error.message);
     }
+    await dropExpiredSession(error).catch(() => {});
     return Promise.reject(error);
   }
 );
@@ -68,6 +93,11 @@ export const authApi = {
   getProfile: async (): Promise<User> => {
     const response = await api.get<User>('/auth/me');
     return response.data;
+  },
+
+  /** A new login for this phone, e.g. after changing the password. */
+  saveToken: async (token: string): Promise<void> => {
+    await SecureStore.setItemAsync('token', token);
   },
 
   logout: async (): Promise<void> => {

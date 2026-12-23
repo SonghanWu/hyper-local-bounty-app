@@ -1,3 +1,4 @@
+import './src/utils/quietRelease'; // first, before anything logs
 import { registerRootComponent } from 'expo';
 
 import App from './App';

@@ -1,18 +1,13 @@
 import { Controller, Post, Body, Get, UseGuards, Req, HttpCode } from '@nestjs/common';
 import { EmailVerificationService } from './email-verification.service';
 import { PasswordResetService } from './password-reset.service';
-import { LoginThrottleService } from './login-throttle.service';
+import { RateLimitService } from '../redis/rate-limit.service';
+import { clientIp } from '../common/client-ip';
 import { ForgotPasswordDto, ResetPasswordDto } from './dto/password-reset.dto';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
-
-/** The load balancer appends the real client address as the last entry. */
-function clientIp(req): string {
-  const forwarded = String(req.headers['x-forwarded-for'] ?? '').split(',').pop().trim();
-  return forwarded || req.ip;
-}
 
 @Controller('auth')
 export class AuthController {
@@ -20,7 +15,7 @@ export class AuthController {
     private authService: AuthService,
     private emailVerification: EmailVerificationService,
     private passwordReset: PasswordResetService,
-    private throttle: LoginThrottleService,
+    private rateLimit: RateLimitService,
   ) {}
 
   /** POST /auth/forgot-password { email } — same answer whether or not the account exists */
@@ -28,7 +23,7 @@ export class AuthController {
   @HttpCode(200)
   async forgotPassword(@Req() req, @Body() dto: ForgotPasswordDto) {
     // Counted per client address, so nobody can mail-bomb a list of people
-    await this.throttle.countRequest('password-reset', clientIp(req));
+    await this.rateLimit.countRequest('password-reset', clientIp(req), 10, { always: true });
     const { devCode } = await this.passwordReset.sendCode(dto.email);
     return {
       success: true,
@@ -68,7 +63,8 @@ export class AuthController {
   }
 
   @Post('register')
-  async register(@Body() registerDto: RegisterDto) {
+  async register(@Req() req, @Body() registerDto: RegisterDto) {
+    await this.rateLimit.countRequest('register', clientIp(req), 30);
     return this.authService.register(registerDto);
   }
 

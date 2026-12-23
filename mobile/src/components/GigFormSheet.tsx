@@ -11,6 +11,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { colors, radius, type } from '../theme';
+import { parseReward } from '../utils/reward';
 import { Button, Field, FormError } from './ui';
 
 export interface GigDraft {
@@ -71,9 +72,9 @@ export default function GigFormSheet({
   }, [visible]);
 
   const submit = async () => {
-    const rewardAmount = parseFloat(reward);
+    const rewardAmount = parseReward(reward);
     if (!title.trim()) return setError('Give your gig a title.');
-    if (isNaN(rewardAmount) || rewardAmount <= 0) return setError('Enter a reward in dollars.');
+    if (rewardAmount === null) return setError('Enter a reward in dollars.');
     setError(null);
     const saved = await onSubmit({
       title: title.trim(),

@@ -1,6 +1,7 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
-import { BadRequestException, ValidationError, ValidationPipe } from '@nestjs/common';
+import { configureApp } from './app.setup';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { ConfigService } from '@nestjs/config';
 import { Client } from 'pg';
 
@@ -26,40 +27,16 @@ async function ensureDatabaseExists() {
   await client.end();
 }
 
-/** One readable string: the app shows `message` in a native alert, which can't take an array. */
-function validationMessage(errors: ValidationError[]): string {
-  return errors
-    .flatMap((e) => [
-      ...Object.values(e.constraints ?? {}),
-      ...(e.children?.length ? [validationMessage(e.children)] : []),
-    ])
-    .join('\n');
-}
-
 async function bootstrap() {
   await ensureDatabaseExists();
   // rawBody: Stripe webhook signatures are computed over the exact bytes
-  const app = await NestFactory.create(AppModule, { rawBody: true });
+  const app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true });
 
   // Get config service
   const configService = app.get(ConfigService);
   const port = configService.get<number>('PORT', 3000);
 
-  // Enable CORS for mobile app
-  app.enableCors({
-    origin: true,
-    credentials: true,
-  });
-
-  // Enable validation pipes globally
-  app.useGlobalPipes(
-    new ValidationPipe({
-      whitelist: true,
-      transform: true,
-      forbidNonWhitelisted: true,
-      exceptionFactory: (errors) => new BadRequestException(validationMessage(errors)),
-    }),
-  );
+  configureApp(app);
 
   await app.listen(port);
   console.log(`🚀 Server is running on: http://localhost:${port}`);

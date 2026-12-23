@@ -24,6 +24,8 @@
       "supportsTablet": false,
       "infoPlist": {
         "NSLocationWhenInUseUsageDescription": "PinGig uses your location to show tasks near you and to place the tasks you post on the map.",
+        "NSLocationAlwaysAndWhenInUseUsageDescription": "PinGig uses your location only while the app is open, to show tasks near you and to place the tasks you post on the map.",
+        "NSLocationAlwaysUsageDescription": "PinGig uses your location only while the app is open, to show tasks near you and to place the tasks you post on the map.",
         "UIBackgroundModes": [
           "remote-notification"
         ],
@@ -74,7 +76,13 @@
         "ACCESS_COARSE_LOCATION",
         "ACCESS_FINE_LOCATION",
         "POST_NOTIFICATIONS"
-      ]
+      ],
+      "blockedPermissions": [
+        "android.permission.SYSTEM_ALERT_WINDOW",
+        "android.permission.READ_EXTERNAL_STORAGE",
+        "android.permission.WRITE_EXTERNAL_STORAGE"
+      ],
+      "allowBackup": false
     },
     "notification": {
       "icon": "./assets/icon.png",

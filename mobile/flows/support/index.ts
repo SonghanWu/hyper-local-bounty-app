@@ -1,6 +1,8 @@
+import type { Network } from './network';
 import type { Phone } from './phone';
 
 export type { Phone };
+export { Network } from './network';
 export { mailedCode, stripeEvent } from './backend';
 
 const phones: Phone[] = [];
@@ -15,9 +17,13 @@ jest.doMock('react', () => {
   return jest.requireActual('react');
 });
 
-/** Give someone a phone of their own: a separate copy of the app and its state. */
-export function phoneFor(owner: string): Phone {
+/**
+ * Give someone a phone of their own: a separate copy of the app and its state.
+ * It reaches the backend directly, or through a Network that can fail.
+ */
+export function phoneFor(owner: string, network?: Network): Phone {
   let phone: Phone;
+  process.env.PHONE_URL = network?.url ?? process.env.FLOW_URL;
   handingOut = true;
   jest.isolateModules(() => {
     const reactNative = require('react-native');

@@ -38,18 +38,20 @@ export async function logOut(phone: Phone) {
   await phone.sees('New to PinGig?');
 }
 
+/** Someone with a new account, looking at the gigs near them. */
+export async function newcomer(phone: Phone, location = somewhere(), email = emailFor(phone.owner)) {
+  phone.device.location = { ...location };
+  await phone.openApp();
+  await signUp(phone, email);
+  await phone.sees('Gigs near you');
+  return phone;
+}
+
 /** People standing at the same spot, signed up and looking at the gigs near them. */
 export async function neighbours<const Names extends string[]>(...names: Names) {
   const location = somewhere();
   const phones: Phone[] = [];
-  for (const name of names) {
-    const phone = phoneFor(name);
-    phone.device.location = { ...location };
-    await phone.openApp();
-    await signUp(phone, emailFor(name));
-    await phone.sees('Gigs near you');
-    phones.push(phone);
-  }
+  for (const name of names) phones.push(await newcomer(phoneFor(name), location));
   return phones as { [K in keyof Names]: Phone };
 }
 
@@ -86,6 +88,8 @@ export async function openMyGig(phone: Phone, title: string, tab: 'Posted' | 'He
 
 /** Go through Stripe's page for bank details, which opens outside the app. */
 export async function finishPayoutSetup(phone: Phone) {
+  // The app asks the server for the address first
+  for (let i = 0; i < 50 && !phone.device.openedLinks.length; i++) await phone.rest();
   const link = phone.device.openedLinks[phone.device.openedLinks.length - 1];
   if (!link?.startsWith('https://connect.stripe.com/')) throw new Error(`Opened ${link}`);
   await stripeEvent('account.updated', { id: link.split('/').pop(), payouts_enabled: true });
@@ -107,4 +111,50 @@ export async function accept(phone: Phone) {
 export async function chat(phone: Phone, message: string) {
   await phone.type('Type a message', message);
   await phone.tap('send');
+}
+
+/** One gig from posting to payment, with both people using their own phone. */
+export async function doOneGig(requester: Phone, helper: Phone, title: string) {
+  await postGig(requester, title);
+  await openNearbyGig(helper, title);
+  await openMyGig(requester, title);
+  await accept(helper);
+
+  // The requester is still looking at the gig and is told right away
+  await requester.answer('Gig updated');
+  await requester.sees(`Chat with ${helper.owner}`);
+
+  await requester.tap(`Chat with ${helper.owner}`);
+  await helper.tap(`Chat with ${requester.owner}`);
+  await chat(requester, `Where are you, ${helper.owner}?`);
+  await helper.sees(`Where are you, ${helper.owner}?`);
+  await chat(helper, 'Two minutes away');
+  await requester.sees('Two minutes away');
+  await requester.goBack();
+  await helper.goBack();
+
+  await helper.tap('Mark as done');
+  await helper.answer('Work finished?', 'Mark as done');
+  await helper.sees('Waiting for confirmation');
+  await requester.answer('Gig updated');
+  await requester.sees('Is the work done?');
+  await requester.tap("Confirm it's done");
+  await requester.answer('Is the work done?', 'Complete');
+  await requester.answer('Gig completed');
+  await requester.sees('Completed');
+  await helper.answer('Gig updated');
+  await helper.sees('Completed');
+  for (const phone of [requester, helper]) {
+    for (const gone of [/^Chat with/, 'Mark as done', "Confirm it's done", 'Cancel gig', 'Edit gig']) {
+      expect(phone.hasButton(gone)).toBe(false);
+    }
+  }
+  await requester.goBack();
+  await helper.goBack();
+
+  await requester.tap('Wallet');
+  await requester.sees(`Paid: ${title}`);
+  await helper.tap('Wallet');
+  await helper.sees(`Earned: ${title}`);
+  await helper.sees('+$17.00');
 }

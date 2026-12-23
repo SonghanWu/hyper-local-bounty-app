@@ -3,6 +3,7 @@ import {
   WebSocketServer,
   SubscribeMessage,
   OnGatewayConnection,
+  OnGatewayInit,
   OnGatewayDisconnect,
   ConnectedSocket,
   MessageBody,
@@ -29,7 +30,7 @@ interface LocationUpdatePayload {
   pingInterval: 25000,     // 25 seconds - send ping every 25 seconds
 })
 export class LocationGateway
-  implements OnGatewayConnection, OnGatewayDisconnect
+  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
 {
   @WebSocketServer()
   server: Server;
@@ -39,6 +40,10 @@ export class LocationGateway
     private jwtService: JwtService,
     private usersService: UsersService,
   ) {}
+
+  afterInit() {
+    this.usersService.sessionsEnded.subscribe((userId) => this.server.in(userId).disconnectSockets());
+  }
 
   async handleConnection(client: Socket) {
     try {
@@ -78,7 +83,10 @@ export class LocationGateway
     if (userId) {
       // Remove user location from Redis when they disconnect
       // (This happens for both logout and backgrounding)
-      await this.redisService.removeUserLocation(userId);
+      // (A failure here has nobody to answer to and would stop the server.)
+      await this.redisService
+        .removeUserLocation(userId)
+        .catch((error) => console.error('Could not remove a location:', error.message));
       console.log(`❌ User ${userId} disconnected from WebSocket`);
     }
   }

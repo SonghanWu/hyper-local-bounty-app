@@ -2,6 +2,7 @@ import React from 'react';
 import { ActionSheetIOS, Alert, Linking } from 'react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { fireEvent, render, type RenderResult } from '@testing-library/react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import App from '../../App';
 import api from '../../src/services/api';
 import type { Dialog } from './device';
@@ -95,7 +96,20 @@ export class Phone {
     this.view?.unmount();
     this.view = undefined;
     device.dialogs.length = 0;
+    device.modalOnScreen = device.modalStuck = false;
     await sleep(50);
+  }
+
+  /** Delete the app and install it again. An iPhone keeps the Keychain, and so the login. */
+  async reinstallApp() {
+    await this.closeApp();
+    await AsyncStorage.clear();
+    await this.openApp();
+  }
+
+  /** As left behind by the versions before they marked a finished installation. */
+  async forgetInstallMark() {
+    await AsyncStorage.removeItem('installed');
   }
 
   // ── Looking ──────────────────────────────────────────────────────────
@@ -176,15 +190,17 @@ export class Phone {
 
   /** Close whatever is open and return to the first tab. */
   async goHome() {
+    // News, or the end of a payment, can pop up at any moment on the way
     await this.until(() => {
       if (device.dialogs.length) device.dialogs.length = 0;
       else if (this.hasButton('Close') && !this.hasButton('Nearby')) void this.tapNow('Close');
       else if (this.canGoBack()) void this.goBack();
-      else return this.hasButton('Nearby');
+      else if (this.hasButton('Nearby') && !this.isCovered()) {
+        if (this.reads('Gigs near you')) return true;
+        fireEvent.press(this.pressables('Nearby')[0]);
+      }
       return false;
     }, 'to get back to the first tab');
-    await this.tap('Nearby');
-    await this.sees('Gigs near you');
   }
 
   async type(label: Match, text: string) {

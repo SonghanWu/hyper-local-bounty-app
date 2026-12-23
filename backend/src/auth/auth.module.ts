@@ -3,7 +3,6 @@ import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service';
-import { LoginThrottleService } from './login-throttle.service';
 import { RedisModule } from '../redis/redis.module';
 import { AuthController } from './auth.controller';
 import { JwtStrategy } from './strategies/jwt.strategy';
@@ -33,7 +32,6 @@ import { PasswordResetService } from './password-reset.service';
   controllers: [AuthController],
   providers: [
     AuthService,
-    LoginThrottleService,
     JwtStrategy,
     EmailVerificationService,
     PasswordResetService,

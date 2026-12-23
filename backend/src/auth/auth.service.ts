@@ -10,7 +10,7 @@ import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import * as bcrypt from 'bcrypt';
 import { ModerationService } from '../moderation/moderation.service';
-import { LoginThrottleService } from './login-throttle.service';
+import { RateLimitService } from '../redis/rate-limit.service';
 import { EmailVerificationService } from './email-verification.service';
 
 @Injectable()
@@ -20,7 +20,7 @@ export class AuthService {
     private jwtService: JwtService,
     private emailVerification: EmailVerificationService,
     private moderationService: ModerationService,
-    private loginThrottle: LoginThrottleService,
+    private rateLimit: RateLimitService,
   ) {}
 
   async register(registerDto: RegisterDto) {
@@ -65,7 +65,7 @@ export class AuthService {
     const { devCode } = await this.emailVerification.onRegistered(user);
 
     // Generate JWT token
-    const token = this.generateToken(user.id);
+    const token = this.jwtService.sign(user.tokenPayload());
 
     return {
       user: this.publicUser(user),
@@ -76,7 +76,7 @@ export class AuthService {
 
   async login(loginDto: LoginDto, ip: string) {
     const { identifier, password } = loginDto;
-    await this.loginThrottle.assertAllowed(identifier, ip);
+    await this.rateLimit.assertLoginAllowed(identifier, ip);
 
     // Find user by email or phone
     let user = await this.usersService.findByEmail(identifier.trim().toLowerCase());
@@ -88,19 +88,19 @@ export class AuthService {
     }
 
     if (!user) {
-      await this.loginThrottle.recordFailure(identifier, ip);
+      await this.rateLimit.recordLoginFailure(identifier, ip);
       throw new UnauthorizedException('Invalid credentials');
     }
 
     // Verify password
     const isPasswordValid = await bcrypt.compare(password, user.password);
     if (!isPasswordValid) {
-      await this.loginThrottle.recordFailure(identifier, ip);
+      await this.rateLimit.recordLoginFailure(identifier, ip);
       throw new UnauthorizedException('Invalid credentials');
     }
 
     // Generate JWT token
-    const token = this.generateToken(user.id);
+    const token = this.jwtService.sign(user.tokenPayload());
 
     return {
       user: this.publicUser(user),
@@ -122,10 +122,5 @@ export class AuthService {
 
   async validateUser(userId: string) {
     return this.usersService.findById(userId);
-  }
-
-  private generateToken(userId: string): string {
-    const payload = { sub: userId };
-    return this.jwtService.sign(payload);
   }
 }

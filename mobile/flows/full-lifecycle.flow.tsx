@@ -1,7 +1,6 @@
-import { phoneFor, type Phone } from './support';
+import { phoneFor } from './support';
 import {
-  accept,
-  chat,
+  doOneGig,
   emailFor,
   fillInGig,
   neighbours,
@@ -14,55 +13,9 @@ import {
 
 const ROUNDS = Number(process.env.ROUNDS || 4);
 
-/** One gig from posting to payment, with both people using their own phone. */
-async function doOneGig(requester: Phone, helper: Phone, title: string) {
-  await postGig(requester, title);
-  await openNearbyGig(helper, title);
-  await openMyGig(requester, title);
-  await accept(helper);
-
-  // The requester is still looking at the gig and is told right away
-  await requester.answer('Gig updated');
-  await requester.sees(`Chat with ${helper.owner}`);
-
-  await requester.tap(`Chat with ${helper.owner}`);
-  await helper.tap(`Chat with ${requester.owner}`);
-  await chat(requester, `Where are you, ${helper.owner}?`);
-  await helper.sees(`Where are you, ${helper.owner}?`);
-  await chat(helper, 'Two minutes away');
-  await requester.sees('Two minutes away');
-  await requester.goBack();
-  await helper.goBack();
-
-  await helper.tap('Mark as done');
-  await helper.answer('Work finished?', 'Mark as done');
-  await helper.sees('Waiting for confirmation');
-  await requester.answer('Gig updated');
-  await requester.sees('Is the work done?');
-  await requester.tap("Confirm it's done");
-  await requester.answer('Is the work done?', 'Complete');
-  await requester.answer('Gig completed');
-  await requester.sees('Completed');
-  await helper.answer('Gig updated');
-  await helper.sees('Completed');
-  for (const phone of [requester, helper]) {
-    for (const gone of [/^Chat with/, 'Mark as done', "Confirm it's done", 'Cancel gig', 'Edit gig']) {
-      expect(phone.hasButton(gone)).toBe(false);
-    }
-  }
-  await requester.goBack();
-  await helper.goBack();
-
-  await requester.tap('Wallet');
-  await requester.sees(`Paid: ${title}`);
-  await helper.tap('Wallet');
-  await helper.sees(`Earned: ${title}`);
-  await helper.sees('+$17.00');
-}
-
 test('two strangers sign up with mailed codes and finish a gig', async () => {
   const location = somewhere();
-  const [ann, ben] = ['Ann', 'Ben'].map(phoneFor);
+  const [ann, ben] = [phoneFor('Ann'), phoneFor('Ben')];
   for (const phone of [ann, ben]) {
     phone.device.location = location;
     await phone.openApp();

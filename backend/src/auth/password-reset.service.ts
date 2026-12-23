@@ -5,6 +5,7 @@ import { Repository } from 'typeorm';
 import { createHash, randomInt, timingSafeEqual } from 'crypto';
 import * as bcrypt from 'bcrypt';
 import { User } from '../users/user.entity';
+import { UsersService } from '../users/users.service';
 import { MailService } from '../mail/mail.service';
 
 const CODE_TTL_MS = 15 * 60 * 1000;
@@ -25,6 +26,7 @@ export class PasswordResetService {
   constructor(
     @InjectRepository(User) private usersRepository: Repository<User>,
     private mailService: MailService,
+    private usersService: UsersService,
     config: ConfigService,
   ) {
     this.exposeCodes = config.get<string>('NODE_ENV') !== 'production' && mailService.isLogDriver;
@@ -111,12 +113,13 @@ export class PasswordResetService {
       {
         password: await bcrypt.hash(newPassword, 10),
         passwordResetCodeHash: null,
-        sessionsValidFrom: new Date(),
+        sessionsValidFrom: User.nextSession(),
         // The code proves they own the address
         emailVerified: true,
         emailVerificationCodeHash: null,
       },
     );
     if (!done.affected) throw new BadRequestException(WRONG_CODE);
+    this.usersService.sessionsEnded.next(user.id);
   }
 }

@@ -3,6 +3,7 @@ import {
   WebSocketServer,
   SubscribeMessage,
   OnGatewayConnection,
+  OnGatewayInit,
   OnGatewayDisconnect,
   ConnectedSocket,
   MessageBody,
@@ -12,6 +13,7 @@ import { JwtService } from '@nestjs/jwt';
 import { isUUID } from 'class-validator';
 import { ChatService } from './chat.service';
 import { UsersService } from '../users/users.service';
+import { RateLimitService } from '../redis/rate-limit.service';
 import { cleanText } from '../common/clean-text.decorator';
 
 const MESSAGE_MAX = 2000;
@@ -39,7 +41,7 @@ interface TypingPayload {
   pingTimeout: 60000,
   pingInterval: 25000,
 })
-export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
   server: Server;
 
@@ -47,7 +49,14 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private jwtService: JwtService,
     private chatService: ChatService,
     private usersService: UsersService,
+    private rateLimit: RateLimitService,
   ) {}
+
+  afterInit() {
+    this.usersService.sessionsEnded.subscribe((userId) =>
+      this.server.in(`user:${userId}`).disconnectSockets(),
+    );
+  }
 
   async handleConnection(client: Socket) {
     try {
@@ -68,6 +77,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       // Store userId in socket data
       client.data.userId = userId;
+      client.join(`user:${userId}`);
 
       console.log(`✅ User ${userId} connected to chat namespace`);
 
@@ -209,6 +219,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
 
     try {
+      await this.rateLimit.countRequest('chat', userId, 300);
       // Save message to database
       const savedMessage = await this.chatService.saveMessage(
         orderId,

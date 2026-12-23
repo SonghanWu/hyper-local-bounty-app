@@ -11,17 +11,22 @@ import {
   UseGuards,
 } from '@nestjs/common';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { RateLimitService } from '../redis/rate-limit.service';
 import { SafetyService } from './safety.service';
 import { CreateReportDto } from './dto/create-report.dto';
 
 @Controller()
 @UseGuards(JwtAuthGuard)
 export class SafetyController {
-  constructor(private readonly safetyService: SafetyService) {}
+  constructor(
+    private readonly safetyService: SafetyService,
+    private readonly rateLimit: RateLimitService,
+  ) {}
 
   /** POST /reports — report a user, an order or a chat message */
   @Post('reports')
   async report(@Request() req, @Body() dto: CreateReportDto) {
+    await this.rateLimit.countRequest('report', req.user.id, 30);
     const report = await this.safetyService.createReport(req.user.id, dto);
     return {
       success: true,

@@ -39,6 +39,8 @@ export default function HomeScreen({ navigation }: Props) {
   const [isStarting, setIsStarting] = useState(true);
   const [isTracking, setIsTracking] = useState(false);
   const [currentLocation, setCurrentLocation] = useState<UserLocation | null>(null);
+  const locationRef = useRef<UserLocation | null>(null);
+  const starting = useRef(false);
   const [locationDenied, setLocationDenied] = useState(false);
   const [gigs, setGigs] = useState<NearbyGig[] | null>(null);
   const [loadError, setLoadError] = useState<string | null>(null);
@@ -53,9 +55,15 @@ export default function HomeScreen({ navigation }: Props) {
 
   useEffect(() => {
     start();
-    getPaymentsConfig().then(setPayments).catch(() => {});
+    // Also when the connection only succeeds later, e.g. after a start offline
+    const handleConnect = () => {
+      setIsConnected(true);
+      if (!starting.current && !locationRef.current) locate();
+    };
+    websocketService.on('connect', handleConnect);
 
     return () => {
+      websocketService.off('connect', handleConnect);
       // Cleanup on unmount
       locationService.stopTracking();
       websocketService.disconnect();
@@ -63,12 +71,13 @@ export default function HomeScreen({ navigation }: Props) {
   }, []);
 
   const start = async () => {
+    starting.current = true;
     setIsStarting(true);
     await geofencingService.initialize();
-    websocketService.disconnect();
     const connected = await websocketService.connect();
     setIsConnected(connected);
     if (connected) await locate();
+    starting.current = false;
     setIsStarting(false);
   };
 
@@ -77,7 +86,10 @@ export default function HomeScreen({ navigation }: Props) {
     setLocationDenied(!hasPermission);
     if (!hasPermission) return null;
     const location = await locationService.getCurrentLocation();
-    if (location) setCurrentLocation(location);
+    if (location) {
+      locationRef.current = location;
+      setCurrentLocation(location);
+    }
     return location;
   };
 
@@ -95,6 +107,13 @@ export default function HomeScreen({ navigation }: Props) {
       setLoadError(error.response?.data?.message || 'Check your connection and try again.');
     }
   }, []);
+
+  // Rules like the smallest reward; asked again if the app started offline
+  useFocusEffect(
+    useCallback(() => {
+      getPaymentsConfig().then(setPayments).catch(() => {});
+    }, []),
+  );
 
   // Search again whenever this tab opens, the location is found or the distance changes
   useFocusEffect(
