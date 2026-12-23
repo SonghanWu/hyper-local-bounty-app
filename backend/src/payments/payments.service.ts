@@ -147,6 +147,16 @@ export class PaymentsService implements OnModuleInit {
   async assertCanReceivePayouts(helperId: string, manager?: EntityManager) {
     const repo = (manager ?? this.dataSource.manager).getRepository(User);
     const helper = await repo.findOne({ where: { id: helperId } });
+    if (helper?.stripeAccountId && !helper.stripePayoutsEnabled) {
+      // account.updated events for connected accounts need a separate
+      // Connect webhook destination; ask Stripe directly so onboarding
+      // works without it.
+      const status = await this.gw.getAccountStatus(helper.stripeAccountId);
+      if (status.payoutsEnabled) {
+        await repo.update(helper.id, { stripePayoutsEnabled: true });
+        helper.stripePayoutsEnabled = true;
+      }
+    }
     if (!helper?.stripeAccountId || !helper.stripePayoutsEnabled) {
       throw new ForbiddenException({
         statusCode: 403,
