@@ -27,7 +27,8 @@
         "UIBackgroundModes": [
           "remote-notification"
         ],
-        "ITSAppUsesNonExemptEncryption": false
+        "ITSAppUsesNonExemptEncryption": false,
+        "NSCameraUsageDescription": "PinGig uses the camera only when you choose to scan a payment card."
       },
       "privacyManifests": {
         "NSPrivacyAccessedAPITypes": [
