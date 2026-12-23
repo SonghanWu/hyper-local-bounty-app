@@ -25,6 +25,8 @@ import { UsersService } from '../users/users.service';
 import { MailService } from '../mail/mail.service';
 import { PaymentIssue, PaymentsService } from '../payments/payments.service';
 import { ChatMessage } from '../chat/chat-message.entity';
+import { User } from '../users/user.entity';
+import { isReviewDemoEmail } from './review-demo';
 import {
   BedrockDisputeJudge,
   DisputeCase,
@@ -249,6 +251,26 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   ): Promise<Order> {
     this.moderationService.assertClean(createOrderDto.title, createOrderDto.description);
 
+    if (await this.isDemoUser(userId)) {
+      // App Review demo account: no payment, no escrow, and no push to real
+      // users nearby. Only other demo accounts can see it.
+      if (this.paymentsService.enabled) this.paymentsService.assertRewardAllowed(createOrderDto.rewardAmount);
+      return this.dataSource.transaction(async (manager) => {
+        await this.usersService.lockActiveUser(manager, userId);
+        return manager.save(
+          Order,
+          manager.create(Order, {
+            ...createOrderDto,
+            requesterId: userId,
+            status: OrderStatus.PENDING,
+            escrowedAmount: 0,
+            paymentStatus: OrderPaymentStatus.NOT_REQUIRED,
+            isDemo: true,
+          }),
+        );
+      });
+    }
+
     if (this.paymentsService.enabled) {
       // Real money: the order waits for the requester's card payment and is
       // hidden from helpers until Stripe confirms it (see PaymentsService).
@@ -312,11 +334,22 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return savedOrder;
   }
 
+  /** Whether this user is one of the App Review demo accounts. */
+  private async isDemoUser(userId: string, manager?: EntityManager): Promise<boolean> {
+    const user = await (manager ?? this.dataSource.manager).findOne(User, {
+      where: { id: userId },
+      select: { id: true, email: true },
+    });
+    return isReviewDemoEmail(user?.email);
+  }
+
   async findNearbyOrders(
     nearbyOrdersDto: NearbyOrdersDto,
     userId: string,
   ): Promise<Array<Order & { distance: number }>> {
     const { latitude, longitude, radius = 1000 } = nearbyOrdersDto;
+    // Demo accounts see only demo orders, everyone else only real ones.
+    const viewerIsDemo = await this.isDemoUser(userId);
 
     // Use PostGIS to calculate distance
     // ST_Distance calculates distance in meters when using geography type
@@ -346,6 +379,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         visiblePaymentStatuses: [OrderPaymentStatus.NOT_REQUIRED, OrderPaymentStatus.PAID],
       })
       .andWhere('order.requesterId != :userId', { userId })
+      .andWhere('order.isDemo = :viewerIsDemo', { viewerIsDemo })
       .andWhere(`order.requesterId NOT IN ${BLOCKED_USER_IDS_SQL}`, { blockUserId: userId })
       .andWhere(
         `ST_DWithin(
@@ -392,7 +426,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       order.status === OrderStatus.PENDING &&
       (order.paymentStatus === OrderPaymentStatus.NOT_REQUIRED ||
         order.paymentStatus === OrderPaymentStatus.PAID);
-    if (!isOpen || (await this.safetyService.isBlockedEitherWay(order.requesterId, viewerId))) {
+    if (
+      !isOpen ||
+      order.isDemo !== (await this.isDemoUser(viewerId)) ||
+      (await this.safetyService.isBlockedEitherWay(order.requesterId, viewerId))
+    ) {
       throw new NotFoundException('This order is no longer available');
     }
     return order;
@@ -434,7 +472,14 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         throw new BadRequestException('You have already accepted this order');
       }
 
-      if (order.paymentStatus === OrderPaymentStatus.PAID) {
+      if (order.isDemo !== (await this.isDemoUser(helperId, manager))) {
+        // Demo orders are only for demo accounts, and demo accounts can't
+        // take real orders. Neither side normally even sees the other.
+        throw new BadRequestException('You cannot accept this order');
+      }
+      if (order.isDemo) {
+        // No money moves for demo orders, so no payout account is needed.
+      } else if (order.paymentStatus === OrderPaymentStatus.PAID) {
         await this.paymentsService.assertCanReceivePayouts(helperId, manager);
       } else if (order.paymentStatus !== OrderPaymentStatus.NOT_REQUIRED) {
         throw new BadRequestException('This order has not been paid yet');
@@ -505,7 +550,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
   /** Pay the held reward to the helper and close a locked, ACCEPTED order. */
   private async payHelper(manager: EntityManager, order: Order): Promise<void> {
-    if (order.paymentStatus === OrderPaymentStatus.PAID) {
+    if (order.isDemo) {
+      console.log(`🧪 Demo order ${order.id} completed; no money moves`);
+    } else if (order.paymentStatus === OrderPaymentStatus.PAID) {
       // Real money: transfer reward minus fee to the helper's Stripe account.
       const { netCents } = await this.paymentsService.payoutOrder(manager, order);
       console.log(`💸 Stripe payout for order ${order.id}: $${(netCents / 100).toFixed(2)} to helper`);
@@ -804,8 +851,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
       const wasCancelled = order.status === OrderStatus.CANCELLED;
 
-      if (order.paymentStatus !== OrderPaymentStatus.NOT_REQUIRED) {
-        // A card payment is fixed: the reward can't change and a cancelled
+      if (order.paymentStatus !== OrderPaymentStatus.NOT_REQUIRED || order.isDemo) {
+        // A card payment is fixed (and a demo order holds no escrow to adjust): the reward can't change and a cancelled
         // (refunded) order can't be reopened. Post a new order instead.
         if (wasCancelled) {
           throw new BadRequestException('A cancelled paid order cannot be reopened. Post a new order instead.');
