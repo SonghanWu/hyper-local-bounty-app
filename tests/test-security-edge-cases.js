@@ -439,6 +439,56 @@ async function autoPayout() {
   check((await getOrder(a, disputed.id)).status === 'ACCEPTED', 'A disputed order is never paid automatically');
 }
 
+async function aiDisputes() {
+  // Needs a server started with AI_DISPUTES=fake, AI_DISPUTE_DELAY_HOURS=24 and a short sweep
+  if (process.env.AI_DISPUTES !== 'fake' || !process.env.CANCEL_SWEEP_SECONDS) return;
+  console.log('\n— Disputes are settled automatically after 24 hours');
+  const [a, h] = [await register('Ada'), await register('Hugo')];
+  await enablePayouts(h);
+  const act = (who, o, x) => call('post', `/orders/${o.id}/${x}`, who);
+  const say = async (who, o, message) => {
+    const s = await connect('/chat', who);
+    await emit(s, 'join_chat', { orderId: o.id });
+    await emit(s, 'send_message', { orderId: o.id, message });
+    s.disconnect();
+  };
+  const backdate = (id, column, hours) =>
+    execSync(`docker exec bounty-postgres psql -U bounty_user -d ${DB} -c "UPDATE orders SET \\"${column}\\" = now() - interval '${hours} hours' WHERE id='${id}'"`);
+  const disputedOrder = async () => {
+    const o = await liveOrder(a, 10);
+    await act(h, o, 'accept');
+    await act(h, o, 'mark-done');
+    await act(a, o, 'dispute');
+    return o;
+  };
+
+  const payout = await disputedOrder();
+  await say(h, payout, 'Done, photo sent. [fake:payout]');
+  const refund = await disputedOrder();
+  await say(a, refund, 'Nobody came. [fake:refund]');
+  const unclear = await disputedOrder();
+  await say(a, unclear, 'Not sure what happened');
+  const fresh = await disputedOrder();
+  await say(h, fresh, '[fake:payout]');
+  const declined = await liveOrder(a, 10);
+  await act(h, declined, 'accept');
+  await act(a, declined, 'cancel');
+  await act(h, declined, 'cancel-request/decline');
+  await say(a, declined, 'Helper never replied to my messages. [fake:refund]');
+
+  for (const o of [payout, refund, unclear]) backdate(o.id, 'disputedAt', 25);
+  backdate(fresh.id, 'disputedAt', 2);
+  backdate(declined.id, 'cancelDeclinedAt', 25);
+  await wait(Number(process.env.CANCEL_SWEEP_SECONDS) * 1000 + 2500);
+
+  const paid = (o) => o.status === 'COMPLETED' && (!stripe || o.paymentStatus === 'PAID_OUT');
+  check(paid(await getOrder(a, payout.id)), 'A clear case for the helper is paid out');
+  check((await getOrder(a, refund.id)).status === 'CANCELLED', 'A clear case for the requester is refunded');
+  check((await getOrder(a, unclear.id)).status === 'ACCEPTED', 'An unclear case waits for a person');
+  check((await getOrder(a, fresh.id)).status === 'ACCEPTED', 'Nothing happens before 24 hours');
+  check((await getOrder(a, declined.id)).status === 'CANCELLED', 'A declined cancellation is settled too');
+}
+
 async function passwordReset() {
   console.log('\n— Forgotten password');
   const a = await register('Ada', 'example.com');
@@ -633,7 +683,7 @@ async function run() {
   console.log('🧪 Security and edge-case tests');
   stripe = (await call('get', '/payments/config')).data.enabled;
   console.log(`Payments mode: ${stripe ? 'stripe (fake gateway)' : 'virtual'}`);
-  for (const t of [privacy, emailVerification, loginThrottle, inputs, concurrency, webhooks, blocking, cancelConsent, autoPayout, passwordReset, chargebacks, moneyRaces, chat]) {
+  for (const t of [privacy, emailVerification, loginThrottle, inputs, concurrency, webhooks, blocking, cancelConsent, autoPayout, aiDisputes, passwordReset, chargebacks, moneyRaces, chat]) {
     try {
       await t();
     } catch (e) {

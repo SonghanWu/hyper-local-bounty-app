@@ -124,6 +124,10 @@ export class Order {
   @Column({ type: 'timestamp', nullable: true })
   chargebackAt: Date | null;
 
+  // When the automatic dispute review looked at this order (once per order).
+  @Column({ type: 'timestamp', nullable: true })
+  aiReviewedAt: Date | null;
+
   // The helper said no. PinGig settles it by hand (scripts/resolve-dispute).
   @Column({ type: 'timestamp', nullable: true })
   cancelDeclinedAt: Date | null;

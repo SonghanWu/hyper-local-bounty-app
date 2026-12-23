@@ -79,6 +79,7 @@
   <li>To process payments, hold rewards until a gig is completed, pay helpers, and issue refunds.</li>
   <li>To send account emails (such as verification codes) and push notifications about gigs, messages and payments.</li>
   <li>To keep the community safe: filtering objectionable content, reviewing reports, enforcing blocks, and preventing fraud and abuse.</li>
+  <li>To settle disputes about a paid gig. If a requester reports a problem or a helper declines a cancellation, and the two sides have not settled it after 24 hours, the gig details (title, description, reward, and the times it was accepted, marked done, disputed or cancelled) and the chat messages between the requester and helper for that gig are reviewed by an AI model, which decides whether to refund the requester or pay the helper. Unclear cases are reviewed by a person. You can ask a person to review any automatic decision by emailing us within 7 days. Only the data of the disputed gig is used.</li>
   <li>To debug and improve the App.</li>
 </ul>
 
@@ -87,7 +88,7 @@
 <ul>
   <li><strong>Other users:</strong> your display name, profile photo, ratings, the gigs you post and their approximate location are visible to other users. Chat messages are visible to the other participant in that gig.</li>
   <li><strong>Stripe:</strong> to process payments and payouts (<a href="https://stripe.com/privacy">Stripe Privacy Policy</a>).</li>
-  <li><strong>Amazon Web Services:</strong> hosting, data storage and sending email.</li>
+  <li><strong>Amazon Web Services:</strong> hosting, data storage, sending email, and the AI model used to settle disputes (Amazon Bedrock). This data stays within AWS, and AI model providers do not have access to it (<a href="https://docs.aws.amazon.com/bedrock/latest/userguide/data-protection.html">Amazon Bedrock data protection</a>).</li>
   <li><strong>Push notification services:</strong> Expo, Apple Push Notification service and Firebase Cloud Messaging, to deliver notifications to your device.</li>
   <li><strong>Legal requirements:</strong> when required by law, or to protect the rights and safety of our users and the public.</li>
 </ul>
