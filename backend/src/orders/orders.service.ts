@@ -24,12 +24,36 @@ import { SafetyService, BLOCKED_USER_IDS_SQL } from '../safety/safety.service';
 import { UsersService } from '../users/users.service';
 import { MailService } from '../mail/mail.service';
 import { PaymentIssue, PaymentsService } from '../payments/payments.service';
+import { ChatMessage } from '../chat/chat-message.entity';
+import {
+  BedrockDisputeJudge,
+  DisputeCase,
+  DisputeJudge,
+  DisputeRuling,
+  FakeDisputeJudge,
+} from './dispute-judge';
 
 /** How long a helper has to answer a cancellation before it goes through. */
 export const CANCEL_RESPONSE_MS = 48 * 60 * 60 * 1000;
 /** How long a requester has to confirm or dispute finished work before it is paid. */
 export const DONE_RESPONSE_MS = 72 * 60 * 60 * 1000;
 const CANCEL_SWEEP_MS = Number(process.env.CANCEL_SWEEP_SECONDS ?? 600) * 1000;
+/** How long both sides get to explain in the chat before the automatic review. */
+export const AI_DISPUTE_DELAY_MS = Number(process.env.AI_DISPUTE_DELAY_HOURS ?? 24) * 60 * 60 * 1000;
+const AI_DISPUTE_MIN_CONFIDENCE = Number(process.env.AI_DISPUTE_MIN_CONFIDENCE ?? 0.8);
+
+/** AI_DISPUTES=bedrock settles disputes with Amazon Bedrock, =fake for tests, unset = by hand. */
+function makeDisputeJudge(): DisputeJudge | null {
+  const mode = process.env.AI_DISPUTES;
+  if (mode === 'fake' && process.env.NODE_ENV !== 'production') return new FakeDisputeJudge();
+  if (mode === 'bedrock') {
+    return new BedrockDisputeJudge(
+      process.env.AI_DISPUTE_MODEL_ID ?? 'us.amazon.nova-pro-v1:0',
+      process.env.AWS_REGION ?? 'us-east-1',
+    );
+  }
+  return null;
+}
 
 export enum CancelAnswer {
   APPROVE = 'approve',
@@ -47,6 +71,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private sweepTimer?: NodeJS.Timeout;
   /** Month (YYYY-MM) whose helper payouts this server finished without errors. */
   private payoutsDoneFor: string | null = null;
+  /** Settles disputes automatically when configured (see makeDisputeJudge). */
+  disputeJudge: DisputeJudge | null = makeDisputeJudge();
   /** Orders the team was already told about, so a retry doesn't mail them again. */
   private readonly reportedPayouts = new Set<string>();
 
@@ -75,9 +101,103 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         this.expireCancelRequests()
           .then(() => this.payUnansweredOrders())
           .then(() => this.monthlyHelperPayouts())
+          .then(() => this.settleDisputes())
           .catch((error) => this.logger.error(`Order deadline sweep failed: ${error.message}`)),
       CANCEL_SWEEP_MS,
     );
+  }
+
+  /**
+   * Disputes older than AI_DISPUTE_DELAY_HOURS are reviewed once by the
+   * dispute judge. A confident refund or payout is carried out; anything else
+   * waits for PinGig, who is emailed either way. Several servers can run this:
+   * each order is claimed with a conditional update first.
+   */
+  async settleDisputes(now = new Date()): Promise<void> {
+    if (!this.disputeJudge) return;
+    const cutoff = new Date(now.getTime() - AI_DISPUTE_DELAY_MS);
+    const candidates = await this.ordersRepository
+      .createQueryBuilder('o')
+      .where('o.status = :status', { status: OrderStatus.ACCEPTED })
+      .andWhere('o."aiReviewedAt" IS NULL')
+      .andWhere(
+        '((o."disputedAt" IS NOT NULL AND o."disputedAt" <= :cutoff) OR (o."cancelDeclinedAt" IS NOT NULL AND o."cancelDeclinedAt" <= :cutoff AND o."doneAt" IS NULL))',
+        { cutoff },
+      )
+      .andWhere('o."chargebackAt" IS NULL')
+      .orderBy('o."updatedAt"', 'ASC')
+      .limit(10)
+      .getMany();
+    for (const order of candidates) {
+      const claimed = await this.ordersRepository
+        .createQueryBuilder()
+        .update(Order)
+        .set({ aiReviewedAt: now })
+        .where('id = :id AND "aiReviewedAt" IS NULL', { id: order.id })
+        .execute();
+      if (!claimed.affected) continue;
+      try {
+        await this.settleDispute(order);
+      } catch (error) {
+        // Let a later sweep try again.
+        await this.ordersRepository.update(order.id, { aiReviewedAt: null });
+        this.logger.error(`AI dispute review failed for order ${order.id}: ${error.message}`);
+      }
+    }
+  }
+
+  private async settleDispute(order: Order): Promise<void> {
+    const messages = await this.dataSource
+      .getRepository(ChatMessage)
+      .createQueryBuilder('m')
+      .where('m.orderId = :orderId', { orderId: order.id })
+      .andWhere('m.senderId IN (:...ids)', { ids: [order.requesterId, order.helperId] })
+      .andWhere('m.createdAt >= :since', { since: order.acceptedAt ?? new Date(0) })
+      .orderBy('m.createdAt', 'ASC')
+      .getMany();
+    const input: DisputeCase = {
+      kind: order.disputedAt ? 'problem_reported' : 'cancel_declined',
+      title: order.title,
+      description: order.description ?? null,
+      rewardUsd: Number(order.rewardAmount),
+      acceptedAt: order.acceptedAt ?? null,
+      doneAt: order.doneAt,
+      disputedAt: order.disputedAt,
+      cancelRequestedAt: order.cancelRequestedAt,
+      cancelDeclinedAt: order.cancelDeclinedAt,
+      messages: messages.map((m) => ({
+        from: m.senderId === order.requesterId ? 'requester' : 'helper',
+        at: m.createdAt,
+        text: m.message,
+      })),
+    };
+    const ruling: DisputeRuling = await this.disputeJudge.judge(input);
+    const confident =
+      ruling.decision !== 'needs_human' && ruling.confidence >= AI_DISPUTE_MIN_CONFIDENCE;
+    this.logger.warn(
+      `AI_DISPUTE order=${order.id} decision=${ruling.decision} confidence=${ruling.confidence} applied=${confident}`,
+    );
+    const summary = `Order: ${order.id} ("${order.title}", $${order.rewardAmount})\nDecision: ${ruling.decision} (confidence ${ruling.confidence})\nReason: ${ruling.reason}`;
+    if (!confident) {
+      this.mailTeam(
+        'Dispute needs a person',
+        `The automatic review could not settle this dispute.\n\n${summary}\n\nSettle it with: node dist/scripts/resolve-dispute.js ${order.id} refund|payout`,
+      );
+      return;
+    }
+    await this.resolveDispute(order.id, ruling.decision as 'refund' | 'payout');
+    const message =
+      ruling.decision === 'payout'
+        ? `PinGig reviewed the dispute about "${order.title}" and paid the helper. ${ruling.reason}`
+        : `PinGig reviewed the dispute about "${order.title}" and refunded the requester. ${ruling.reason}`;
+    const appeal = ' If you think this is wrong, email team@pin-gig.com within 7 days.';
+    for (const to of [order.requesterId, order.helperId]) {
+      this.notifyOrderUpdate(
+        { to, payload: { orderId: order.id, title: order.title, status: 'DISPUTE_SETTLED', message: message + appeal } },
+        { email: true },
+      );
+    }
+    this.mailTeam('Dispute settled automatically', summary);
   }
 
   /** Helpers are paid out to their bank on the 1st of each month (UTC). */
@@ -494,7 +614,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           orderId: order.id,
           title: order.title,
           status: 'DISPUTED',
-          message: `The requester reported a problem with "${order.title}", so payment is on hold. Contact team@pin-gig.com if you can't agree.`,
+          message: `The requester reported a problem with "${order.title}", so payment is on hold. Explain what happened in the order chat within 24 hours; PinGig then reviews both sides and decides.`,
         },
       };
     });
@@ -872,7 +992,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           orderId: order.id,
           title: order.title,
           status: 'CANCEL_DECLINED',
-          message: `Your helper declined to cancel "${order.title}". Contact team@pin-gig.com if you can't agree.`,
+          message: `Your helper declined to cancel "${order.title}". Explain what happened in the order chat within 24 hours; PinGig then reviews both sides and decides.`,
         },
       };
     });
