@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   Modal,
   TextInput,
+  Platform,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -49,6 +50,22 @@ export default function HomeScreen({ navigation }: Props) {
   const [searchRadius, setSearchRadius] = useState(1000); // Default 1km
   const [nearbyOrders, setNearbyOrders] = useState<Order[]>([]);
   const [orderSearchRadius, setOrderSearchRadius] = useState(1000); // Default 1km for orders
+
+  // iOS can't present Stripe's PaymentSheet while our modal is still sliding
+  // away; if it tries, the modal gets stuck and won't open again. So after
+  // closing the modal we wait for it to finish dismissing before paying.
+  const modalDismissed = useRef<(() => void) | null>(null);
+  const closePostOrderModalAndWait = () =>
+    new Promise<void>((resolve) => {
+      const done = () => {
+        modalDismissed.current = null;
+        resolve();
+      };
+      modalDismissed.current = done;
+      setShowPostOrderModal(false);
+      // onDismiss is iOS-only; also cap the wait in case it never fires.
+      setTimeout(done, Platform.OS === 'ios' ? 1000 : 350);
+    });
 
   // Post Order Modal state
   const [showPostOrderModal, setShowPostOrderModal] = useState(false);
@@ -239,7 +256,7 @@ export default function HomeScreen({ navigation }: Props) {
           500 // 500 meters alert distance
         );
 
-        setShowPostOrderModal(false);
+        await closePostOrderModalAndWait();
         if (createdOrder.paymentStatus === 'REQUIRES_PAYMENT') {
           const result = await payForOrder(createdOrder.id);
           if (result === 'paid') {
@@ -541,6 +558,7 @@ export default function HomeScreen({ navigation }: Props) {
         animationType="slide"
         transparent={true}
         onRequestClose={() => setShowPostOrderModal(false)}
+        onDismiss={() => modalDismissed.current?.()}
         onShow={() => console.log('Post Order Modal opened')}
       >
         <View style={styles.modalOverlay}>

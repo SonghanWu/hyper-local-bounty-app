@@ -156,11 +156,24 @@ export default function MapScreen({ navigation }: Props) {
     }
   }, []);
 
+  // Always-visible way back, in case the header back button is hidden or covered.
+  const backButton = (
+    <TouchableOpacity
+      style={styles.backButton}
+      onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home'))}
+      accessibilityRole="button"
+      accessibilityLabel="Back to home"
+    >
+      <Text style={styles.backButtonText}>‹ Home</Text>
+    </TouchableOpacity>
+  );
+
   if (isLoadingLocation) {
     return (
       <SafeAreaView style={styles.centered} edges={['bottom']}>
         <ActivityIndicator size="large" color="#007AFF" />
         <Text style={styles.loadingText}>Getting your location…</Text>
+        {backButton}
       </SafeAreaView>
     );
   }
@@ -244,15 +257,7 @@ export default function MapScreen({ navigation }: Props) {
         </View>
       </View>
 
-      {/* Always-visible way back to the list, in case the header back button is hidden or covered */}
-      <TouchableOpacity
-        style={styles.backButton}
-        onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home'))}
-        accessibilityRole="button"
-        accessibilityLabel="Back to home"
-      >
-        <Text style={styles.backButtonText}>‹ Home</Text>
-      </TouchableOpacity>
+      {backButton}
 
       {/* Recenter button */}
       <TouchableOpacity style={styles.recenterButton} onPress={recenter}>
