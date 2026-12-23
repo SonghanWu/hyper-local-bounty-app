@@ -312,7 +312,7 @@ export class PaymentsService implements OnModuleInit {
       destinationAccountId: helper.stripeAccountId,
       sourceChargeId: null,
       orderId: order.id,
-      attempt: 1,
+      afterReversalId: order.stripeTransferReversalId,
     });
     order.stripeTransferReversalId = null;
   }
