@@ -1,0 +1,94 @@
+import { Alert, Linking } from 'react-native';
+
+jest.mock('../src/services/api', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
+jest.mock('@stripe/stripe-react-native', () => ({
+  initStripe: jest.fn(),
+  initPaymentSheet: jest.fn(),
+  presentPaymentSheet: jest.fn(),
+}));
+
+const SHEET = {
+  publishableKey: 'pk_1',
+  customerId: 'cus_1',
+  customerEphemeralKeySecret: 'ek_1',
+  paymentIntentClientSecret: 'pi_1_secret',
+};
+
+let api: { get: jest.Mock; post: jest.Mock };
+let stripe: { initStripe: jest.Mock; initPaymentSheet: jest.Mock; presentPaymentSheet: jest.Mock };
+let payments: typeof import('../src/services/payments');
+let alert: jest.SpyInstance;
+
+beforeEach(() => {
+  // payments.ts remembers the config and the Stripe key, so load it fresh.
+  jest.resetModules();
+  api = require('../src/services/api').default;
+  stripe = require('@stripe/stripe-react-native');
+  payments = require('../src/services/payments');
+  alert = jest.spyOn(require('react-native').Alert as typeof Alert, 'alert').mockImplementation(() => {});
+  api.post.mockResolvedValue({ data: SHEET });
+  stripe.initPaymentSheet.mockResolvedValue({});
+  stripe.presentPaymentSheet.mockResolvedValue({});
+});
+
+describe('payForOrder', () => {
+  it('opens the sheet for this order and reports success', async () => {
+    expect(await payments.payForOrder('o1')).toBe('paid');
+    expect(api.post).toHaveBeenCalledWith('/payments/orders/o1/payment-sheet');
+    expect(stripe.initStripe).toHaveBeenCalledWith(expect.objectContaining({ publishableKey: 'pk_1' }));
+    expect(stripe.initPaymentSheet).toHaveBeenCalledWith(
+      expect.objectContaining({
+        customerId: 'cus_1',
+        paymentIntentClientSecret: 'pi_1_secret',
+        allowsDelayedPaymentMethods: false,
+      }),
+    );
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('stays quiet when the user closes the sheet', async () => {
+    stripe.presentPaymentSheet.mockResolvedValue({ error: { code: 'Canceled', message: 'x' } });
+    expect(await payments.payForOrder('o1')).toBe('canceled');
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('shows why a card was declined', async () => {
+    stripe.presentPaymentSheet.mockResolvedValue({ error: { code: 'Failed', message: 'Card declined' } });
+    expect(await payments.payForOrder('o1')).toBe('failed');
+    expect(alert).toHaveBeenCalledWith('Payment failed', 'Card declined');
+  });
+
+  it("shows the server's message and never opens the sheet when the server refuses", async () => {
+    api.post.mockRejectedValue({ response: { data: { message: 'This order is already paid.' } } });
+    expect(await payments.payForOrder('o1')).toBe('failed');
+    expect(alert).toHaveBeenCalledWith('Payment failed', 'This order is already paid.');
+    expect(stripe.presentPaymentSheet).not.toHaveBeenCalled();
+  });
+
+  it('never opens the sheet when it could not be set up', async () => {
+    stripe.initPaymentSheet.mockResolvedValue({ error: { message: 'Bad key' } });
+    expect(await payments.payForOrder('o1')).toBe('failed');
+    expect(stripe.presentPaymentSheet).not.toHaveBeenCalled();
+  });
+});
+
+describe('getPaymentsConfig', () => {
+  it('asks the server once, but again after a failure', async () => {
+    api.get.mockRejectedValueOnce(new Error('offline')).mockResolvedValue({ data: { enabled: true } });
+    await expect(payments.getPaymentsConfig()).rejects.toThrow('offline');
+    await payments.getPaymentsConfig();
+    await payments.getPaymentsConfig();
+    expect(api.get).toHaveBeenCalledTimes(2);
+  });
+});
+
+describe('startPayoutOnboarding', () => {
+  it("opens Stripe's page", async () => {
+    const open = jest
+      .spyOn(require('react-native').Linking as typeof Linking, 'openURL')
+      .mockResolvedValue(true);
+    api.post.mockResolvedValue({ data: { url: 'https://connect.stripe.com/x' } });
+    await payments.startPayoutOnboarding();
+    expect(open).toHaveBeenCalledWith('https://connect.stripe.com/x');
+  });
+});
