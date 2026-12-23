@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, StyleSheet, ActivityIndicator } from 'react-native';
+import { View, StyleSheet, ActivityIndicator, TouchableOpacity, Text } from 'react-native';
 import { GiftedChat, IMessage } from 'react-native-gifted-chat';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import * as SecureStore from 'expo-secure-store';
 import { io, Socket } from 'socket.io-client';
 import { API_BASE_URL } from '../../config/api.config';
 import api from '../services/api';
+import { showSafetyMenu } from '../utils/safety';
 
 interface ChatScreenProps {
   route: {
@@ -24,12 +25,30 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
   const [socket, setSocket] = useState<Socket | null>(null);
   const [loading, setLoading] = useState(true);
 
-  // Set navigation title
+  const [otherUser, setOtherUser] = useState<{ id: string; name: string } | null>(null);
+
+  // Set navigation title and the report / block menu
   useEffect(() => {
     navigation.setOptions({
       title: `Chat: ${orderTitle}`,
+      headerRight: () => (
+        <TouchableOpacity
+          onPress={() =>
+            showSafetyMenu({
+              userId: otherUser?.id,
+              userName: otherUser?.name,
+              orderId,
+              onBlocked: () => navigation.goBack(),
+            })
+          }
+          accessibilityLabel="Report or block"
+          style={{ paddingHorizontal: 8 }}
+        >
+          <Text style={{ fontSize: 22, color: '#007AFF' }}>⋯</Text>
+        </TouchableOpacity>
+      ),
     });
-  }, [navigation, orderTitle]);
+  }, [navigation, orderTitle, orderId, otherUser]);
 
   // Initialize: Get user info and connect to chat
   useEffect(() => {
@@ -44,8 +63,19 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         setUserId(currentUserId);
         setUserName(currentUserName);
 
+        // Find the other person in this chat for the report / block menu
+        try {
+          const orderResponse = await api.get(`/orders/${orderId}`);
+          const order = orderResponse.data.order ?? orderResponse.data;
+          const other = order.requester?.id === currentUserId ? order.helper : order.requester;
+          if (other?.id) setOtherUser({ id: other.id, name: other.name });
+        } catch (e) {
+          console.warn('Could not load order for chat menu', e);
+        }
+
         // Get JWT token for Socket.io authentication
-        const token = await AsyncStorage.getItem('token');
+        // The token lives in SecureStore (see services/api.ts), not AsyncStorage
+        const token = await SecureStore.getItemAsync('token');
         if (!token) {
           console.error('No token found');
           return;

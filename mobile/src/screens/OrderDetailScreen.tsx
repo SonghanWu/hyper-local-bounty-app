@@ -16,6 +16,7 @@ import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../navigation/types';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../services/api';
+import { showSafetyMenu } from '../utils/safety';
 import websocketService from '../services/websocket.service';
 import geofencingService from '../services/geofencing.service';
 import { formatDateTime } from '../utils/dateFormatter';
@@ -328,8 +329,30 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
           </View>
         </View>
 
-        {/* Order Title */}
-        <Text style={styles.title}>{order.title}</Text>
+        {/* Order Title + report / block menu (App Store guideline 1.2) */}
+        <View style={styles.titleRow}>
+          <Text style={[styles.title, { flex: 1 }]}>{order.title}</Text>
+          {(() => {
+            const other =
+              order.requester?.id === currentUserId ? order.helper : order.requester;
+            return (
+              <TouchableOpacity
+                onPress={() =>
+                  showSafetyMenu({
+                    userId: other?.id,
+                    userName: other?.name,
+                    orderId: order.id,
+                    onBlocked: () => navigation.goBack(),
+                  })
+                }
+                accessibilityLabel="Report or block"
+                style={styles.moreButton}
+              >
+                <Text style={styles.moreButtonText}>⋯</Text>
+              </TouchableOpacity>
+            );
+          })()}
+        </View>
 
         {/* Reward */}
         <View style={styles.rewardContainer}>
@@ -528,6 +551,18 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
 }
 
 const styles = StyleSheet.create({
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  moreButton: {
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+  },
+  moreButtonText: {
+    fontSize: 24,
+    color: '#007AFF',
+  },
   safeArea: {
     flex: 1,
     backgroundColor: '#F5F5F5',

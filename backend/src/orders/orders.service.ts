@@ -12,6 +12,8 @@ import {
   toCents,
 } from '../wallet/wallet.service';
 import { NotificationsService } from '../notifications/notifications.service';
+import { ModerationService } from '../moderation/moderation.service';
+import { SafetyService, BLOCKED_USER_IDS_SQL } from '../safety/safety.service';
 
 @Injectable()
 export class OrdersService {
@@ -22,12 +24,16 @@ export class OrdersService {
     private locationGateway: LocationGateway,
     private walletService: WalletService,
     private notificationsService: NotificationsService,
+    private moderationService: ModerationService,
+    private safetyService: SafetyService,
   ) {}
 
   async createOrder(
     userId: string,
     createOrderDto: CreateOrderDto,
   ): Promise<Order> {
+    this.moderationService.assertClean(createOrderDto.title, createOrderDto.description);
+
     // Create the order and hold its reward in escrow atomically, so a
     // requester can never post more rewards than they can actually pay.
     const savedOrder = await this.dataSource.transaction(async (manager) => {
@@ -112,6 +118,7 @@ export class OrdersService {
       )
       .where('order.status = :status', { status: OrderStatus.PENDING })
       .andWhere('order.requesterId != :userId', { userId })
+      .andWhere(`order.requesterId NOT IN ${BLOCKED_USER_IDS_SQL}`, { blockUserId: userId })
       .andWhere(
         `ST_DWithin(
           ST_MakePoint(order.longitude, order.latitude)::geography,
@@ -179,6 +186,10 @@ export class OrdersService {
       // Validate user is not accepting their own order
       if (order.requesterId === helperId) {
         throw new BadRequestException('You cannot accept your own order');
+      }
+
+      if (await this.safetyService.isBlockedEitherWay(order.requesterId, helperId, queryRunner.manager)) {
+        throw new BadRequestException('You cannot accept this order');
       }
 
       // Check if user already has the order
@@ -290,6 +301,8 @@ export class OrdersService {
     userId: string,
     updateOrderDto: UpdateOrderDto,
   ): Promise<Order> {
+    this.moderationService.assertClean(updateOrderDto.title, updateOrderDto.description);
+
     await this.dataSource.transaction(async (manager) => {
       const order = await this.lockOrder(manager, orderId);
 

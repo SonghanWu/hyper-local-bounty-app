@@ -1,0 +1,118 @@
+import {
+  BadRequestException,
+  Injectable,
+  Logger,
+  NotFoundException,
+} from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { DataSource, EntityManager, Repository } from 'typeorm';
+import { Report } from './report.entity';
+import { UserBlock } from './user-block.entity';
+import { CreateReportDto } from './dto/create-report.dto';
+import { User } from '../users/user.entity';
+
+/**
+ * Reporting and blocking (App Store guideline 1.2 for apps with
+ * user-generated content). Blocks are symmetric in effect: once either side
+ * blocks the other, neither sees the other's orders, can accept the other's
+ * orders, or can message the other.
+ */
+@Injectable()
+export class SafetyService {
+  private readonly logger = new Logger(SafetyService.name);
+
+  constructor(
+    @InjectRepository(Report)
+    private reportsRepository: Repository<Report>,
+    @InjectRepository(UserBlock)
+    private blocksRepository: Repository<UserBlock>,
+    private dataSource: DataSource,
+  ) {}
+
+  async createReport(reporterId: string, dto: CreateReportDto): Promise<Report> {
+    if (!dto.reportedUserId && !dto.orderId && !dto.messageId) {
+      throw new BadRequestException(
+        'A report must reference a user, an order or a message',
+      );
+    }
+    if (dto.reportedUserId === reporterId) {
+      throw new BadRequestException('You cannot report yourself');
+    }
+
+    const report = await this.reportsRepository.save(
+      this.reportsRepository.create({ ...dto, reporterId }),
+    );
+
+    // Reports are reviewed by hand for now (Apple expects action within 24h).
+    // Logged at WARN so they stand out in CloudWatch and can drive an alarm.
+    this.logger.warn(
+      `NEW_REPORT id=${report.id} reason=${report.reason} reporter=${reporterId} ` +
+        `user=${report.reportedUserId ?? '-'} order=${report.orderId ?? '-'} ` +
+        `message=${report.messageId ?? '-'}`,
+    );
+
+    return report;
+  }
+
+  async blockUser(blockerId: string, blockedId: string): Promise<void> {
+    if (blockerId === blockedId) {
+      throw new BadRequestException('You cannot block yourself');
+    }
+    const target = await this.dataSource
+      .getRepository(User)
+      .findOne({ where: { id: blockedId } });
+    if (!target) {
+      throw new NotFoundException('User not found');
+    }
+    await this.blocksRepository
+      .createQueryBuilder()
+      .insert()
+      .into(UserBlock)
+      .values({ blockerId, blockedId })
+      .orIgnore()
+      .execute();
+  }
+
+  async unblockUser(blockerId: string, blockedId: string): Promise<void> {
+    await this.blocksRepository.delete({ blockerId, blockedId });
+  }
+
+  async listBlocked(blockerId: string) {
+    const rows = await this.blocksRepository
+      .createQueryBuilder('b')
+      .innerJoin(User, 'u', 'u.id = b.blockedId')
+      .select(['b.blockedId AS "id"', 'u.name AS "name"', 'b.createdAt AS "blockedAt"'])
+      .where('b.blockerId = :blockerId', { blockerId })
+      .orderBy('b.createdAt', 'DESC')
+      .getRawMany();
+    return rows;
+  }
+
+  /** True if either user has blocked the other. */
+  async isBlockedEitherWay(
+    a: string,
+    b: string,
+    manager: EntityManager = this.dataSource.manager,
+  ): Promise<boolean> {
+    if (!a || !b) return false;
+    const count = await manager
+      .getRepository(UserBlock)
+      .createQueryBuilder('b')
+      .where(
+        '(b.blockerId = :a AND b.blockedId = :b) OR (b.blockerId = :b AND b.blockedId = :a)',
+        { a, b },
+      )
+      .getCount();
+    return count > 0;
+  }
+}
+
+/**
+ * SQL fragment selecting every user id that is blocked by, or has blocked,
+ * the user bound to :blockUserId. Used to filter query builders.
+ */
+export const BLOCKED_USER_IDS_SQL = `(
+  SELECT ub."blockedId" FROM user_blocks ub WHERE ub."blockerId" = :blockUserId
+  UNION
+  SELECT ub."blockerId" FROM user_blocks ub WHERE ub."blockedId" = :blockUserId
+)`;

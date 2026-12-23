@@ -118,6 +118,16 @@ else
   FAILED=$((FAILED + 1))
 fi
 
+# Test 9: Trust & safety
+echo -e "${YELLOW}Test 9: Trust & safety (content filter, reports, blocks, account deletion)${NC}"
+node tests/test-trust-safety.js
+if [ $? -eq 0 ]; then
+  echo -e "${GREEN}✅ Test 9 PASSED${NC}\n"
+else
+  echo -e "${RED}❌ Test 9 FAILED${NC}\n"
+  FAILED=$((FAILED + 1))
+fi
+
 # Summary
 echo "=================================="
 if [ $FAILED -eq 0 ]; then

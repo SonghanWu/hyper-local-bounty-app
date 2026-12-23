@@ -3,6 +3,8 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { ChatMessage } from './chat-message.entity';
 import { Order } from '../orders/order.entity';
+import { ModerationService } from '../moderation/moderation.service';
+import { SafetyService } from '../safety/safety.service';
 
 @Injectable()
 export class ChatService {
@@ -11,6 +13,8 @@ export class ChatService {
     private chatMessagesRepository: Repository<ChatMessage>,
     @InjectRepository(Order)
     private ordersRepository: Repository<Order>,
+    private moderationService: ModerationService,
+    private safetyService: SafetyService,
   ) {}
 
   /**
@@ -36,6 +40,13 @@ export class ChatService {
         'You can only send messages in orders you are involved in',
       );
     }
+
+    const otherUserId = senderId === order.requesterId ? order.helperId : order.requesterId;
+    if (await this.safetyService.isBlockedEitherWay(senderId, otherUserId)) {
+      throw new ForbiddenException('You cannot message this user');
+    }
+
+    this.moderationService.assertClean(message);
 
     const chatMessage = this.chatMessagesRepository.create({
       orderId,

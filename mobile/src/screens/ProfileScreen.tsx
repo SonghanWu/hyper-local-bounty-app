@@ -12,8 +12,16 @@ import {
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../services/api';
+import { useNavigation } from '@react-navigation/native';
+import { NativeStackNavigationProp } from '@react-navigation/native-stack';
+import { RootStackParamList } from '../navigation/types';
+import websocketService from '../services/websocket.service';
+import locationService from '../services/location.service';
 
 export default function ProfileScreen() {
+  const navigation =
+    useNavigation<NativeStackNavigationProp<RootStackParamList, 'Profile'>>();
+  const [isDeleting, setIsDeleting] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [name, setName] = useState('');
@@ -101,6 +109,42 @@ export default function ProfileScreen() {
       );
     }
     setIsSaving(false);
+  };
+
+  const deleteAccount = async () => {
+    setIsDeleting(true);
+    try {
+      await api.delete('/users/me');
+    } catch (error: any) {
+      setIsDeleting(false);
+      Alert.alert(
+        'Could not delete account',
+        error.response?.data?.message || 'Please try again later.',
+      );
+      return;
+    }
+
+    // Same cleanup as logout
+    locationService.stopTracking();
+    websocketService.disconnect();
+    await AsyncStorage.removeItem('user');
+    const SecureStore = await import('expo-secure-store');
+    await SecureStore.deleteItemAsync('token');
+
+    Alert.alert('Account deleted', 'Your account and personal data have been deleted.');
+    navigation.reset({ index: 0, routes: [{ name: 'Login' }] });
+  };
+
+  const handleDeleteAccount = () => {
+    Alert.alert(
+      'Delete account?',
+      'This permanently deletes your account and personal data. ' +
+        'Open orders must be completed or cancelled first. This cannot be undone.',
+      [
+        { text: 'Cancel', style: 'cancel' },
+        { text: 'Delete', style: 'destructive', onPress: deleteAccount },
+      ],
+    );
   };
 
   if (isLoading) {
@@ -215,12 +259,37 @@ export default function ProfileScreen() {
             {isSaving ? 'Saving...' : 'Save Changes'}
           </Text>
         </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.deleteButton}
+          onPress={handleDeleteAccount}
+          disabled={isDeleting}
+          accessibilityRole="button"
+        >
+          <Text style={styles.deleteButtonText}>
+            {isDeleting ? 'Deleting...' : 'Delete Account'}
+          </Text>
+        </TouchableOpacity>
       </ScrollView>
     </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
+  deleteButton: {
+    marginTop: 12,
+    marginBottom: 40,
+    padding: 15,
+    borderRadius: 10,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#FF3B30',
+  },
+  deleteButtonText: {
+    color: '#FF3B30',
+    fontSize: 16,
+    fontWeight: '600',
+  },
   container: {
     flex: 1,
     backgroundColor: '#F5F5F5',

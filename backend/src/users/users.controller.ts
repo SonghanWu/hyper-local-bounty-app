@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Patch,
+  Delete,
   Post,
   Body,
   UseGuards,
@@ -95,6 +96,16 @@ export class UsersController {
       message: 'Profile updated successfully',
       user: userWithoutPassword,
     };
+  }
+
+  /**
+   * Delete the current user's account
+   * DELETE /users/me
+   */
+  @Delete('me')
+  async deleteCurrentUser(@Request() req) {
+    await this.usersService.deleteAccount(req.user.id);
+    return { success: true, message: 'Your account has been deleted' };
   }
 
   /**
