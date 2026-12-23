@@ -16,6 +16,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import { authApi } from '../services/api';
+import { openLink, PRIVACY_URL, TERMS_URL } from '../utils/links';
 
 type RegisterScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'Register'>;
 
@@ -95,7 +96,7 @@ export default function RegisterScreen({ navigation }: Props) {
       <ScrollView contentContainerStyle={styles.scrollContent}>
         <View style={styles.content}>
           <Text style={styles.title}>Sign Up</Text>
-          <Text style={styles.subtitle}>Create your Bounty App account</Text>
+          <Text style={styles.subtitle}>Create your PinGig account</Text>
 
           <TextInput
             style={styles.input}
@@ -106,7 +107,7 @@ export default function RegisterScreen({ navigation }: Props) {
 
           <TextInput
             style={styles.input}
-            placeholder="Email"
+            placeholder="Email *"
             value={email}
             onChangeText={setEmail}
             autoCapitalize="none"
@@ -155,6 +156,18 @@ export default function RegisterScreen({ navigation }: Props) {
               <Text style={styles.eyeIcon}>{showConfirmPassword ? '👁️' : '👁️‍🗨️'}</Text>
             </TouchableOpacity>
           </View>
+
+          <Text style={styles.terms}>
+            By tapping Sign Up you confirm that you are at least 18 and agree to our{' '}
+            <Text style={styles.linkTextBold} onPress={() => openLink(TERMS_URL)}>
+              Terms of Use
+            </Text>{' '}
+            and{' '}
+            <Text style={styles.linkTextBold} onPress={() => openLink(PRIVACY_URL)}>
+              Privacy Policy
+            </Text>
+            . PinGig has zero tolerance for objectionable content or abusive users.
+          </Text>
 
           <TouchableOpacity
             style={[styles.button, loading && styles.buttonDisabled]}
@@ -217,6 +230,13 @@ const styles = StyleSheet.create({
     borderRadius: 8,
     padding: 16,
     fontSize: 16,
+    marginBottom: 8,
+  },
+  terms: {
+    fontSize: 13,
+    lineHeight: 19,
+    color: '#666',
+    marginTop: 8,
     marginBottom: 8,
   },
   hint: {

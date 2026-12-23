@@ -1,0 +1,122 @@
+import { BadRequestException, Injectable, Logger } from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { InjectRepository } from '@nestjs/typeorm';
+import { Repository } from 'typeorm';
+import { createHash, randomInt, timingSafeEqual } from 'crypto';
+import * as bcrypt from 'bcrypt';
+import { User } from '../users/user.entity';
+import { MailService } from '../mail/mail.service';
+
+const CODE_TTL_MS = 15 * 60 * 1000;
+const RESEND_COOLDOWN_MS = 60 * 1000;
+const MAX_ATTEMPTS = 5;
+const WRONG_CODE = 'This code is wrong or has expired. Request a new one.';
+
+/**
+ * Forgotten passwords: an emailed 8-digit code. Responses never say whether
+ * an address has an account. Anyone can ask for codes for any address, so the
+ * code is longer than the sign-up one to make guessing hopeless.
+ */
+@Injectable()
+export class PasswordResetService {
+  private readonly logger = new Logger(PasswordResetService.name);
+  private readonly exposeCodes: boolean;
+
+  constructor(
+    @InjectRepository(User) private usersRepository: Repository<User>,
+    private mailService: MailService,
+    config: ConfigService,
+  ) {
+    this.exposeCodes = config.get<string>('NODE_ENV') !== 'production' && mailService.isLogDriver;
+  }
+
+  private hash(userId: string, code: string): string {
+    return createHash('sha256').update(`reset:${userId}:${code}`).digest('hex');
+  }
+
+  private findUser(email: string): Promise<User | null> {
+    // Older accounts may have capitals in their address
+    return this.usersRepository
+      .createQueryBuilder('u')
+      .where('LOWER(u.email) = :email AND u.deletedAt IS NULL', { email })
+      .orderBy('u.createdAt', 'ASC')
+      .getOne();
+  }
+
+  async sendCode(email: string): Promise<{ devCode?: string }> {
+    const user = await this.findUser(email);
+    if (!user) return {};
+
+    const code = randomInt(0, 100_000_000).toString().padStart(8, '0');
+    const now = Date.now();
+    // Cooldown check and write in one statement, so parallel requests send one email
+    const claim = await this.usersRepository
+      .createQueryBuilder()
+      .update(User)
+      .set({
+        passwordResetCodeHash: this.hash(user.id, code),
+        passwordResetSentAt: new Date(now),
+        passwordResetAttempts: 0,
+      })
+      .where('id = :id', { id: user.id })
+      .andWhere('("passwordResetSentAt" IS NULL OR "passwordResetSentAt" <= :cutoff)', {
+        cutoff: new Date(now - RESEND_COOLDOWN_MS),
+      })
+      .execute();
+    if (!claim.affected) return {};
+
+    // Not awaited: a slower response would reveal that the account exists
+    this.mailService
+      .send(
+        user.email,
+        'Reset your PinGig password',
+        `Hi ${user.name},\n\nYour PinGig password reset code is ${code}.\n` +
+          `It expires in 15 minutes.\n\nIf you didn't ask for this, you can ignore this email. Your password has not changed.`,
+      )
+      .catch((error) =>
+        this.logger.error(`Failed to send password reset to user ${user.id}: ${error.message}`),
+      );
+    return this.exposeCodes ? { devCode: code } : {};
+  }
+
+  /** Sets the new password; logins from before it stop working. */
+  async reset(email: string, code: string, newPassword: string): Promise<void> {
+    const user = await this.findUser(email);
+    if (
+      !user?.passwordResetCodeHash ||
+      Date.now() - new Date(user.passwordResetSentAt).getTime() > CODE_TTL_MS
+    ) {
+      throw new BadRequestException(WRONG_CODE);
+    }
+    // Counted before the comparison, so parallel guesses can't slip past the limit
+    const attempt = await this.usersRepository
+      .createQueryBuilder()
+      .update(User)
+      .set({ passwordResetAttempts: () => '"passwordResetAttempts" + 1' })
+      .where('id = :id AND "passwordResetCodeHash" = :hash', {
+        id: user.id,
+        hash: user.passwordResetCodeHash,
+      })
+      .andWhere('"passwordResetAttempts" < :max', { max: MAX_ATTEMPTS })
+      .execute();
+    const expected = Buffer.from(user.passwordResetCodeHash, 'hex');
+    const actual = Buffer.from(this.hash(user.id, code), 'hex');
+    if (!attempt.affected || !timingSafeEqual(expected, actual)) {
+      throw new BadRequestException(WRONG_CODE);
+    }
+
+    // Conditional on the hash, so a code works once
+    const done = await this.usersRepository.update(
+      { id: user.id, passwordResetCodeHash: user.passwordResetCodeHash },
+      {
+        password: await bcrypt.hash(newPassword, 10),
+        passwordResetCodeHash: null,
+        sessionsValidFrom: new Date(),
+        // The code proves they own the address
+        emailVerified: true,
+        emailVerificationCodeHash: null,
+      },
+    );
+    if (!done.affected) throw new BadRequestException(WRONG_CODE);
+  }
+}

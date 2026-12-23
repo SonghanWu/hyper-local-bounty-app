@@ -1,6 +1,7 @@
 export type RootStackParamList = {
   Login: undefined;
   Register: undefined;
+  ForgotPassword: { email?: string } | undefined;
   VerifyEmail: { email: string };
   Home: undefined;
   Map: undefined;

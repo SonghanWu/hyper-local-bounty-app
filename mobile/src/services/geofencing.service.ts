@@ -1,5 +1,6 @@
 import * as Notifications from 'expo-notifications';
 import { Alert } from 'react-native';
+import { ensureNotificationChannel } from './notification.service';
 
 export interface GeofenceSettings {
   enabled: boolean;
@@ -31,6 +32,7 @@ class GeofencingService {
    */
   async initialize() {
     try {
+      await ensureNotificationChannel();
       const { status: existingStatus } = await Notifications.getPermissionsAsync();
       let finalStatus = existingStatus;
 

@@ -13,6 +13,15 @@ import { Order, OrderPaymentStatus } from '../orders/order.entity';
 import { FakeStripeGateway, PaymentGateway, StripeGateway } from './stripe-gateway';
 import { toCents } from '../wallet/wallet.service';
 
+/** Something Stripe told us about a payment after it was made. */
+export type PaymentIssue = {
+  kind: 'chargeback_opened' | 'chargeback_won' | 'chargeback_lost' | 'refunded' | 'partly_refunded' | 'refund_failed';
+  paymentIntentId: string;
+};
+
+const CHARGEBACK_HOLD =
+  "The requester's bank is reviewing this payment, so it is on hold. Contact team@pin-gig.com if you need help.";
+
 /**
  * Real-money payments through Stripe Connect ("separate charges and
  * transfers"):
@@ -40,6 +49,7 @@ export class PaymentsService implements OnModuleInit {
 
   /** Hooks the orders module registers (avoids a circular import). */
   onOrderPaid?: (order: Order) => Promise<void>;
+  onPaymentIssue?: (issue: PaymentIssue) => Promise<void>;
 
   constructor(
     private readonly config: ConfigService,
@@ -168,6 +178,7 @@ export class PaymentsService implements OnModuleInit {
   /** Refund (or void) the requester's payment inside an order transaction. */
   async refundOrder(manager: EntityManager, order: Order): Promise<void> {
     if (order.paymentStatus === OrderPaymentStatus.PAID) {
+      if (order.chargebackAt) throw new BadRequestException(CHARGEBACK_HOLD);
       order.stripeRefundId = await this.gw.refundPaymentIntent(order.paymentIntentId, order.id);
       order.paymentStatus = OrderPaymentStatus.REFUNDED;
     } else if (order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT && order.paymentIntentId) {
@@ -229,6 +240,7 @@ export class PaymentsService implements OnModuleInit {
     if (order.paymentStatus !== OrderPaymentStatus.PAID) {
       throw new BadRequestException('This order has not been paid');
     }
+    if (order.chargebackAt) throw new BadRequestException(CHARGEBACK_HOLD);
     const helper = await manager.getRepository(User).findOne({ where: { id: order.helperId } });
     if (!helper?.stripeAccountId) {
       throw new BadRequestException('The helper has not set up payouts');
@@ -291,10 +303,35 @@ export class PaymentsService implements OnModuleInit {
           .update({ stripeAccountId: acct.id }, { stripePayoutsEnabled: !!acct.payouts_enabled });
         break;
       }
+      case 'charge.dispute.created':
+        await this.reportIssue('chargeback_opened', event.data.object);
+        break;
+      case 'charge.dispute.closed': {
+        // 'won', 'lost', or 'warning_closed' for an inquiry that went nowhere
+        const lost = (event.data.object as any).status === 'lost';
+        await this.reportIssue(lost ? 'chargeback_lost' : 'chargeback_won', event.data.object);
+        break;
+      }
+      case 'charge.refunded': {
+        // Also sent for our own refunds, which are already recorded by then
+        const full = (event.data.object as any).refunded;
+        await this.reportIssue(full ? 'refunded' : 'partly_refunded', event.data.object);
+        break;
+      }
+      case 'refund.failed':
+        await this.reportIssue('refund_failed', event.data.object);
+        break;
       default:
         break;
     }
     return { received: true };
+  }
+
+  /** An error here fails the webhook, so Stripe sends it again later. */
+  private async reportIssue(kind: PaymentIssue['kind'], object: any) {
+    const pi = object.payment_intent;
+    const paymentIntentId = typeof pi === 'string' ? pi : pi?.id;
+    if (paymentIntentId) await this.onPaymentIssue?.({ kind, paymentIntentId });
   }
 
   private async markPaid(orderId: string | undefined, paymentIntentId: string, chargeId: string | null) {

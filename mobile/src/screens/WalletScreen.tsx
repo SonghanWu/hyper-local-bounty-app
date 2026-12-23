@@ -46,6 +46,54 @@ interface Transaction {
   toUser?: { name: string };
 }
 
+/** Card payments and payouts aren't wallet transactions; the orders record them. */
+function paymentsFromOrders(orders: any[], userId: string, feePercentage: number): Transaction[] {
+  return orders
+    .flatMap((o): Transaction[] => {
+      const base = { orderId: o.id, status: 'COMPLETED' as const, amount: Number(o.rewardAmount) };
+      if (o.helperId === userId) {
+        if (o.paymentStatus !== 'PAID_OUT') return [];
+        const fee = Math.round(base.amount * feePercentage) / 100;
+        return [
+          {
+            ...base,
+            id: `${o.id}-payout`,
+            type: 'ESCROW_RELEASE',
+            fromUserId: o.requesterId,
+            toUserId: userId,
+            amount: base.amount - fee,
+            description: `Earned: ${o.title}`,
+            createdAt: o.completedAt,
+          },
+        ];
+      }
+      if (!['PAID', 'PAID_OUT', 'REFUNDED'].includes(o.paymentStatus)) return [];
+      const payment: Transaction = {
+        ...base,
+        id: `${o.id}-payment`,
+        type: 'ESCROW_HOLD',
+        fromUserId: userId,
+        toUserId: null,
+        description: `Paid: ${o.title}`,
+        createdAt: o.createdAt,
+      };
+      if (o.paymentStatus !== 'REFUNDED') return [payment];
+      return [
+        {
+          ...payment,
+          id: `${o.id}-refund`,
+          type: 'REFUND',
+          fromUserId: null,
+          toUserId: userId,
+          description: `Refunded: ${o.title}`,
+          createdAt: o.updatedAt,
+        },
+        payment,
+      ];
+    })
+    .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
+}
+
 export default function WalletScreen() {
   const navigation = useNavigation<WalletScreenNavigationProp>();
   const [balance, setBalance] = useState<number>(0);
@@ -91,6 +139,14 @@ export default function WalletScreen() {
       setRealMoney(!!config?.enabled);
       if (config?.enabled) {
         setPayouts(await getPayoutStatus().catch(() => null));
+        const [orders, stored] = await Promise.all([
+          api.get('/orders/my-orders'),
+          AsyncStorage.getItem('user'),
+        ]);
+        setTransactions(
+          paymentsFromOrders(orders.data.orders, JSON.parse(stored!).id, config.platformFeePercentage),
+        );
+        return;
       }
 
       if (transactionsResponse.data.success) {

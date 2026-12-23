@@ -23,7 +23,7 @@ import { ModerationService } from '../moderation/moderation.service';
 import { SafetyService, BLOCKED_USER_IDS_SQL } from '../safety/safety.service';
 import { UsersService } from '../users/users.service';
 import { MailService } from '../mail/mail.service';
-import { PaymentsService } from '../payments/payments.service';
+import { PaymentIssue, PaymentsService } from '../payments/payments.service';
 
 /** How long a helper has to answer a cancellation before it goes through. */
 export const CANCEL_RESPONSE_MS = 48 * 60 * 60 * 1000;
@@ -45,6 +45,8 @@ interface OrderUpdate {
 export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(OrdersService.name);
   private sweepTimer?: NodeJS.Timeout;
+  /** Orders the team was already told about, so a retry doesn't mail them again. */
+  private readonly reportedPayouts = new Set<string>();
 
   constructor(
     @InjectRepository(Order)
@@ -62,6 +64,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     // A Stripe-paid order becomes visible only once the payment succeeds,
     // so that is when nearby helpers get notified.
     this.paymentsService.onOrderPaid = (order) => this.notifyNearbyHelpers(order);
+    this.paymentsService.onPaymentIssue = (issue) => this.handlePaymentIssue(issue);
   }
 
   onApplicationBootstrap() {
@@ -491,6 +494,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       where: {
         status: OrderStatus.ACCEPTED,
         disputedAt: IsNull(),
+        chargebackAt: IsNull(),
         doneAt: LessThanOrEqual(new Date(Date.now() - DONE_RESPONSE_MS)),
       },
       order: { doneAt: 'ASC' },
@@ -519,8 +523,109 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         updates.forEach((update) => this.notifyOrderUpdate(update));
       } catch (error) {
         this.logger.error(`Automatic payment of order ${id} failed, will retry: ${error.message}`);
+        if (!this.reportedPayouts.has(id)) {
+          this.reportedPayouts.add(id);
+          this.mailTeam(`Helper not paid for order ${id}`, `${error.message}\n\nPinGig keeps retrying.`);
+        }
       }
     }
+  }
+
+  /**
+   * Chargebacks and refunds made outside the app. A chargeback freezes the
+   * money (PaymentsService refuses to move it) until the bank decides.
+   */
+  private async handlePaymentIssue({ kind, paymentIntentId }: PaymentIssue): Promise<void> {
+    const updates: OrderUpdate[] = [];
+    let mail: string | null = null;
+    let found: Order | null = null;
+    await this.dataSource.transaction(async (manager) => {
+      const order = await manager
+        .createQueryBuilder(Order, 'o')
+        .setLock('pessimistic_write')
+        .where('o.paymentIntentId = :paymentIntentId', { paymentIntentId })
+        .getOne();
+      if (!order) return;
+      found = order;
+      const open = order.status === OrderStatus.PENDING || order.status === OrderStatus.ACCEPTED;
+      const held = order.paymentStatus === OrderPaymentStatus.PAID;
+      const tell = (to: string | null, status: string, message: string) => {
+        if (to) updates.push({ to, payload: { orderId: order.id, title: order.title, status, message } });
+      };
+      const close = (message: string) => {
+        order.paymentStatus = OrderPaymentStatus.REFUNDED;
+        if (!open) return;
+        order.status = OrderStatus.CANCELLED;
+        tell(order.requesterId, 'CANCELLED', message);
+        tell(order.helperId, 'CANCELLED', message);
+      };
+
+      switch (kind) {
+        case 'chargeback_opened':
+          if (order.chargebackAt) return;
+          order.chargebackAt = new Date();
+          if (order.status === OrderStatus.PENDING) order.status = OrderStatus.CANCELLED;
+          if (order.status === OrderStatus.ACCEPTED) {
+            tell(
+              order.helperId,
+              'PAYMENT_ON_HOLD',
+              `Payment for "${order.title}" is on hold because the requester's bank is reviewing it. Please pause the work. Questions: team@pin-gig.com.`,
+            );
+          }
+          mail = held
+            ? 'The bank opened a chargeback. The reward is frozen. Answer it in the Stripe dashboard before its deadline.'
+            : 'The bank opened a chargeback after the helper was paid. Answer it in the Stripe dashboard before its deadline.';
+          break;
+        case 'chargeback_won':
+          if (!order.chargebackAt) return;
+          order.chargebackAt = null;
+          mail = open
+            ? 'The chargeback was closed in our favor. The order continues as normal.'
+            : held
+              ? 'The chargeback was closed in our favor, but the order is cancelled. Refund the requester in the Stripe dashboard.'
+              : 'The chargeback was closed in our favor. Nothing else to do.';
+          break;
+        case 'chargeback_lost':
+          if (!order.chargebackAt) return;
+          order.chargebackAt = null;
+          mail = held
+            ? 'The chargeback was lost, so the requester has the money back and the order is cancelled. Decide whether to pay the helper for work already done.'
+            : 'The chargeback was lost after the helper was paid. PinGig bears the loss.';
+          if (held) close(`Order "${order.title}" was cancelled because the bank returned the payment`);
+          break;
+        case 'refunded':
+          if (held) close(`Order "${order.title}" has been cancelled and the reward refunded`);
+          else if (order.paymentStatus === OrderPaymentStatus.PAID_OUT) {
+            mail = 'The payment was refunded in Stripe although the helper was already paid.';
+          }
+          break;
+        case 'partly_refunded':
+          mail = 'Part of the payment was refunded in Stripe. The app still uses the full reward for this order.';
+          break;
+        case 'refund_failed':
+          mail = "The refund did not reach the requester's card. Arrange another way to return the money.";
+          break;
+      }
+      await manager.save(Order, order);
+    });
+    if (!found) {
+      this.logger.warn(`Payment issue ${kind} for unknown payment ${paymentIntentId}`);
+      return;
+    }
+    updates.forEach((update) => this.notifyOrderUpdate(update, { email: true }));
+    if (mail) {
+      this.logger.warn(`PAYMENT_ISSUE ${kind} order=${found.id}`);
+      this.mailTeam(
+        `Payment problem: ${kind.replace(/_/g, ' ')}`,
+        `${mail}\n\nOrder: ${found.id}\nReward: $${found.rewardAmount}\nStripe payment: ${paymentIntentId}`,
+      );
+    }
+  }
+
+  private mailTeam(subject: string, text: string) {
+    this.mailService
+      .send(process.env.SUPPORT_EMAIL ?? 'team@pin-gig.com', `[PinGig] ${subject}`, text)
+      .catch((error) => this.logger.error(`Could not mail the team: ${error.message}`));
   }
 
   async updateOrder(
@@ -768,6 +873,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       where: {
         status: OrderStatus.ACCEPTED,
         cancelDeclinedAt: IsNull(),
+        chargebackAt: IsNull(),
         cancelRequestedAt: LessThanOrEqual(new Date(Date.now() - CANCEL_RESPONSE_MS)),
       },
       order: { cancelRequestedAt: 'ASC' },

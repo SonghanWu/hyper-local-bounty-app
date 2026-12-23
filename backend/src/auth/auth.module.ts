@@ -11,6 +11,7 @@ import { UsersModule } from '../users/users.module';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { User } from '../users/user.entity';
 import { EmailVerificationService } from './email-verification.service';
+import { PasswordResetService } from './password-reset.service';
 
 @Module({
   imports: [
@@ -30,7 +31,13 @@ import { EmailVerificationService } from './email-verification.service';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, LoginThrottleService, JwtStrategy, EmailVerificationService],
+  providers: [
+    AuthService,
+    LoginThrottleService,
+    JwtStrategy,
+    EmailVerificationService,
+    PasswordResetService,
+  ],
   exports: [AuthService, EmailVerificationService],
 })
 export class AuthModule {}

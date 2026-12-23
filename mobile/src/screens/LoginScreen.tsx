@@ -35,13 +35,9 @@ export default function LoginScreen({ navigation }: Props) {
       return;
     }
 
-    console.log('=== Login Attempt ===');
-    console.log('Identifier:', identifier);
-
     setLoading(true);
     try {
       const response = await authApi.login({ identifier, password });
-      console.log('✓ Login successful:', response.user.email);
 
       // Save user info to AsyncStorage (token is already saved by api.ts in SecureStore)
       await AsyncStorage.setItem('user', JSON.stringify(response.user));
@@ -82,7 +78,7 @@ export default function LoginScreen({ navigation }: Props) {
       >
         <View style={styles.content}>
         <Text style={styles.title}>Login</Text>
-        <Text style={styles.subtitle}>Welcome back to Bounty App</Text>
+        <Text style={styles.subtitle}>Welcome back to PinGig</Text>
 
         <TextInput
           style={styles.input}
@@ -119,6 +115,17 @@ export default function LoginScreen({ navigation }: Props) {
           ) : (
             <Text style={styles.buttonText}>Login</Text>
           )}
+        </TouchableOpacity>
+
+        <TouchableOpacity
+          style={styles.linkButton}
+          onPress={() =>
+            navigation.navigate('ForgotPassword', {
+              email: identifier.includes('@') ? identifier.trim() : undefined,
+            })
+          }
+        >
+          <Text style={styles.linkTextBold}>Forgot password?</Text>
         </TouchableOpacity>
 
         <TouchableOpacity

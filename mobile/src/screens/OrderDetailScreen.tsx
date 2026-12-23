@@ -16,7 +16,8 @@ import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../navigation/types';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../services/api';
-import { payForOrder, promptPayoutSetup } from '../services/payments';
+import { payForOrder, promptPayoutSetup, getPaymentsConfig, PaymentsConfig } from '../services/payments';
+import { openInMaps } from '../utils/links';
 import { handleEmailNotVerified } from '../utils/verifyEmail';
 import { showSafetyMenu } from '../utils/safety';
 import websocketService from '../services/websocket.service';
@@ -49,6 +50,7 @@ interface OrderDetail {
   cancelDeclinedAt?: string | null;
   doneAt?: string | null;
   disputedAt?: string | null;
+  chargebackAt?: string | null;
   completedAt?: string;
   requester: {
     id: string;
@@ -68,6 +70,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const [isLoading, setIsLoading] = useState(true);
   const [currentUserId, setCurrentUserId] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
+  const [payments, setPayments] = useState<PaymentsConfig | null>(null);
 
   // Edit Order Modal state
   const [showEditModal, setShowEditModal] = useState(false);
@@ -134,6 +137,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   useEffect(() => {
     loadOrderDetail();
     loadCurrentUser();
+    getPaymentsConfig().then(setPayments).catch(() => {});
 
     // WebSocket listener for order status updates
     const handleOrderUpdate = (data: any) => {
@@ -475,6 +479,54 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
           <Text style={styles.rewardLabel}>Reward:</Text>
           <Text style={styles.rewardAmount}>${order.rewardAmount}</Text>
         </View>
+        {isPaidOrder && !isRequester && payments && (
+          <Text style={styles.feeNote}>
+            The helper receives ${(Number(order.rewardAmount) * (1 - payments.platformFeePercentage / 100)).toFixed(2)}{' '}
+            after PinGig's {payments.platformFeePercentage}% fee
+          </Text>
+        )}
+
+        {order.status === 'ACCEPTED' && !!order.chargebackAt && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>Payment on hold</Text>
+            <Text style={styles.description}>
+              The requester's bank is reviewing this payment, so it can't be paid out or refunded yet.
+              Please pause the work. Questions: team@pin-gig.com.
+            </Text>
+          </View>
+        )}
+
+        {/* Finished work */}
+        {(awaitingConfirmation || disputed) && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>
+              {disputed ? 'Problem reported' : isRequester ? 'Is the work done?' : 'Waiting for confirmation'}
+            </Text>
+            <Text style={styles.description}>
+              {disputed
+                ? "Payment is on hold. If you can't agree in the chat, contact team@pin-gig.com and we will settle it."
+                : isRequester
+                ? 'Your helper marked this as done. Confirm it or report a problem within 72 hours, or the helper is paid automatically.'
+                : "If the requester doesn't respond within 72 hours, you are paid automatically."}
+            </Text>
+          </View>
+        )}
+
+        {/* Cancellation request */}
+        {(cancelPending || cancelDeclined) && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>
+              {cancelDeclined ? 'Cancellation declined' : 'Cancellation requested'}
+            </Text>
+            <Text style={styles.description}>
+              {cancelDeclined
+                ? "The order stays open. If you can't agree in the chat, contact team@pin-gig.com and we will settle it."
+                : isHelper
+                ? "The requester wants to cancel. If you don't respond within 48 hours, the order is cancelled and refunded."
+                : "Waiting for your helper. If they don't respond within 48 hours, the order is cancelled and you are refunded."}
+            </Text>
+          </View>
+        )}
 
         {/* Description */}
         <View style={styles.section}>
@@ -485,12 +537,12 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         {/* Location */}
         <View style={styles.section}>
           <Text style={styles.sectionTitle}>Location</Text>
-          <Text style={styles.locationText}>
-            Latitude: {latitude.toFixed(6)}
-          </Text>
-          <Text style={styles.locationText}>
-            Longitude: {longitude.toFixed(6)}
-          </Text>
+          <TouchableOpacity
+            onPress={() => openInMaps(latitude, longitude)}
+            accessibilityRole="link"
+          >
+            <Text style={styles.mapsLink}>📍 Open in Maps</Text>
+          </TouchableOpacity>
         </View>
 
         {/* Requester Info */}
@@ -528,38 +580,6 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             </Text>
           )}
         </View>
-
-        {/* Finished work */}
-        {(awaitingConfirmation || disputed) && (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>
-              {disputed ? 'Problem reported' : isRequester ? 'Is the work done?' : 'Waiting for confirmation'}
-            </Text>
-            <Text style={styles.description}>
-              {disputed
-                ? "Payment is on hold. If you can't agree in the chat, contact team@pin-gig.com and we will settle it."
-                : isRequester
-                ? 'Your helper marked this as done. Confirm it or report a problem within 72 hours, or the helper is paid automatically.'
-                : "If the requester doesn't respond within 72 hours, you are paid automatically."}
-            </Text>
-          </View>
-        )}
-
-        {/* Cancellation request */}
-        {(cancelPending || cancelDeclined) && (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>
-              {cancelDeclined ? 'Cancellation declined' : 'Cancellation requested'}
-            </Text>
-            <Text style={styles.description}>
-              {cancelDeclined
-                ? "The order stays open. If you can't agree in the chat, contact team@pin-gig.com and we will settle it."
-                : isHelper
-                ? "The requester wants to cancel. If you don't respond within 48 hours, the order is cancelled and refunded."
-                : "Waiting for your helper. If they don't respond within 48 hours, the order is cancelled and you are refunded."}
-            </Text>
-          </View>
-        )}
 
         {/* Action Buttons */}
         <View style={styles.actionsContainer}>
@@ -862,6 +882,17 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: '#666',
     lineHeight: 22,
+  },
+  feeNote: {
+    textAlign: 'center',
+    color: '#666',
+    fontSize: 14,
+    marginBottom: 16,
+  },
+  mapsLink: {
+    color: '#007AFF',
+    fontSize: 16,
+    fontWeight: '600',
   },
   locationText: {
     fontSize: 14,

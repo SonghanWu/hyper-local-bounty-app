@@ -439,6 +439,130 @@ async function autoPayout() {
   check((await getOrder(a, disputed.id)).status === 'ACCEPTED', 'A disputed order is never paid automatically');
 }
 
+async function passwordReset() {
+  console.log('\n— Forgotten password');
+  const a = await register('Ada', 'example.com');
+  // Requests are limited per client address, so each run uses its own
+  const ip = `10.${ts % 250}.${(ts >> 8) & 255}.${(ts >> 16) & 255}`;
+  const forgot = (email) =>
+    axios.post(`${BASE_URL}/auth/forgot-password`, { email }, { headers: { 'X-Forwarded-For': ip }, validateStatus: () => true });
+  const reset = (email, code, newPassword = 'NewPassword456') =>
+    call('post', '/auth/reset-password', null, { email, code, newPassword });
+  const login = (password) => call('post', '/auth/login', null, { identifier: a.email, password });
+
+  const unknown = await forgot(`nobody_${ts}@example.com`);
+  const r = await forgot(` ${a.email.toUpperCase()} `);
+  const { devResetCode: code, ...answer } = r.data;
+  check(/^\d{8}$/.test(code), 'A reset code is sent, whatever the capitals in the address', r.data);
+  check(unknown.status === r.status && JSON.stringify(unknown.data) === JSON.stringify(answer), "The answer doesn't reveal whether an account exists", unknown.data);
+  check(!(await forgot(a.email)).data.devResetCode, 'A second request within a minute sends nothing');
+  check((await reset(a.email, code, 'weak')).status === 400, 'Weak passwords are refused');
+  check((await reset(a.email, { $ne: 1 })).status === 400, 'A code that is not text is refused');
+  const wrong = code === '00000000' ? '11111111' : '00000000';
+  const unknownReset = await reset(`nobody_${ts}@example.com`, wrong);
+  const wrongReset = await reset(a.email, wrong);
+  check(wrongReset.status === 400 && wrongReset.data.message === unknownReset.data.message, 'A wrong code gives the same error as an unknown address');
+  await new Promise((res) => setTimeout(res, 1100)); // tokens are dated in whole seconds
+  const twice = await Promise.all([reset(a.email, code), reset(a.email, code)]);
+  check(twice.filter(ok).length === 1, 'The right code works exactly once', twice.map((x) => x.status));
+  check((await login('Password123')).status === 401, 'The old password stops working');
+  const fresh = await login('NewPassword456');
+  check(ok(fresh) && fresh.data.user.emailVerified, 'The new password works and the email counts as verified');
+  check((await call('get', '/users/me', a)).status === 401, 'Logins from before the reset are signed out');
+  const me = await call('get', '/users/me', { token: fresh.data.token });
+  check(ok(me) && !Object.keys(me.data.user).some((k) => /passwordReset|sessionsValid/.test(k)), 'The new login works and shows no reset secrets', me.data);
+
+  const b = await register('Bea', 'example.com');
+  const right = (await forgot(b.email)).data.devResetCode;
+  await Promise.all(Array.from({ length: 12 }, (_, i) => reset(b.email, String(10000000 + i))));
+  check((await reset(b.email, right)).status === 400, 'Five wrong guesses, even in parallel, void the code');
+  // 4 requests so far, so 6 of these fit in the limit of 10
+  const flood = await Promise.all(Array.from({ length: 20 }, (_, i) => forgot(`flood${i}_${ts}@example.com`)));
+  check(flood.filter(ok).length === 6, 'One address cannot request codes endlessly, even all at once', flood.map((x) => x.status));
+}
+
+async function chargebacks() {
+  if (!stripe) return;
+  console.log('\n— Chargebacks and refunds made in Stripe');
+  const [a, h] = [await register('Ada'), await register('Hugo')];
+  await enablePayouts(h);
+  const act = (who, o, x) => call('post', `/orders/${o.id}/${x}`, who);
+  const make = async (accept = true) => {
+    const o = await postOrder(a, 20);
+    o.pi = (await pay(a, o.id)).id;
+    if (accept) await act(h, o, 'accept');
+    return o;
+  };
+  const bank = (o, type, extra = {}) => webhook(type, { payment_intent: o.pi, ...extra });
+
+  let o = await make();
+  await act(h, o, 'mark-done');
+  await bank(o, 'charge.dispute.created');
+  check((await act(a, o, 'complete')).status === 400, 'During a chargeback the helper is not paid');
+  if (process.env.CANCEL_SWEEP_SECONDS) {
+    execSync(`docker exec bounty-postgres psql -U bounty_user -d ${DB} -c "UPDATE orders SET \\"doneAt\\" = now() - interval '80 hours' WHERE id='${o.id}'"`);
+    await wait(Number(process.env.CANCEL_SWEEP_SECONDS) * 1000 + 1500);
+    check((await getOrder(a, o.id)).status === 'ACCEPTED', 'During a chargeback nothing is paid automatically');
+  }
+  await bank(o, 'charge.dispute.closed', { status: 'won' });
+  await act(a, o, 'complete');
+  check((await getOrder(a, o.id)).paymentStatus === 'PAID_OUT', 'After winning it the helper can be paid');
+
+  o = await make();
+  await bank(o, 'charge.dispute.created');
+  await act(a, o, 'cancel');
+  check((await act(h, o, 'cancel-request/approve')).status === 400, "No refund on top of a chargeback");
+  await bank(o, 'charge.dispute.closed', { status: 'lost' });
+  let now = await getOrder(a, o.id);
+  check(now.status === 'CANCELLED' && now.paymentStatus === 'REFUNDED', 'A lost chargeback closes the order', now);
+  check((await act(a, o, 'complete')).status === 400, 'and the helper is not paid from our own money');
+
+  o = await make(false);
+  await bank(o, 'charge.dispute.created');
+  check((await act(h, o, 'accept')).status >= 400, "Nobody can accept an order whose payment is disputed");
+
+  o = await make();
+  await bank(o, 'charge.refunded', { refunded: false });
+  check((await getOrder(a, o.id)).status === 'ACCEPTED', 'A partial refund in Stripe leaves the order open');
+  await bank(o, 'charge.refunded', { refunded: true });
+  now = await getOrder(a, o.id);
+  check(now.status === 'CANCELLED' && now.paymentStatus === 'REFUNDED', 'A full refund in Stripe closes the order', now);
+  await bank(o, 'charge.refunded', { refunded: true });
+  check(ok(await bank({ pi: 'pi_unknown' }, 'charge.dispute.created')), 'Events for unknown payments are ignored');
+}
+
+async function moneyRaces() {
+  console.log('\n— Everything at once: the money moves exactly one way');
+  const [a, h] = [await register('Ada'), await register('Hugo')];
+  await enablePayouts(h);
+  const act = (who, o, x) => call('post', `/orders/${o.id}/${x}`, who);
+  const outcomes = {};
+  let bad = 0;
+  for (let i = 0; i < 12; i++) {
+    const o = await liveOrder(a, 5);
+    await act(h, o, 'accept');
+    if (i % 3 === 0) await act(h, o, 'mark-done');
+    if (i % 3 === 1) await act(a, o, 'cancel');
+    const actions = [
+      [h, 'mark-done'], [a, 'dispute'], [a, 'cancel'], [a, 'complete'], [a, 'complete'],
+      [h, 'cancel-request/approve'], [h, 'cancel-request/decline'], [h, 'cancel'],
+    ].sort(() => Math.random() - 0.5);
+    const rs = await Promise.all(actions.map(([who, x]) => act(who, o, x)));
+    const crashed = rs.filter((r) => r.status >= 500).length;
+    const row = execSync(
+      `docker exec bounty-postgres psql -U bounty_user -d ${DB} -tAc "SELECT status, \\"paymentStatus\\", (\\"stripeTransferId\\" IS NOT NULL)::int, (\\"stripeRefundId\\" IS NOT NULL)::int, (SELECT count(*) FROM transactions t WHERE t.\\"orderId\\"=o.id AND t.type IN ('ESCROW_RELEASE','REFUND')) FROM orders o WHERE id='${o.id}'"`,
+    ).toString().trim();
+    const [status, payment, transferred, refunded, moves] = row.split('|');
+    outcomes[status] = (outcomes[status] || 0) + 1;
+    const expected = { COMPLETED: ['PAID_OUT', '1', '0'], CANCELLED: ['REFUNDED', '0', '1'] }[status] || ['PAID', '0', '0'];
+    const right = stripe
+      ? [payment, transferred, refunded].join() === expected.join()
+      : Number(moves) === (status === 'COMPLETED' || status === 'CANCELLED' ? 1 : 0);
+    if (crashed || !right) { bad++; console.log('   ', row, rs.map((r) => r.status).join()); }
+  }
+  check(bad === 0, `12 orders hit with 8 conflicting actions each (${JSON.stringify(outcomes)})`);
+}
+
 async function chat() {
   console.log('\n— Chat and location sockets');
   const [a, b, c] = [await register('Cara'), await register('Cody'), await register('Cleo')];
@@ -509,7 +633,7 @@ async function run() {
   console.log('🧪 Security and edge-case tests');
   stripe = (await call('get', '/payments/config')).data.enabled;
   console.log(`Payments mode: ${stripe ? 'stripe (fake gateway)' : 'virtual'}`);
-  for (const t of [privacy, emailVerification, loginThrottle, inputs, concurrency, webhooks, blocking, cancelConsent, autoPayout, chat]) {
+  for (const t of [privacy, emailVerification, loginThrottle, inputs, concurrency, webhooks, blocking, cancelConsent, autoPayout, passwordReset, chargebacks, moneyRaces, chat]) {
     try {
       await t();
     } catch (e) {
