@@ -1,0 +1,263 @@
+import {
+  BadRequestException,
+  ForbiddenException,
+  Injectable,
+  Logger,
+  OnModuleInit,
+} from '@nestjs/common';
+import { ConfigService } from '@nestjs/config';
+import { DataSource, EntityManager } from 'typeorm';
+import { User } from '../users/user.entity';
+import { Order, OrderPaymentStatus } from '../orders/order.entity';
+import { FakeStripeGateway, PaymentGateway, StripeGateway } from './stripe-gateway';
+import { toCents } from '../wallet/wallet.service';
+
+/**
+ * Real-money payments through Stripe Connect ("separate charges and
+ * transfers"):
+ *
+ *   post order   → requester pays the reward with a PaymentIntent; the order
+ *                  only becomes visible once Stripe confirms the payment
+ *   complete     → reward minus platform fee is transferred to the helper's
+ *                  Stripe Express account (Stripe then pays out to their bank)
+ *   cancel       → requester gets a full refund
+ *
+ * PinGig never stores a spendable balance, so there is no stored-value
+ * wallet to regulate. Enabled with PAYMENTS_MODE=stripe; the default
+ * PAYMENTS_MODE=virtual keeps the old virtual-credit escrow.
+ */
+@Injectable()
+export class PaymentsService implements OnModuleInit {
+  private readonly logger = new Logger(PaymentsService.name);
+  readonly enabled: boolean;
+  readonly feePercentage: number;
+  readonly minRewardCents: number;
+  readonly publishableKey: string | undefined;
+  private gateway: PaymentGateway | null = null;
+  private readonly onboardingReturnUrl: string;
+  private readonly onboardingRefreshUrl: string;
+
+  /** Hooks the orders module registers (avoids a circular import). */
+  onOrderPaid?: (order: Order) => Promise<void>;
+
+  constructor(
+    private readonly config: ConfigService,
+    private readonly dataSource: DataSource,
+  ) {
+    this.enabled = config.get<string>('PAYMENTS_MODE') === 'stripe';
+    this.feePercentage = Number(config.get<string>('PLATFORM_FEE_PERCENTAGE') ?? 10);
+    this.minRewardCents = toCents(config.get<string>('MIN_REWARD_USD') ?? '5');
+    this.publishableKey = config.get<string>('STRIPE_PUBLISHABLE_KEY');
+    this.onboardingReturnUrl =
+      config.get<string>('STRIPE_CONNECT_RETURN_URL') ?? 'https://pin-gig.com/payouts/done';
+    this.onboardingRefreshUrl =
+      config.get<string>('STRIPE_CONNECT_REFRESH_URL') ?? 'https://pin-gig.com/payouts/retry';
+  }
+
+  onModuleInit() {
+    if (!this.enabled) return;
+    const isProd = this.config.get<string>('NODE_ENV') === 'production';
+    if (!isProd && this.config.get<string>('STRIPE_FAKE') === 'true') {
+      this.gateway = new FakeStripeGateway();
+      this.logger.warn('Using FakeStripeGateway (no real payments)');
+      return;
+    }
+    const key = this.config.get<string>('STRIPE_SECRET_KEY');
+    const webhookSecret = this.config.get<string>('STRIPE_WEBHOOK_SECRET');
+    if (!key || !webhookSecret) {
+      throw new Error('PAYMENTS_MODE=stripe needs STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET');
+    }
+    if (isProd && key.startsWith('sk_test_')) {
+      this.logger.warn('Production is running with a Stripe TEST key');
+    }
+    this.gateway = new StripeGateway(key, webhookSecret);
+  }
+
+  /** Exposed for tests in fake mode only. */
+  get fakeGateway(): FakeStripeGateway | null {
+    return this.gateway instanceof FakeStripeGateway ? this.gateway : null;
+  }
+
+  private get gw(): PaymentGateway {
+    if (!this.gateway) throw new BadRequestException('Payments are not enabled');
+    return this.gateway;
+  }
+
+  feeCents(amountCents: number): number {
+    return Math.round((amountCents * this.feePercentage) / 100);
+  }
+
+  // ── Requester side ──────────────────────────────────────────────────
+
+  assertRewardAllowed(rewardAmount: number) {
+    if (toCents(rewardAmount) < this.minRewardCents) {
+      throw new BadRequestException(
+        `The minimum reward is $${(this.minRewardCents / 100).toFixed(2)}`,
+      );
+    }
+  }
+
+  private async ensureCustomer(user: User): Promise<string> {
+    if (user.stripeCustomerId) return user.stripeCustomerId;
+    const id = await this.gw.createCustomer(user.email, user.name, user.id);
+    await this.dataSource.getRepository(User).update(user.id, { stripeCustomerId: id });
+    user.stripeCustomerId = id;
+    return id;
+  }
+
+  /** Creates (or re-fetches) the PaymentIntent for an unpaid order. */
+  async preparePayment(order: Order, requester: User) {
+    if (order.paymentStatus !== OrderPaymentStatus.REQUIRES_PAYMENT) {
+      throw new BadRequestException('This order does not need a payment');
+    }
+    const customerId = await this.ensureCustomer(requester);
+    const pi = await this.gw.createPaymentIntent({
+      amountCents: toCents(order.rewardAmount),
+      customerId,
+      orderId: order.id,
+      requesterId: requester.id,
+    });
+    if (order.paymentIntentId !== pi.id) {
+      await this.dataSource.getRepository(Order).update(order.id, { paymentIntentId: pi.id });
+    }
+    const ephemeralKey = await this.gw.createEphemeralKey(customerId);
+    return {
+      paymentIntentClientSecret: pi.clientSecret,
+      customerId,
+      customerEphemeralKeySecret: ephemeralKey,
+      publishableKey: this.publishableKey,
+    };
+  }
+
+  /** Refund (or void) the requester's payment inside an order transaction. */
+  async refundOrder(manager: EntityManager, order: Order): Promise<void> {
+    if (order.paymentStatus === OrderPaymentStatus.PAID) {
+      order.stripeRefundId = await this.gw.refundPaymentIntent(order.paymentIntentId, order.id);
+      order.paymentStatus = OrderPaymentStatus.REFUNDED;
+    } else if (order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT && order.paymentIntentId) {
+      await this.gw.cancelPaymentIntent(order.paymentIntentId);
+      order.paymentStatus = OrderPaymentStatus.CANCELLED;
+    } else if (order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT) {
+      order.paymentStatus = OrderPaymentStatus.CANCELLED;
+    }
+  }
+
+  // ── Helper side ─────────────────────────────────────────────────────
+
+  async assertCanReceivePayouts(helperId: string, manager?: EntityManager) {
+    const repo = (manager ?? this.dataSource.manager).getRepository(User);
+    const helper = await repo.findOne({ where: { id: helperId } });
+    if (!helper?.stripeAccountId || !helper.stripePayoutsEnabled) {
+      throw new ForbiddenException({
+        statusCode: 403,
+        error: 'PAYOUTS_NOT_SET_UP',
+        message: 'Set up payouts in your Wallet before accepting paid tasks',
+      });
+    }
+  }
+
+  /** Pay the helper inside the completion transaction. Idempotent per order. */
+  async payoutOrder(manager: EntityManager, order: Order): Promise<{ netCents: number; feeCents: number }> {
+    if (order.paymentStatus !== OrderPaymentStatus.PAID) {
+      throw new BadRequestException('This order has not been paid');
+    }
+    const helper = await manager.getRepository(User).findOne({ where: { id: order.helperId } });
+    if (!helper?.stripeAccountId) {
+      throw new BadRequestException('The helper has not set up payouts');
+    }
+    const amountCents = toCents(order.rewardAmount);
+    const feeCents = this.feeCents(amountCents);
+    const netCents = amountCents - feeCents;
+    const chargeId = order.stripeChargeId ?? (await this.gw.getLatestChargeId(order.paymentIntentId));
+    order.stripeTransferId = await this.gw.createTransfer({
+      amountCents: netCents,
+      destinationAccountId: helper.stripeAccountId,
+      sourceChargeId: chargeId,
+      orderId: order.id,
+    });
+    order.stripeChargeId = chargeId;
+    order.paymentStatus = OrderPaymentStatus.PAID_OUT;
+    return { netCents, feeCents };
+  }
+
+  async startOnboarding(user: User): Promise<string> {
+    let accountId = user.stripeAccountId;
+    if (!accountId) {
+      accountId = await this.gw.createExpressAccount(user.email, user.id);
+      await this.dataSource.getRepository(User).update(user.id, { stripeAccountId: accountId });
+    }
+    return this.gw.createAccountLink(accountId, this.onboardingRefreshUrl, this.onboardingReturnUrl);
+  }
+
+  async refreshPayoutStatus(user: User) {
+    if (!user.stripeAccountId) return { connected: false, payoutsEnabled: false, detailsSubmitted: false };
+    const status = await this.gw.getAccountStatus(user.stripeAccountId);
+    if (status.payoutsEnabled !== user.stripePayoutsEnabled) {
+      await this.dataSource
+        .getRepository(User)
+        .update(user.id, { stripePayoutsEnabled: status.payoutsEnabled });
+    }
+    return { connected: true, ...status };
+  }
+
+  // ── Webhooks ────────────────────────────────────────────────────────
+
+  async handleWebhook(rawBody: Buffer, signature: string | undefined) {
+    let event;
+    try {
+      event = this.gw.constructWebhookEvent(rawBody, signature);
+    } catch (err) {
+      throw new BadRequestException(`Webhook signature verification failed: ${err.message}`);
+    }
+
+    switch (event.type) {
+      case 'payment_intent.succeeded': {
+        const pi = event.data.object as any;
+        await this.markPaid(pi.metadata?.orderId, pi.id, pi.latest_charge ?? null);
+        break;
+      }
+      case 'account.updated': {
+        const acct = event.data.object as any;
+        await this.dataSource
+          .getRepository(User)
+          .update({ stripeAccountId: acct.id }, { stripePayoutsEnabled: !!acct.payouts_enabled });
+        break;
+      }
+      default:
+        break;
+    }
+    return { received: true };
+  }
+
+  private async markPaid(orderId: string | undefined, paymentIntentId: string, chargeId: string | null) {
+    if (!orderId) return;
+    let paidOrder: Order | null = null;
+    let refundLateCancel = false;
+    await this.dataSource.transaction(async (manager) => {
+      const order = await manager
+        .createQueryBuilder(Order, 'o')
+        .setLock('pessimistic_write')
+        .where('o.id = :orderId', { orderId })
+        .getOne();
+      if (!order || order.paymentIntentId !== paymentIntentId) return;
+      if (order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT) {
+        order.paymentStatus = OrderPaymentStatus.PAID;
+        order.stripeChargeId = typeof chargeId === 'string' ? chargeId : null;
+        await manager.save(Order, order);
+        paidOrder = order;
+      } else if (order.paymentStatus === OrderPaymentStatus.CANCELLED) {
+        // Paid after the requester cancelled: give the money back.
+        refundLateCancel = true;
+        order.stripeRefundId = await this.gw.refundPaymentIntent(paymentIntentId, order.id);
+        order.paymentStatus = OrderPaymentStatus.REFUNDED;
+        await manager.save(Order, order);
+      }
+    });
+    if (refundLateCancel) this.logger.warn(`Refunded late payment for cancelled order ${orderId}`);
+    if (paidOrder && this.onOrderPaid) {
+      await this.onOrderPaid(paidOrder).catch((e) =>
+        this.logger.error(`onOrderPaid failed for ${orderId}: ${e.message}`),
+      );
+    }
+  }
+}

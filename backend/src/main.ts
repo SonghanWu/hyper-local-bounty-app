@@ -28,7 +28,8 @@ async function ensureDatabaseExists() {
 
 async function bootstrap() {
   await ensureDatabaseExists();
-  const app = await NestFactory.create(AppModule);
+  // rawBody: Stripe webhook signatures are computed over the exact bytes
+  const app = await NestFactory.create(AppModule, { rawBody: true });
 
   // Get config service
   const configService = app.get(ConfigService);
