@@ -1,6 +1,11 @@
-import { BadRequestException, Injectable, NotFoundException } from '@nestjs/common';
+import {
+  BadRequestException,
+  Injectable,
+  NotFoundException,
+  UnauthorizedException,
+} from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, Repository } from 'typeorm';
+import { DataSource, EntityManager, Not, Repository } from 'typeorm';
 import { randomBytes } from 'crypto';
 import * as bcrypt from 'bcrypt';
 import { User } from './user.entity';
@@ -50,10 +55,39 @@ export class UsersService {
     });
   }
 
-  async update(userId: string, updateData: Partial<User>): Promise<User> {
-    const user = await this.findById(userId);
-    Object.assign(user, updateData);
-    return this.usersRepository.save(user);
+  /** Writes only the given columns and returns the fresh user. */
+  async update(userId: string, changes: Partial<User>): Promise<User> {
+    if (Object.keys(changes).length > 0) {
+      await this.usersRepository.update(userId, changes);
+    }
+    return this.findById(userId);
+  }
+
+  async savePushToken(userId: string, expoPushToken: string): Promise<void> {
+    // A phone belongs to whoever signed in last; otherwise the previous
+    // account's notifications keep arriving on it.
+    await this.usersRepository.update(
+      { expoPushToken, id: Not(userId) },
+      { expoPushToken: null },
+    );
+    await this.usersRepository.update(userId, {
+      expoPushToken,
+      pushNotificationsEnabled: true, // Auto-enable when token is registered
+    });
+  }
+
+  /**
+   * Lock a user row and make sure the account still exists. Taken before an
+   * order is posted or accepted, so that can't race with deleteAccount().
+   */
+  async lockActiveUser(manager: EntityManager, userId: string): Promise<void> {
+    const user = await manager.findOne(User, {
+      where: { id: userId },
+      lock: { mode: 'pessimistic_write' },
+    });
+    if (!user || user.deletedAt) {
+      throw new UnauthorizedException();
+    }
   }
 
   /**
@@ -98,6 +132,8 @@ export class UsersService {
       user.lastLocationUpdatedAt = null;
       user.expoPushToken = null;
       user.pushNotificationsEnabled = false;
+      user.emailVerificationCodeHash = null;
+      user.emailVerificationExpiresAt = null;
       user.deletedAt = new Date();
       await manager.save(User, user);
     });

@@ -5,6 +5,7 @@ import {
   Put,
   Body,
   Param,
+  ParseUUIDPipe,
   Query,
   UseGuards,
 } from '@nestjs/common';
@@ -62,8 +63,8 @@ export class OrdersController {
   }
 
   @Get(':id')
-  async getOrderById(@Param('id') id: string) {
-    const order = await this.ordersService.findOrderById(id);
+  async getOrderById(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User) {
+    const order = await this.ordersService.findOrderForViewer(id, user.id);
     return {
       success: true,
       order,
@@ -72,7 +73,7 @@ export class OrdersController {
 
   @Post(':id/accept')
   @UseGuards(EmailVerifiedGuard)
-  async acceptOrder(@Param('id') id: string, @CurrentUser() user: User) {
+  async acceptOrder(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User) {
     const order = await this.ordersService.acceptOrder(id, user.id);
     return {
       success: true,
@@ -82,7 +83,7 @@ export class OrdersController {
   }
 
   @Post(':id/complete')
-  async completeOrder(@Param('id') id: string, @CurrentUser() user: User) {
+  async completeOrder(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User) {
     const order = await this.ordersService.completeOrder(id, user.id);
     return {
       success: true,
@@ -92,7 +93,7 @@ export class OrdersController {
   }
 
   @Post(':id/cancel')
-  async cancelOrder(@Param('id') id: string, @CurrentUser() user: User) {
+  async cancelOrder(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User) {
     const order = await this.ordersService.cancelOrder(id, user.id);
     return {
       success: true,
@@ -103,7 +104,7 @@ export class OrdersController {
 
   @Put(':id')
   async updateOrder(
-    @Param('id') id: string,
+    @Param('id', ParseUUIDPipe) id: string,
     @CurrentUser() user: User,
     @Body() updateOrderDto: UpdateOrderDto,
   ) {

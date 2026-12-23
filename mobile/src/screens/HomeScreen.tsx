@@ -19,6 +19,7 @@ import locationService, { UserLocation } from '../services/location.service';
 import geofencingService from '../services/geofencing.service';
 import api from '../services/api';
 import { payForOrder } from '../services/payments';
+import { handleEmailNotVerified } from '../utils/verifyEmail';
 
 type HomeScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'Home'>;
 
@@ -257,6 +258,11 @@ export default function HomeScreen({ navigation }: Props) {
         setOrderReward('');
       }
     } catch (error: any) {
+      if (handleEmailNotVerified(error, navigation)) {
+        setShowPostOrderModal(false);
+        setIsLoading(false);
+        return;
+      }
       console.error('Post order error:', error);
       const errorMessage = error.response?.data?.message || error.message || 'Failed to post order';
 
@@ -471,9 +477,6 @@ export default function HomeScreen({ navigation }: Props) {
                   <View style={styles.userInfo}>
                     <Text style={styles.userDistance}>
                       {parseFloat(user.distance).toFixed(1)}m away
-                    </Text>
-                    <Text style={styles.userCoords}>
-                      ({parseFloat(user.coordinates.latitude).toFixed(6)}, {parseFloat(user.coordinates.longitude).toFixed(6)})
                     </Text>
                   </View>
                 </View>

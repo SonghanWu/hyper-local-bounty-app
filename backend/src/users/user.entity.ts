@@ -100,4 +100,27 @@ export class User {
 
   @UpdateDateColumn()
   updatedAt: Date;
+
+  /**
+   * What a User looks like whenever an entity ends up in a response, e.g. as
+   * order.requester. Only public fields, so loading a relation can never leak
+   * the password hash, contact details or location. Endpoints that return the
+   * caller's own profile use toOwnProfile() instead.
+   */
+  toJSON() {
+    return { id: this.id, name: this.name, avatar: this.avatar, rating: this.rating };
+  }
+
+  /** The caller's own profile, without login and verification secrets. */
+  toOwnProfile() {
+    const {
+      password,
+      emailVerificationCodeHash,
+      emailVerificationExpiresAt,
+      emailVerificationAttempts,
+      emailVerificationSentAt,
+      ...profile
+    } = this;
+    return profile;
+  }
 }

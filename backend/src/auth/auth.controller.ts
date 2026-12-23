@@ -5,6 +5,12 @@ import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import { JwtAuthGuard } from './guards/jwt-auth.guard';
 
+/** The load balancer appends the real client address as the last entry. */
+function clientIp(req): string {
+  const forwarded = String(req.headers['x-forwarded-for'] ?? '').split(',').pop().trim();
+  return forwarded || req.ip;
+}
+
 @Controller('auth')
 export class AuthController {
   constructor(
@@ -40,8 +46,8 @@ export class AuthController {
   }
 
   @Post('login')
-  async login(@Body() loginDto: LoginDto) {
-    return this.authService.login(loginDto);
+  async login(@Req() req, @Body() loginDto: LoginDto) {
+    return this.authService.login(loginDto, clientIp(req));
   }
 
   @Get('me')

@@ -69,8 +69,11 @@ export default function ProfileScreen() {
         return;
       }
 
-      if (newPassword.length < 6) {
-        Alert.alert('Error', 'New password must be at least 6 characters');
+      if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/.test(newPassword)) {
+        Alert.alert(
+          'Weak Password',
+          'New password must be at least 8 characters with an uppercase letter, a lowercase letter and a number',
+        );
         return;
       }
     }

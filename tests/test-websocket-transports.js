@@ -15,13 +15,14 @@
  *
  * Usage:
  *   node test-websocket-transports.js [apiUrl]
- * Defaults to the production API.
+ * Defaults to the local server. Pointing it at production creates a real account
+ * there, so delete that account afterwards (DELETE /users/me).
  */
 
 const axios = require('axios');
 const { io } = require('socket.io-client');
 
-const API_URL = process.argv[2] || 'https://api.pin-gig.com';
+const API_URL = process.argv[2] || process.env.BASE_URL || 'http://localhost:3000';
 const HOLD_MS = 40000; // longer than the gateway's 25s pingInterval, so we cover a ping cycle
 const CONNECT_TIMEOUT_MS = 20000;
 

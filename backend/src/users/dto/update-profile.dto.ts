@@ -1,0 +1,25 @@
+import { IsIn, IsString, ValidateIf } from 'class-validator';
+import { CleanText } from '../../common/clean-text.decorator';
+import { StrongPassword } from '../../auth/dto/register.dto';
+
+const provided = (_: unknown, value: unknown) => value !== undefined;
+
+export class UpdateProfileDto {
+  @ValidateIf(provided)
+  @CleanText({ min: 2, max: 50 })
+  name?: string;
+
+  @ValidateIf(provided)
+  @IsString()
+  currentPassword?: string;
+
+  @ValidateIf(provided)
+  @StrongPassword()
+  newPassword?: string;
+
+  @ValidateIf(provided)
+  @IsIn([500, 1000, 2000, 5000], {
+    message: 'Invalid notification radius. Must be one of: 500, 1000, 2000, 5000',
+  })
+  notificationRadius?: number;
+}

@@ -1,0 +1,382 @@
+/**
+ * Security, privacy, concurrency and input edge cases.
+ *
+ * Works against both payment modes. The Stripe-only checks run when the
+ * server uses PAYMENTS_MODE=stripe STRIPE_FAKE=true; the rest always run.
+ * Needs MAIL_DRIVER=log and TEST_AUTO_VERIFY_DOMAIN=test.com (like CI).
+ */
+const axios = require('axios');
+const { createHash } = require('crypto');
+const io = require('socket.io-client');
+
+const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
+const ts = Date.now();
+const LAT = 41.2033;
+const LNG = -77.1945;
+let failures = 0;
+let seq = 0;
+
+const check = (cond, msg, detail) => {
+  console.log(`${cond ? '✅' : '❌'} ${msg}${!cond && detail !== undefined ? ` — got: ${JSON.stringify(detail).slice(0, 300)}` : ''}`);
+  if (!cond) failures++;
+};
+const call = async (method, url, who, data, params) => {
+  const r = await axios({
+    method,
+    url: `${BASE_URL}${url}`,
+    data,
+    params,
+    headers: who ? { Authorization: `Bearer ${who.token}` } : {},
+    validateStatus: () => true,
+  });
+  return { status: r.status, data: r.data };
+};
+const ok = (r) => r.status >= 200 && r.status < 300;
+
+async function register(name, domain = 'test.com', extra = {}) {
+  const email = `${name.toLowerCase()}_${ts}_${seq++}@${domain}`;
+  const r = await call('post', '/auth/register', null, { email, password: 'Password123', name, ...extra });
+  if (!ok(r)) throw new Error(`register failed: ${JSON.stringify(r.data)}`);
+  return { id: r.data.user.id, token: r.data.token, email, code: r.data.devVerificationCode };
+}
+const webhook = (type, object) => call('post', '/payments/webhook', null, { type, data: { object } });
+
+let stripe = false;
+async function postOrder(who, reward = 10, extra = {}) {
+  const r = await call('post', '/orders', who, {
+    title: `Edge ${ts}`, rewardAmount: reward, latitude: LAT, longitude: LNG, ...extra,
+  });
+  if (!ok(r)) throw new Error(`post order failed: ${JSON.stringify(r.data)}`);
+  return r.data.order;
+}
+async function pay(who, orderId) {
+  const s = await call('post', `/payments/orders/${orderId}/payment-sheet`, who);
+  const id = s.data.paymentIntentClientSecret.replace(/_secret_fake$/, '');
+  const event = { id, latest_charge: `ch_${id}`, metadata: { orderId } };
+  await webhook('payment_intent.succeeded', event);
+  return event;
+}
+async function liveOrder(who, reward) {
+  const o = await postOrder(who, reward);
+  if (stripe) await pay(who, o.id);
+  return o;
+}
+async function enablePayouts(who) {
+  if (!stripe) return;
+  const r = await call('post', '/payments/connect/onboard', who);
+  const acct = r.data.url.split('/').pop();
+  await webhook('account.updated', { id: acct, payouts_enabled: true });
+}
+const getOrder = async (who, id) => (await call('get', `/orders/${id}`, who)).data.order;
+
+function connect(ns, who) {
+  return new Promise((resolve, reject) => {
+    const s = io(`${BASE_URL}${ns}`, { auth: { token: who.token }, transports: ['websocket'], forceNew: true, reconnection: false });
+    s.on('connect', () => setTimeout(() => resolve(s), 100));
+    s.on('connect_error', reject);
+  });
+}
+const emit = (s, ev, data) => new Promise((resolve) => {
+  const t = setTimeout(() => resolve({ timeout: true }), 1500);
+  s.emit(ev, data, (r) => { clearTimeout(t); resolve(r); });
+});
+const wait = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const SECRET_FIELDS = [
+  'password', 'email', 'phone', 'balance', 'lastLatitude', 'lastLongitude', 'expoPushToken',
+  'stripeCustomerId', 'stripeAccountId', 'emailVerificationCodeHash',
+];
+const leaked = (obj) => {
+  const found = new Set();
+  const walk = (v) => {
+    if (!v || typeof v !== 'object') return;
+    for (const [k, x] of Object.entries(v)) {
+      if (SECRET_FIELDS.includes(k)) found.add(k);
+      walk(x);
+    }
+  };
+  walk(obj);
+  return [...found];
+};
+
+async function privacy() {
+  console.log('\n— Privacy and access control');
+  const [a, b, c] = [await register('Ann'), await register('Ben'), await register('Cat')];
+  await enablePayouts(b);
+  const o = await liveOrder(a, 10);
+
+  let r = await call('get', `/orders/${o.id}`, c);
+  check(leaked(r.data).length === 0, 'GET /orders/:id does not expose private user fields', leaked(r.data));
+  check(r.data.order?.requester?.name === 'Ann', 'GET /orders/:id still returns the requester name the app shows', r.data);
+  r = await call('post', `/orders/${o.id}/accept`, b);
+  check(ok(r) && leaked(r.data).length === 0, 'Accept response does not expose private user fields', ok(r) ? leaked(r.data) : r.data);
+  r = await call('get', '/orders/my-orders', b);
+  check(ok(r) && leaked(r.data).length === 0, 'GET /orders/my-orders does not expose private user fields', leaked(r.data));
+  check(r.data.orders?.[0]?.helper?.id === b.id, 'my-orders still returns helper and requester ids', r.data.orders?.[0]?.helper);
+  r = await call('post', `/orders/${o.id}/complete`, a);
+  check(ok(r) && leaked(r.data).length === 0, 'Complete response does not expose private user fields', ok(r) ? leaked(r.data) : r.data);
+  for (const who of [a, b]) {
+    r = await call('get', '/wallet/transactions', who);
+    check(ok(r) && leaked(r.data).length === 0, 'GET /wallet/transactions does not expose private user fields', leaked(r.data));
+  }
+  r = await call('patch', '/users/me', a, { name: 'Ann B' });
+  const secrets = ['password', 'emailVerificationCodeHash', 'emailVerificationAttempts'].filter((k) => k in (r.data.user || {}));
+  check(ok(r) && secrets.length === 0, 'PATCH /users/me does not return verification secrets', secrets);
+
+  // Strangers cannot act on someone else's order
+  const o2 = await liveOrder(a, 10);
+  check((await call('put', `/orders/${o2.id}`, c, { title: 'mine' })).status >= 400, "A stranger can't edit an order");
+  check((await call('post', `/orders/${o2.id}/cancel`, c)).status >= 400, "A stranger can't cancel an order");
+  check((await call('get', `/chat/${o2.id}/messages`, c)).status === 403, "A stranger can't read a chat");
+  await call('post', `/orders/${o2.id}/accept`, b);
+  check((await call('post', `/orders/${o2.id}/complete`, b)).status >= 400, "The helper can't complete the order to pay themselves");
+  check((await call('post', `/orders/${o2.id}/complete`, c)).status >= 400, "A stranger can't complete an order");
+  check((await call('get', `/orders/${o2.id}`, null)).status === 401, 'Orders need a login');
+
+  // Once accepted, an order is only for the two people involved
+  r = await call('get', `/orders/${o2.id}`, c);
+  check(r.status === 404, 'A stranger cannot open an accepted order', r.status);
+
+  if (stripe) {
+    const unpaid = await postOrder(a, 10);
+    check((await call('get', `/orders/${unpaid.id}`, c)).status === 404, 'An unpaid order is hidden from others by id too');
+    check(ok(await call('get', `/orders/${unpaid.id}`, a)), 'The requester can still open their unpaid order');
+  }
+}
+
+async function emailVerification() {
+  console.log('\n— Email verification');
+  const u = await register('Eve', 'example.com');
+  let r = await call('post', '/orders', u, { title: 'x', rewardAmount: 10, latitude: LAT, longitude: LNG });
+  check(r.status === 403 && r.data.error === 'EMAIL_NOT_VERIFIED', 'Unverified users cannot post');
+
+  // The hash of a 6-digit code can be brute-forced offline, so it must never leave the server
+  r = await call('patch', '/users/me', u, { name: 'Eve' });
+  const hash = r.data.user?.emailVerificationCodeHash;
+  let cracked = null;
+  for (let i = 0; hash && i < 1e6; i++) {
+    const c = String(i).padStart(6, '0');
+    if (createHash('sha256').update(`${u.id}:${c}`).digest('hex') === hash) { cracked = c; break; }
+  }
+  check(!cracked, 'Email verification cannot be bypassed through PATCH /users/me', cracked && 'code recovered from the response');
+
+  // Parallel guesses must not get past the 5-attempt limit
+  const v = await register('Vic', 'example.com');
+  const guesses = [];
+  for (let i = 0; guesses.length < 40; i++) {
+    const g = String(i).padStart(6, '0');
+    if (g !== v.code) guesses.push(g);
+  }
+  const rs = await Promise.all(guesses.map((code) => call('post', '/auth/verify-email', v, { code })));
+  const tried = rs.filter((x) => x.data.message === 'Incorrect code').length;
+  check(tried <= 5, 'Parallel guesses cannot exceed 5 attempts', `${tried} guesses were checked`);
+  r = await call('post', '/auth/verify-email', v, { code: v.code });
+  check(r.status === 400, 'The code is dead after 5 wrong attempts', r.data);
+}
+
+async function loginThrottle() {
+  console.log('\n— Password guessing');
+  const u = await register('Lou');
+  const login = (password) => call('post', '/auth/login', null, { identifier: u.email, password });
+  const rs = [];
+  for (let i = 0; i < 11; i++) rs.push((await login('Wrong1234')).status);
+  check(rs.slice(0, 10).every((s) => s === 401) && rs[10] === 429, 'The 11th wrong password in a row is refused', rs);
+  const other = await register('Lea');
+  check(ok(await call('post', '/auth/login', null, { identifier: other.email, password: 'Password123' })), 'Other accounts can still log in');
+}
+
+async function inputs() {
+  console.log('\n— Bad input returns 4xx, not 500');
+  const a = await register('Ina');
+  const post = (body) => call('post', '/orders', a, { title: 't', rewardAmount: 10, latitude: LAT, longitude: LNG, ...body });
+  const cases = {
+    'GET /orders/not-a-uuid': () => call('get', '/orders/not-a-uuid', a),
+    'POST /orders/not-a-uuid/accept': () => call('post', '/orders/not-a-uuid/accept', a),
+    'POST /orders/not-a-uuid/complete': () => call('post', '/orders/not-a-uuid/complete', a),
+    'POST /orders/not-a-uuid/cancel': () => call('post', '/orders/not-a-uuid/cancel', a),
+    'PUT /orders/not-a-uuid': () => call('put', '/orders/not-a-uuid', a, { title: 'x' }),
+    'GET /chat/not-a-uuid/messages': () => call('get', '/chat/not-a-uuid/messages', a),
+    'Huge reward': () => post({ rewardAmount: 1e12 }),
+    'Fraction of a cent': () => post({ rewardAmount: 10.005 }),
+    'Blank title': () => post({ title: '   ' }),
+    'Very long title': () => post({ title: 'a'.repeat(5000) }),
+    'Very long description': () => post({ description: 'a'.repeat(200000 / 4) }),
+    'Name as an object in PATCH /users/me': () => call('patch', '/users/me', a, { name: { a: 1 } }),
+    'Weak new password': () => call('patch', '/users/me', a, { currentPassword: 'Password123', newPassword: 'a' }),
+    'Wrong current password': () => call('patch', '/users/me', a, { currentPassword: 'nope', newPassword: 'Password1234' }),
+    'Offensive name': () => call('patch', '/users/me', a, { name: 'porn' }),
+  };
+  const nul = await post({ title: 'a\u0000b' });
+  check(nul.data.order?.title === 'ab', 'A NUL byte in the title is dropped, not a 500', nul.status);
+  for (const [name, fn] of Object.entries(cases)) {
+    const r = await fn();
+    check(r.status >= 400 && r.status < 500, `${name} → 4xx`, { status: r.status, message: r.data?.message });
+  }
+  const bad = await call('post', '/auth/register', null, { email: 'x', password: 'short', name: 'N' });
+  check(bad.status === 400 && typeof bad.data.message === 'string', 'Validation errors are one string the app can show', bad.data.message);
+  const blank = await Promise.all([1, 2].map((n) => call('post', '/auth/register', null, { email: `nophone${n}_${ts}@test.com`, password: 'Password123', name: 'No Phone', phone: '' })));
+  check(blank.every(ok), 'Two people can sign up with an empty phone', blank.map((r) => r.data.message));
+  const email = `dup_${ts}@test.com`;
+  const rs = await Promise.all([1, 2, 3].map(() => call('post', '/auth/register', null, { email, password: 'Password123', name: 'Dup' })));
+  check(rs.filter(ok).length === 1 && rs.every((r) => r.status < 500), 'Same email registered 3x at once → one account, no 500', rs.map((r) => r.status));
+}
+
+async function concurrency() {
+  console.log('\n— Concurrency');
+  const a = await register('Amy');
+  const helpers = await Promise.all(['H1', 'H2', 'H3', 'H4', 'H5'].map((n) => register(n)));
+  await Promise.all(helpers.map(enablePayouts));
+  let o = await liveOrder(a, 10);
+  let rs = await Promise.all(helpers.map((h) => call('post', `/orders/${o.id}/accept`, h)));
+  check(rs.filter(ok).length === 1, '5 helpers accept at once → exactly one wins', rs.map((r) => r.status));
+  rs = await Promise.all([1, 2, 3, 4, 5].map(() => call('post', `/orders/${o.id}/complete`, a)));
+  check(rs.filter(ok).length === 1, '5 completes at once → exactly one pays out', rs.map((r) => r.status));
+
+  o = await liveOrder(a, 10);
+  const h = helpers[0];
+  await call('post', `/orders/${o.id}/accept`, h);
+  rs = await Promise.all([call('post', `/orders/${o.id}/complete`, a), call('post', `/orders/${o.id}/cancel`, a)]);
+  let after = await getOrder(a, o.id);
+  check(rs.filter(ok).length === 1, 'Complete and cancel at once → only one takes effect', rs.map((r) => r.status));
+  if (stripe) check(!(after.stripeTransferId && after.stripeRefundId), 'An order is never both paid out and refunded');
+
+  if (stripe) {
+    // Two payment sheets at once must share one Stripe customer
+    const n = await register('Newbie');
+    const p = await postOrder(n, 10);
+    rs = await Promise.all([1, 2, 3].map(() => call('post', `/payments/orders/${p.id}/payment-sheet`, n)));
+    check(rs.every(ok) && new Set(rs.map((r) => r.data.customerId)).size === 1, 'Parallel payment sheets share one Stripe customer', rs.map((r) => r.data.customerId));
+    rs = await Promise.all([1, 2, 3].map(() => call('post', '/payments/connect/onboard', n)));
+    check(rs.every(ok) && new Set(rs.map((r) => r.data.url)).size === 1, 'Parallel onboarding creates one Stripe account', rs.map((r) => r.data.url));
+  }
+
+  // Post an order while deleting the account
+  const d = await register('Del');
+  const [del, posted] = await Promise.all([
+    call('delete', '/users/me', d),
+    call('post', '/orders', d, { title: `Orphan ${ts}`, rewardAmount: 10, latitude: LAT, longitude: LNG }),
+  ]);
+  check(!(ok(del) && ok(posted)), 'Deleting an account while posting cannot leave an orphan order', [del.status, posted.status]);
+}
+
+async function webhooks() {
+  if (!stripe) return;
+  console.log('\n— Stripe webhooks');
+  const a = await register('Wendy');
+  const h = await register('Hal');
+  await enablePayouts(h);
+  const o = await postOrder(a, 20);
+  const ev = await pay(a, o.id);
+  await Promise.all([1, 2, 3, 4].map(() => webhook('payment_intent.succeeded', ev)));
+  check((await getOrder(a, o.id)).paymentStatus === 'PAID', 'Duplicate webhooks keep the order PAID');
+  await call('post', `/orders/${o.id}/accept`, h);
+  await call('post', `/orders/${o.id}/complete`, a);
+  await webhook('payment_intent.succeeded', ev);
+  check((await getOrder(a, o.id)).paymentStatus === 'PAID_OUT', 'A webhook replayed after payout changes nothing');
+
+  const o2 = await postOrder(a, 20);
+  let r = await webhook('payment_intent.succeeded', { ...ev, metadata: { orderId: o2.id } });
+  check(r.status === 200 && (await getOrder(a, o2.id)).paymentStatus === 'REQUIRES_PAYMENT', "A payment for another order can't mark this one paid");
+  r = await webhook('payment_intent.succeeded', { id: 'pi_other', metadata: {} });
+  check(r.status === 200, 'A payment without an order id is ignored', r);
+  r = await webhook('payment_intent.succeeded', { id: 'pi_other', metadata: { orderId: 'not-a-uuid' } });
+  check(r.status === 200, 'A payment with a malformed order id is ignored', r.status);
+  r = await webhook('some.unknown.event', {});
+  check(r.status === 200, 'Unknown events are acknowledged');
+}
+
+async function blocking() {
+  console.log('\n— Blocking and reports');
+  const [a, b] = [await register('Bly'), await register('Bob')];
+  await enablePayouts(b);
+  const o = await liveOrder(a, 10);
+  await call('post', `/users/${b.id}/block`, a);
+  const near = await call('get', '/orders/nearby', b, undefined, { latitude: LAT, longitude: LNG, radius: 1000 });
+  check(!near.data.orders.some((x) => x.id === o.id), 'Blocked user does not see the order nearby');
+  check((await call('get', `/orders/${o.id}`, b)).status === 404, 'Blocked user cannot open the order by id');
+  check((await call('post', `/orders/${o.id}/accept`, b)).status >= 400, 'Blocked user cannot accept');
+  const r = await call('post', '/reports', a, { orderId: '00000000-0000-4000-8000-000000000000', reason: 'SPAM' });
+  check(r.status < 500, 'Reporting something that does not exist is not a 500', r.status);
+}
+
+async function chat() {
+  console.log('\n— Chat and location sockets');
+  const [a, b, c] = [await register('Cara'), await register('Cody'), await register('Cleo')];
+  await enablePayouts(b);
+  await enablePayouts(c);
+  const o = await liveOrder(a, 10);
+  await call('post', `/orders/${o.id}/accept`, b);
+  const [sa, sb, sc] = await Promise.all([a, b, c].map((u) => connect('/chat', u)));
+  await emit(sa, 'join_chat', { orderId: o.id });
+  await emit(sb, 'join_chat', { orderId: o.id });
+  check(!!(await emit(sc, 'join_chat', { orderId: o.id })).error, 'A stranger cannot join a chat');
+  check(!!(await emit(sc, 'send_message', { orderId: o.id, message: 'hi' })).error, 'A stranger cannot send messages');
+
+  let typing = 0;
+  sa.on('user_typing', () => typing++);
+  await emit(sc, 'typing', { orderId: o.id, isTyping: true });
+  await wait(200);
+  check(typing === 0, 'A stranger cannot send typing events into a chat');
+  typing = 0;
+  await emit(sb, 'typing', { orderId: o.id, isTyping: true });
+  await wait(200);
+  check(typing === 1, 'The other participant still sees typing events', typing);
+
+  let r = await emit(sb, 'send_message', { orderId: o.id, message: { a: 1 } });
+  check(!!r.error && !r.timeout, 'A non-text message gets an error', r);
+  r = await emit(sb, 'join_chat', undefined);
+  check(!r.timeout, 'An empty payload gets an answer', r);
+  r = await emit(sb, 'send_message', { orderId: o.id, message: 'x'.repeat(100000) });
+  check(!!r.error, 'A 100 KB message is rejected', r.error ? undefined : 'accepted');
+  let seen = null;
+  sa.on('new_message', (m) => (seen = m));
+  r = await emit(sb, 'send_message', { orderId: o.id, message: 'hello' });
+  await wait(200);
+  check(r.success && seen?.message === 'hello', 'Messages are delivered');
+  check(seen?.senderName === 'Cody', 'Live messages carry the sender name the app shows', seen?.senderName);
+
+  // The first helper withdraws and someone else takes the order
+  await call('post', `/orders/${o.id}/cancel`, b);
+  await call('post', `/orders/${o.id}/accept`, c);
+  let spied = 0;
+  sb.on('new_message', () => spied++);
+  await emit(sa, 'send_message', { orderId: o.id, message: 'my door code is 1234' });
+  await wait(200);
+  check(spied === 0, 'A helper who withdrew stops receiving messages');
+  r = await call('get', `/chat/${o.id}/messages`, c);
+  check(ok(r) && r.data.messages.length === 1, "The new helper sees only messages since they accepted, not the previous helper's", r.data.messages?.map((m) => m.message));
+  r = await call('get', `/chat/${o.id}/messages`, a);
+  check(r.data.messages?.length === 2, 'The requester still sees the whole conversation', r.data.messages?.length);
+
+  // Exact positions of other users must not be readable by anyone
+  const [la, lb] = await Promise.all([a, b].map((u) => connect('/', u)));
+  await emit(la, 'update_location', { latitude: LAT, longitude: LNG });
+  r = await emit(lb, 'get_nearby_users', { latitude: LAT, longitude: LNG, radius: 20000000 });
+  const target = (r.users || []).find((u) => u.member === a.id);
+  check(!target?.coordinates, "Nearby users does not reveal other people's exact coordinates", target);
+
+  // Deleted accounts lose socket access too
+  const gone = await register('Gone');
+  await call('delete', '/users/me', gone);
+  check((await call('get', '/users/me', gone)).status === 401, 'A deleted account token stops working over HTTP');
+  const sg = await connect('/', gone).catch(() => null);
+  await wait(300);
+  check(!sg || sg.disconnected, 'A deleted account token stops working over sockets');
+  [sa, sb, sc, la, lb, sg].forEach((s) => s && s.disconnect());
+}
+
+async function run() {
+  console.log('🧪 Security and edge-case tests');
+  stripe = (await call('get', '/payments/config')).data.enabled;
+  console.log(`Payments mode: ${stripe ? 'stripe (fake gateway)' : 'virtual'}`);
+  for (const t of [privacy, emailVerification, loginThrottle, inputs, concurrency, webhooks, blocking, chat]) {
+    try {
+      await t();
+    } catch (e) {
+      check(false, `${t.name} crashed: ${e.message}`);
+    }
+  }
+  console.log(failures === 0 ? '\n🎉 All security and edge-case tests passed' : `\n❌ ${failures} check(s) failed`);
+}
+
+run().then(() => process.exit(failures === 0 ? 0 : 1));

@@ -1,4 +1,4 @@
-import React, { useEffect, useRef } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { NavigationContainer } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import * as Notifications from 'expo-notifications';
@@ -15,25 +15,42 @@ import ChatScreen from './src/screens/ChatScreen';
 import { RootStackParamList } from './src/navigation/types';
 import notificationService from './src/services/notification.service';
 import AsyncStorage from '@react-native-async-storage/async-storage';
+import { ActivityIndicator, View } from 'react-native';
+import { authApi } from './src/services/api';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export default function App() {
   const navigationRef = useRef<any>(null);
-  const notificationListener = useRef<any>();
-  const responseListener = useRef<any>();
+  const notificationListener = useRef<any>(null);
+  const responseListener = useRef<any>(null);
+  // null while we check whether the user is still signed in
+  const [initialRoute, setInitialRoute] = useState<'Login' | 'Home' | null>(null);
 
   useEffect(() => {
-    // Register for push notifications after user logs in
-    const initializeNotifications = async () => {
-      const token = await AsyncStorage.getItem('token');
-      if (token) {
-        // User is logged in, register for push notifications
-        await notificationService.registerForPushNotifications();
+    // Stay signed in between launches while the saved token is still valid
+    const restoreSession = async () => {
+      const token = await authApi.getToken();
+      if (!token) return setInitialRoute('Login');
+      try {
+        const user = await authApi.getProfile();
+        await AsyncStorage.setItem('user', JSON.stringify(user));
+      } catch (error: any) {
+        if (error.response?.status === 401) {
+          await authApi.logout();
+          await AsyncStorage.removeItem('user');
+          return setInitialRoute('Login');
+        }
+        // Offline or server trouble: keep the session, screens show their own errors
       }
+      setInitialRoute('Home');
+      await notificationService.registerForPushNotifications();
     };
 
-    initializeNotifications();
+    restoreSession().catch((error) => {
+      console.error('Failed to restore session:', error);
+      setInitialRoute((route) => route ?? 'Login');
+    });
 
     // Listen for notifications received while app is in foreground
     notificationListener.current =
@@ -68,10 +85,18 @@ export default function App() {
     };
   }, []);
 
+  if (!initialRoute) {
+    return (
+      <View style={{ flex: 1, justifyContent: 'center' }}>
+        <ActivityIndicator size="large" color="#007AFF" />
+      </View>
+    );
+  }
+
   return (
     <NavigationContainer ref={navigationRef}>
       <Stack.Navigator
-        initialRouteName="Login"
+        initialRouteName={initialRoute}
         screenOptions={{
           headerStyle: {
             backgroundColor: '#007AFF',

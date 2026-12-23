@@ -3,6 +3,8 @@ import { JwtModule } from '@nestjs/jwt';
 import { PassportModule } from '@nestjs/passport';
 import { ConfigModule, ConfigService } from '@nestjs/config';
 import { AuthService } from './auth.service';
+import { LoginThrottleService } from './login-throttle.service';
+import { RedisModule } from '../redis/redis.module';
 import { AuthController } from './auth.controller';
 import { JwtStrategy } from './strategies/jwt.strategy';
 import { UsersModule } from '../users/users.module';
@@ -13,6 +15,7 @@ import { EmailVerificationService } from './email-verification.service';
 @Module({
   imports: [
     UsersModule,
+    RedisModule,
     TypeOrmModule.forFeature([User]),
     PassportModule,
     JwtModule.registerAsync({
@@ -27,7 +30,7 @@ import { EmailVerificationService } from './email-verification.service';
     }),
   ],
   controllers: [AuthController],
-  providers: [AuthService, JwtStrategy, EmailVerificationService],
+  providers: [AuthService, LoginThrottleService, JwtStrategy, EmailVerificationService],
   exports: [AuthService, EmailVerificationService],
 })
 export class AuthModule {}

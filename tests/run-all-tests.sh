@@ -148,6 +148,16 @@ else
   FAILED=$((FAILED + 1))
 fi
 
+# Test 12: Security and edge cases
+echo -e "${YELLOW}Test 12: Security, privacy, concurrency and edge cases${NC}"
+node tests/test-security-edge-cases.js
+if [ $? -eq 0 ]; then
+  echo -e "${GREEN}✅ Test 12 PASSED${NC}\n"
+else
+  echo -e "${RED}❌ Test 12 FAILED${NC}\n"
+  FAILED=$((FAILED + 1))
+fi
+
 # Summary
 echo "=================================="
 if [ $FAILED -eq 0 ]; then
