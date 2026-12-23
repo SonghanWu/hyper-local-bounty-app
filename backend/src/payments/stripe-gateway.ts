@@ -161,6 +161,13 @@ export class StripeGateway implements PaymentGateway {
       email: email ?? undefined,
       capabilities: { transfers: { requested: true } },
       business_type: 'individual',
+      // Helpers are individuals without a website of their own; prefill the
+      // business profile so Stripe's onboarding doesn't ask them for one.
+      business_profile: {
+        url: 'https://pin-gig.com',
+        mcc: '7299',
+        product_description: 'Local errands and small tasks done for people nearby through the PinGig app',
+      },
       settings: { payouts: { schedule: { interval: 'manual' } } },
       metadata: { userId },
     });
