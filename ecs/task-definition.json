@@ -45,6 +45,10 @@
           "value": "stripe"
         },
         {
+          "name": "AI_DISPUTES",
+          "value": "bedrock"
+        },
+        {
           "name": "STRIPE_PUBLISHABLE_KEY",
           "value": "pk_live_51SkHhUHHo4FLN8ge7FV0B7xaV0HdQIJRCXGYx4oV3g0RYyNB65NToASGuscu9fZzG0DnaGStgfk0rGXad6zkq2F800i9eM3n7g"
         }
