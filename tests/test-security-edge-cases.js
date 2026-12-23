@@ -476,9 +476,9 @@ async function passwordReset() {
   const right = (await forgot(b.email)).data.devResetCode;
   await Promise.all(Array.from({ length: 12 }, (_, i) => reset(b.email, String(10000000 + i))));
   check((await reset(b.email, right)).status === 400, 'Five wrong guesses, even in parallel, void the code');
-  const flood = [];
-  for (let i = 0; i < 10; i++) flood.push((await forgot(`flood${i}_${ts}@example.com`)).status);
-  check(flood.pop() === 429, 'One address cannot request codes endlessly');
+  // 4 requests so far, so 6 of these fit in the limit of 10
+  const flood = await Promise.all(Array.from({ length: 20 }, (_, i) => forgot(`flood${i}_${ts}@example.com`)));
+  check(flood.filter(ok).length === 6, 'One address cannot request codes endlessly, even all at once', flood.map((x) => x.status));
 }
 
 async function chargebacks() {

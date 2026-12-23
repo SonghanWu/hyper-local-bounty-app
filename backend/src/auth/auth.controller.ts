@@ -28,8 +28,7 @@ export class AuthController {
   @HttpCode(200)
   async forgotPassword(@Req() req, @Body() dto: ForgotPasswordDto) {
     // Counted per client address, so nobody can mail-bomb a list of people
-    await this.throttle.assertAllowed('password-reset', clientIp(req));
-    await this.throttle.recordFailure('password-reset', clientIp(req));
+    await this.throttle.countRequest('password-reset', clientIp(req));
     const { devCode } = await this.passwordReset.sendCode(dto.email);
     return {
       success: true,

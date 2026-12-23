@@ -29,20 +29,35 @@ export class LoginThrottleService {
     } catch (error) {
       this.logger.warn(`Login throttle unavailable: ${error.message}`);
     }
-    if (failures >= MAX_FAILURES) {
-      throw new HttpException(
-        'Too many attempts. Try again in 15 minutes.',
-        HttpStatus.TOO_MANY_REQUESTS,
-      );
-    }
+    if (failures >= MAX_FAILURES) this.refuse();
   }
 
-  async recordFailure(identifier: string, ip: string): Promise<void> {
+  /** Count a request and refuse it over the limit, in one step so a burst can't slip through. */
+  async countRequest(identifier: string, ip: string): Promise<void> {
+    if ((await this.recordFailure(identifier, ip)) > MAX_FAILURES) this.refuse();
+  }
+
+  private refuse(): never {
+    throw new HttpException(
+      'Too many attempts. Try again in 15 minutes.',
+      HttpStatus.TOO_MANY_REQUESTS,
+    );
+  }
+
+  /** Returns the count including this one (0 if Redis is down). */
+  async recordFailure(identifier: string, ip: string): Promise<number> {
     try {
       const key = this.key(identifier, ip);
-      await this.redis.getClient().multi().incr(key).expire(key, WINDOW_SECONDS).exec();
+      const results = await this.redis
+        .getClient()
+        .multi()
+        .incr(key)
+        .expire(key, WINDOW_SECONDS)
+        .exec();
+      return Number(results[0]);
     } catch (error) {
       this.logger.warn(`Login throttle unavailable: ${error.message}`);
+      return 0;
     }
   }
 }
