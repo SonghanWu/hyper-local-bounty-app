@@ -34,6 +34,8 @@ interface Props {
   /** Resolve true once saved, so the next new gig starts empty. */
   onSubmit: (draft: GigDraft) => Promise<boolean>;
   onClose: () => void;
+  /** iOS only: the closing animation has finished. */
+  onDismiss?: () => void;
 }
 
 /** Bottom sheet for posting a new gig or editing one. */
@@ -49,6 +51,7 @@ export default function GigFormSheet({
   note,
   onSubmit,
   onClose,
+  onDismiss,
 }: Props) {
   const insets = useSafeAreaInsets();
   const [title, setTitle] = useState('');
@@ -85,7 +88,13 @@ export default function GigFormSheet({
   };
 
   return (
-    <Modal visible={visible} animationType="slide" transparent onRequestClose={onClose}>
+    <Modal
+      visible={visible}
+      animationType="slide"
+      transparent
+      onRequestClose={onClose}
+      onDismiss={onDismiss}
+    >
       <KeyboardAvoidingView style={styles.overlay} behavior="padding">
         <View style={styles.sheet}>
           <View style={styles.header}>

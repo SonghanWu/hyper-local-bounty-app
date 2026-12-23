@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, FlatList, Linking, RefreshControl, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, FlatList, Linking, Platform, RefreshControl, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { TabNavigation } from '../navigation/types';
@@ -47,6 +47,7 @@ export default function HomeScreen({ navigation }: Props) {
   const [showPostForm, setShowPostForm] = useState(false);
   const [isPosting, setIsPosting] = useState(false);
   const [payments, setPayments] = useState<PaymentsConfig | null>(null);
+  const sheetDismissed = useRef<(() => void) | null>(null);
   // Only the newest search may update the list
   const latestSearch = useRef(0);
 
@@ -131,6 +132,19 @@ export default function HomeScreen({ navigation }: Props) {
     }
   };
 
+  // iOS can't present Stripe's PaymentSheet (or an alert) while our own sheet
+  // is still sliding away: the sheet gets stuck and won't open again.
+  const closePostForm = () =>
+    new Promise<void>((resolve) => {
+      // onDismiss is iOS-only; also cap the wait in case it never fires
+      const timer = setTimeout(resolve, Platform.OS === 'ios' ? 1000 : 350);
+      sheetDismissed.current = () => {
+        clearTimeout(timer);
+        resolve();
+      };
+      setShowPostForm(false);
+    });
+
   const handlePostGig = async (draft: GigDraft): Promise<boolean> => {
     if (!currentLocation) {
       Alert.alert('Location needed', 'Allow location access in Settings, so helpers can find your gig.');
@@ -156,7 +170,7 @@ export default function HomeScreen({ navigation }: Props) {
           500 // 500 meters alert distance
         );
 
-        setShowPostForm(false);
+        await closePostForm();
         if (createdOrder.paymentStatus === 'REQUIRES_PAYMENT') {
           const result = await payForOrder(createdOrder.id);
           if (result === 'paid') {
@@ -174,8 +188,9 @@ export default function HomeScreen({ navigation }: Props) {
         return true;
       }
     } catch (error: any) {
-      if (handleEmailNotVerified(error, navigation)) {
-        setShowPostForm(false);
+      if (error.response?.data?.error === 'EMAIL_NOT_VERIFIED') {
+        await closePostForm();
+        handleEmailNotVerified(error, navigation);
         setIsPosting(false);
         return false;
       }
@@ -323,6 +338,7 @@ export default function HomeScreen({ navigation }: Props) {
         note={currentLocation ? 'Your gig will be placed at your current location.' : undefined}
         onSubmit={handlePostGig}
         onClose={() => setShowPostForm(false)}
+        onDismiss={() => sheetDismissed.current?.()}
       />
     </SafeAreaView>
   );

@@ -1,0 +1,165 @@
+import React from 'react';
+import { Alert } from 'react-native';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import OrderDetailScreen from '../src/screens/OrderDetailScreen';
+import api from '../src/services/api';
+import { payForOrder, promptPayoutSetup } from '../src/services/payments';
+
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+jest.mock('@expo/vector-icons/Ionicons', () => () => null);
+jest.mock('react-native-safe-area-context', () => ({
+  useSafeAreaInsets: () => ({ top: 0, right: 0, bottom: 0, left: 0 }),
+}));
+jest.mock('../src/services/api', () => ({
+  __esModule: true,
+  default: { get: jest.fn(), post: jest.fn(), put: jest.fn() },
+}));
+jest.mock('../src/services/payments', () => ({
+  getPaymentsConfig: jest.fn().mockResolvedValue({ enabled: true, platformFeePercentage: 15 }),
+  payForOrder: jest.fn(),
+  promptPayoutSetup: jest.fn(),
+}));
+jest.mock('../src/services/websocket.service', () => ({
+  __esModule: true,
+  default: { on: jest.fn(), off: jest.fn() },
+}));
+jest.mock('../src/services/geofencing.service', () => ({
+  __esModule: true,
+  default: { startMonitoring: jest.fn(), stopMonitoring: jest.fn() },
+}));
+
+const mockApi = api as unknown as { get: jest.Mock; post: jest.Mock; put: jest.Mock };
+const NOW = '2027-01-10T12:00:00Z';
+const ORDER = {
+  id: 'o1',
+  title: 'Carry boxes',
+  description: 'Two boxes',
+  rewardAmount: '20.00',
+  status: 'ACCEPTED',
+  paymentStatus: 'PAID',
+  latitude: '40.8',
+  longitude: '-73.9',
+  createdAt: NOW,
+  requester: { id: 'ann', name: 'Ann' },
+  helper: { id: 'ben', name: 'Ben' },
+};
+const OPEN = { status: 'PENDING', helper: undefined };
+const ACTIONS = [
+  'Pay $20.00 to publish',
+  'Accept for $20',
+  'Agree to cancel',
+  'Decline',
+  'Mark as done',
+  'Report a problem',
+  "Confirm it's done",
+  'Cancel gig',
+  'Edit gig',
+  'Edit and reopen',
+  /^Chat with/,
+];
+
+let alert: jest.SpyInstance;
+const navigation: any = { navigate: jest.fn(), goBack: jest.fn() };
+
+beforeEach(() => {
+  jest.clearAllMocks();
+  jest.spyOn(console, 'log').mockImplementation(() => {});
+  alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+});
+
+async function open(as: 'ann' | 'ben' | 'cat', changes: object = {}) {
+  await AsyncStorage.setItem('user', JSON.stringify({ id: as }));
+  mockApi.get.mockResolvedValue({ data: { success: true, order: { ...ORDER, ...changes } } });
+  render(<OrderDetailScreen navigation={navigation} route={{ params: { orderId: 'o1' } } as any} />);
+  await waitFor(() => screen.getByText('Carry boxes'));
+  await act(async () => {});
+}
+const visibleActions = () => ACTIONS.filter((label) => screen.queryByText(label)).map(String);
+
+/** Press a button of the last native alert, which the test renderer can't show. */
+async function answerAlert(label: string) {
+  const buttons = alert.mock.calls[alert.mock.calls.length - 1][2];
+  await act(async () => buttons.find((b: any) => b.text === label).onPress());
+}
+
+describe('Buttons shown', () => {
+  const REQUEST = { cancelRequestedAt: NOW };
+  const DECLINED = { cancelRequestedAt: NOW, cancelDeclinedAt: NOW };
+  const DONE = { doneAt: NOW };
+  const DISPUTED = { doneAt: NOW, disputedAt: NOW };
+
+  it.each<[string, 'ann' | 'ben' | 'cat', object, Array<string | RegExp>]>([
+    ['requester, unpaid', 'ann', { ...OPEN, paymentStatus: 'REQUIRES_PAYMENT' }, ['Pay $20.00 to publish', 'Cancel gig', 'Edit gig']],
+    ['requester, paid and waiting', 'ann', OPEN, ['Cancel gig', 'Edit gig']],
+    ['stranger, open task', 'cat', OPEN, ['Accept for $20']],
+    ['requester, accepted', 'ann', {}, ["Confirm it's done", 'Cancel gig', /^Chat with/]],
+    ['helper, accepted', 'ben', {}, ['Mark as done', 'Cancel gig', /^Chat with/]],
+    ['requester, asked to cancel', 'ann', REQUEST, ["Confirm it's done", /^Chat with/]],
+    ['helper, asked to cancel', 'ben', REQUEST, ['Agree to cancel', 'Decline', /^Chat with/]],
+    ['requester, cancellation declined', 'ann', DECLINED, ["Confirm it's done", /^Chat with/]],
+    ['helper, cancellation declined', 'ben', DECLINED, ['Cancel gig', /^Chat with/]],
+    ['requester, work done', 'ann', DONE, ['Report a problem', "Confirm it's done", /^Chat with/]],
+    ['helper, work done', 'ben', DONE, ['Cancel gig', /^Chat with/]],
+    ['requester, problem reported', 'ann', DISPUTED, ["Confirm it's done", /^Chat with/]],
+    ['requester, completed', 'ann', { status: 'COMPLETED', paymentStatus: 'PAID_OUT' }, []],
+    ['requester, cancelled and refunded', 'ann', { status: 'CANCELLED', paymentStatus: 'REFUNDED' }, []],
+  ])('%s', async (_, as, changes, expected) => {
+    await open(as, changes);
+    expect(visibleActions()).toEqual(expected.map(String));
+  });
+});
+
+describe('Actions', () => {
+  it('tells the helper what they earn after the 15% fee', async () => {
+    await open('cat', OPEN);
+    expect(screen.getByText(/The helper receives \$17\.00/)).toBeTruthy();
+  });
+
+  it('pays for this order', async () => {
+    (payForOrder as jest.Mock).mockResolvedValue('canceled');
+    await open('ann', { ...OPEN, paymentStatus: 'REQUIRES_PAYMENT' });
+    await act(async () => fireEvent.press(screen.getByText('Pay $20.00 to publish')));
+    expect(payForOrder).toHaveBeenCalledWith('o1');
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('releases the money only after a confirmation', async () => {
+    mockApi.post.mockResolvedValue({ data: { success: true } });
+    await open('ann');
+    fireEvent.press(screen.getByText("Confirm it's done"));
+    expect(mockApi.post).not.toHaveBeenCalled();
+    await answerAlert('Complete');
+    expect(mockApi.post).toHaveBeenCalledWith('/orders/o1/complete');
+  });
+
+  it('offers payout setup when a helper has none', async () => {
+    mockApi.post.mockRejectedValue({ response: { data: { error: 'PAYOUTS_NOT_SET_UP' } } });
+    await open('cat', OPEN);
+    fireEvent.press(screen.getByText('Accept for $20'));
+    await answerAlert('Accept');
+    expect(promptPayoutSetup).toHaveBeenCalled();
+  });
+
+  it('declining a cancellation sends "decline"', async () => {
+    mockApi.post.mockResolvedValue({ data: { success: true } });
+    await open('ben', { cancelRequestedAt: NOW });
+    fireEvent.press(screen.getByText('Decline'));
+    await answerAlert('Decline');
+    expect(mockApi.post).toHaveBeenCalledWith('/orders/o1/cancel-request/decline');
+  });
+
+  it('can edit a task that was posted without a description', async () => {
+    mockApi.put.mockResolvedValue({ data: { success: true } });
+    await open('ann', { ...OPEN, description: null });
+    fireEvent.press(screen.getByText('Edit gig'));
+    await act(async () => fireEvent.press(screen.getByText('Save changes')));
+    expect(mockApi.put).toHaveBeenCalledWith('/orders/o1', {
+      title: 'Carry boxes',
+      description: '',
+      rewardAmount: 20,
+    });
+  });
+});
