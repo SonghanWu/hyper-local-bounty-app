@@ -2,6 +2,7 @@ import {
   Controller,
   Get,
   Param,
+  ParseUUIDPipe,
   UseGuards,
   Request,
 } from '@nestjs/common';
@@ -18,7 +19,7 @@ export class ChatController {
    * GET /chat/:orderId/messages
    */
   @Get(':orderId/messages')
-  async getMessages(@Param('orderId') orderId: string, @Request() req) {
+  async getMessages(@Param('orderId', ParseUUIDPipe) orderId: string, @Request() req) {
     const userId = req.user.id;
     const messages = await this.chatService.getMessages(orderId, userId);
 

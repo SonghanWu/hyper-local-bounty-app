@@ -67,24 +67,31 @@ export class EmailVerificationService {
       throw new BadRequestException('No email address on this account');
     }
     const now = Date.now();
-    if (
-      !opts.ignoreCooldown &&
-      user.emailVerificationSentAt &&
-      now - new Date(user.emailVerificationSentAt).getTime() < RESEND_COOLDOWN_MS
-    ) {
+    const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+    // The cooldown check and the write are one statement, so parallel
+    // requests can't send several emails.
+    const claim = this.usersRepository
+      .createQueryBuilder()
+      .update(User)
+      .set({
+        emailVerificationCodeHash: this.hash(user.id, code),
+        emailVerificationExpiresAt: new Date(now + CODE_TTL_MS),
+        emailVerificationAttempts: 0,
+        emailVerificationSentAt: new Date(now),
+      })
+      .where('id = :id', { id: user.id });
+    if (!opts.ignoreCooldown) {
+      claim.andWhere(
+        '("emailVerificationSentAt" IS NULL OR "emailVerificationSentAt" <= :cutoff)',
+        { cutoff: new Date(now - RESEND_COOLDOWN_MS) },
+      );
+    }
+    if (!(await claim.execute()).affected) {
       throw new HttpException(
         'Please wait a minute before requesting another code',
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
-
-    const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
-    await this.usersRepository.update(user.id, {
-      emailVerificationCodeHash: this.hash(user.id, code),
-      emailVerificationExpiresAt: new Date(now + CODE_TTL_MS),
-      emailVerificationAttempts: 0,
-      emailVerificationSentAt: new Date(now),
-    });
 
     await this.mailService.send(
       user.email,
@@ -107,14 +114,25 @@ export class EmailVerificationService {
     if (new Date(user.emailVerificationExpiresAt).getTime() < Date.now()) {
       throw new BadRequestException('This code has expired. Request a new one.');
     }
-    if (user.emailVerificationAttempts >= MAX_ATTEMPTS) {
+    // Count the attempt before checking the code, in one statement: otherwise
+    // parallel guesses all read the old count and slip past the limit.
+    const attempt = await this.usersRepository
+      .createQueryBuilder()
+      .update(User)
+      .set({ emailVerificationAttempts: () => '"emailVerificationAttempts" + 1' })
+      .where('id = :id AND "emailVerificationCodeHash" = :hash', {
+        id: user.id,
+        hash: user.emailVerificationCodeHash,
+      })
+      .andWhere('"emailVerificationAttempts" < :max', { max: MAX_ATTEMPTS })
+      .execute();
+    if (!attempt.affected) {
       throw new BadRequestException('Too many wrong attempts. Request a new code.');
     }
 
     const expected = Buffer.from(user.emailVerificationCodeHash, 'hex');
     const actual = Buffer.from(this.hash(user.id, String(code ?? '').trim()), 'hex');
     if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
-      await this.usersRepository.increment({ id: user.id }, 'emailVerificationAttempts', 1);
       throw new BadRequestException('Incorrect code');
     }
 

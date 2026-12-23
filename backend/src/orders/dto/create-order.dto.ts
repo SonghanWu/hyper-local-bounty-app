@@ -1,16 +1,21 @@
-import { IsString, IsNumber, IsNotEmpty, IsOptional, Min, Max } from 'class-validator';
+import { IsNumber, IsOptional, Min, Max } from 'class-validator';
+import { CleanText } from '../../common/clean-text.decorator';
+
+export const TITLE_MAX = 100;
+export const DESCRIPTION_MAX = 1000;
+export const REWARD_MAX_USD = 10000;
 
 export class CreateOrderDto {
-  @IsString()
-  @IsNotEmpty()
+  @CleanText({ min: 1, max: TITLE_MAX })
   title: string;
 
-  @IsString()
   @IsOptional()
+  @CleanText({ max: DESCRIPTION_MAX })
   description?: string;
 
-  @IsNumber()
+  @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)
+  @Max(REWARD_MAX_USD)
   rewardAmount: number;
 
   @IsNumber()

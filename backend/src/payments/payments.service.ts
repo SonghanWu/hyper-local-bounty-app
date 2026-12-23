@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager } from 'typeorm';
+import { isUUID } from 'class-validator';
 import { User } from '../users/user.entity';
 import { Order, OrderPaymentStatus } from '../orders/order.entity';
 import { FakeStripeGateway, PaymentGateway, StripeGateway } from './stripe-gateway';
@@ -101,10 +102,30 @@ export class PaymentsService implements OnModuleInit {
 
   private async ensureCustomer(user: User): Promise<string> {
     if (user.stripeCustomerId) return user.stripeCustomerId;
-    const id = await this.gw.createCustomer(user.email, user.name, user.id);
-    await this.dataSource.getRepository(User).update(user.id, { stripeCustomerId: id });
-    user.stripeCustomerId = id;
-    return id;
+    return this.createOnce(user.id, 'stripeCustomerId', () =>
+      this.gw.createCustomer(user.email, user.name, user.id),
+    );
+  }
+
+  /**
+   * Create a Stripe object for a user and store its id, holding the user row
+   * so parallel requests share one object instead of each creating their own.
+   */
+  private createOnce(
+    userId: string,
+    column: 'stripeCustomerId' | 'stripeAccountId',
+    create: () => Promise<string>,
+  ): Promise<string> {
+    return this.dataSource.transaction(async (manager) => {
+      const user = await manager.findOne(User, {
+        where: { id: userId },
+        lock: { mode: 'pessimistic_write' },
+      });
+      if (user[column]) return user[column];
+      const id = await create();
+      await manager.update(User, userId, { [column]: id });
+      return id;
+    });
   }
 
   /** Creates (or re-fetches) the PaymentIntent for an unpaid order. */
@@ -113,12 +134,25 @@ export class PaymentsService implements OnModuleInit {
       throw new BadRequestException('This order does not need a payment');
     }
     const customerId = await this.ensureCustomer(requester);
-    const pi = await this.gw.createPaymentIntent({
-      amountCents: toCents(order.rewardAmount),
-      customerId,
-      orderId: order.id,
-      requesterId: requester.id,
-    });
+    // Reuse the stored PaymentIntent: Stripe forgets idempotency keys after
+    // about a day, and a second intent would let one order be paid twice.
+    const pi = order.paymentIntentId
+      ? await this.gw.getPaymentIntent(order.paymentIntentId)
+      : {
+          ...(await this.gw.createPaymentIntent({
+            amountCents: toCents(order.rewardAmount),
+            customerId,
+            orderId: order.id,
+            requesterId: requester.id,
+          })),
+          status: 'requires_payment_method',
+          chargeId: null,
+        };
+    if (pi.status === 'succeeded') {
+      // Paid already, but the webhook is late or got lost: catch up now.
+      await this.markPaid(order.id, pi.id, pi.chargeId);
+      throw new BadRequestException('This order is already paid. Reopen it to see the update.');
+    }
     if (order.paymentIntentId !== pi.id) {
       await this.dataSource.getRepository(Order).update(order.id, { paymentIntentId: pi.id });
     }
@@ -137,11 +171,33 @@ export class PaymentsService implements OnModuleInit {
       order.stripeRefundId = await this.gw.refundPaymentIntent(order.paymentIntentId, order.id);
       order.paymentStatus = OrderPaymentStatus.REFUNDED;
     } else if (order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT && order.paymentIntentId) {
-      await this.gw.cancelPaymentIntent(order.paymentIntentId);
-      order.paymentStatus = OrderPaymentStatus.CANCELLED;
+      await this.voidUnpaidOrder(order);
     } else if (order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT) {
       order.paymentStatus = OrderPaymentStatus.CANCELLED;
     }
+  }
+
+  /**
+   * Cancel the PaymentIntent of an order we believe is unpaid. Stripe refuses
+   * if the payment went through and only the webhook is missing; then the
+   * requester gets a refund instead of an error.
+   */
+  private async voidUnpaidOrder(order: Order): Promise<void> {
+    try {
+      await this.gw.cancelPaymentIntent(order.paymentIntentId);
+    } catch (error) {
+      const { status } = await this.gw.getPaymentIntent(order.paymentIntentId);
+      if (status === 'succeeded') {
+        order.stripeRefundId = await this.gw.refundPaymentIntent(order.paymentIntentId, order.id);
+        order.paymentStatus = OrderPaymentStatus.REFUNDED;
+        return;
+      }
+      if (status === 'processing') {
+        throw new BadRequestException('Your payment is still processing. Try again in a minute.');
+      }
+      if (status !== 'canceled') throw error;
+    }
+    order.paymentStatus = OrderPaymentStatus.CANCELLED;
   }
 
   // ── Helper side ─────────────────────────────────────────────────────
@@ -193,11 +249,11 @@ export class PaymentsService implements OnModuleInit {
   }
 
   async startOnboarding(user: User): Promise<string> {
-    let accountId = user.stripeAccountId;
-    if (!accountId) {
-      accountId = await this.gw.createExpressAccount(user.email, user.id);
-      await this.dataSource.getRepository(User).update(user.id, { stripeAccountId: accountId });
-    }
+    const accountId =
+      user.stripeAccountId ??
+      (await this.createOnce(user.id, 'stripeAccountId', () =>
+        this.gw.createExpressAccount(user.email, user.id),
+      ));
     return this.gw.createAccountLink(accountId, this.onboardingRefreshUrl, this.onboardingReturnUrl);
   }
 
@@ -242,7 +298,7 @@ export class PaymentsService implements OnModuleInit {
   }
 
   private async markPaid(orderId: string | undefined, paymentIntentId: string, chargeId: string | null) {
-    if (!orderId) return;
+    if (!isUUID(orderId)) return;
     let paidOrder: Order | null = null;
     let refundLateCancel = false;
     await this.dataSource.transaction(async (manager) => {

@@ -17,6 +17,7 @@ import { RootStackParamList } from '../navigation/types';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../services/api';
 import { payForOrder, promptPayoutSetup } from '../services/payments';
+import { handleEmailNotVerified } from '../utils/verifyEmail';
 import { showSafetyMenu } from '../utils/safety';
 import websocketService from '../services/websocket.service';
 import geofencingService from '../services/geofencing.service';
@@ -160,7 +161,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
           } catch (error: any) {
             if (error.response?.data?.error === 'PAYOUTS_NOT_SET_UP') {
               promptPayoutSetup();
-            } else {
+            } else if (!handleEmailNotVerified(error, navigation)) {
               Alert.alert(
                 'Error',
                 error.response?.data?.message || 'Failed to accept order'

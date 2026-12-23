@@ -11,11 +11,7 @@ export interface LocationUpdate {
 
 export interface NearbyUser {
   member: string;
-  distance: string;
-  coordinates: {
-    latitude: string;
-    longitude: string;
-  };
+  distance: string; // meters, rounded up to 100
 }
 
 export interface NearbyUsersResponse {

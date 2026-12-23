@@ -9,6 +9,8 @@ import { UsersService } from '../users/users.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import * as bcrypt from 'bcrypt';
+import { ModerationService } from '../moderation/moderation.service';
+import { LoginThrottleService } from './login-throttle.service';
 import { EmailVerificationService } from './email-verification.service';
 
 @Injectable()
@@ -17,10 +19,14 @@ export class AuthService {
     private usersService: UsersService,
     private jwtService: JwtService,
     private emailVerification: EmailVerificationService,
+    private moderationService: ModerationService,
+    private loginThrottle: LoginThrottleService,
   ) {}
 
   async register(registerDto: RegisterDto) {
     const { email, phone, password, name } = registerDto;
+
+    this.moderationService.assertClean(name);
 
     if (!email) {
       throw new BadRequestException('Email is required');
@@ -45,12 +51,15 @@ export class AuthService {
     const hashedPassword = await bcrypt.hash(password, 10);
 
     // Create user
-    const user = await this.usersService.create({
-      email,
-      phone,
-      password: hashedPassword,
-      name,
-    });
+    const user = await this.usersService
+      .create({ email, phone, password: hashedPassword, name })
+      .catch((error) => {
+        // Two sign-ups at once both pass the checks above; the index decides
+        if (error?.code === '23505') {
+          throw new ConflictException('Email or phone already registered');
+        }
+        throw error;
+      });
 
     // Send the verification code (never blocks sign-up)
     const { devCode } = await this.emailVerification.onRegistered(user);
@@ -65,8 +74,9 @@ export class AuthService {
     };
   }
 
-  async login(loginDto: LoginDto) {
+  async login(loginDto: LoginDto, ip: string) {
     const { identifier, password } = loginDto;
+    await this.loginThrottle.assertAllowed(identifier, ip);
 
     // Find user by email or phone
     let user = await this.usersService.findByEmail(identifier.trim().toLowerCase());
@@ -78,12 +88,14 @@ export class AuthService {
     }
 
     if (!user) {
+      await this.loginThrottle.recordFailure(identifier, ip);
       throw new UnauthorizedException('Invalid credentials');
     }
 
     // Verify password
     const isPasswordValid = await bcrypt.compare(password, user.password);
     if (!isPasswordValid) {
+      await this.loginThrottle.recordFailure(identifier, ip);
       throw new UnauthorizedException('Invalid credentials');
     }
 

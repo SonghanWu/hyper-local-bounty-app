@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback } from 'react';
-import { View, StyleSheet, ActivityIndicator, TouchableOpacity, Text } from 'react-native';
+import { View, StyleSheet, ActivityIndicator, Alert, TouchableOpacity, Text } from 'react-native';
 import { GiftedChat, IMessage } from 'react-native-gifted-chat';
 import * as SecureStore from 'expo-secure-store';
 import { io, Socket } from 'socket.io-client';
@@ -172,7 +172,11 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
   const onSend = useCallback(
     (newMessages: IMessage[] = []) => {
       const message = newMessages[0];
-      if (!message || !socket) return;
+      if (!message) return;
+      if (!socket?.connected) {
+        Alert.alert('Message not sent', 'No connection. Please try again in a moment.');
+        return;
+      }
 
       // Send message via Socket.io
       socket.emit(
@@ -180,7 +184,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         { orderId, message: message.text },
         (response: any) => {
           if (response.error) {
-            console.error('Failed to send message:', response.error);
+            // e.g. blocked user or content filter: say so, or it looks sent
+            Alert.alert('Message not sent', response.error);
           } else {
             console.log('✅ Message sent successfully');
           }
@@ -206,10 +211,10 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         _id: userId,
         name: userName,
       }}
-      placeholder="Type a message..."
-      alwaysShowSend
-      showUserAvatar
-      renderUsernameOnMessage
+      textInputProps={{ placeholder: 'Type a message...', maxLength: 2000 }}
+      isSendButtonAlwaysVisible
+      isUserAvatarVisible
+      isUsernameVisible
     />
   );
 }

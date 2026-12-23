@@ -1,6 +1,6 @@
 const axios = require('axios');
 
-const API_URL = 'http://localhost:3000';
+const API_URL = process.env.BASE_URL || 'http://localhost:3000';
 
 // Test users
 const timestamp = Date.now();

@@ -14,6 +14,7 @@ import {
 import { NotificationsService } from '../notifications/notifications.service';
 import { ModerationService } from '../moderation/moderation.service';
 import { SafetyService, BLOCKED_USER_IDS_SQL } from '../safety/safety.service';
+import { UsersService } from '../users/users.service';
 import { PaymentsService } from '../payments/payments.service';
 
 @Injectable()
@@ -28,6 +29,7 @@ export class OrdersService {
     private moderationService: ModerationService,
     private safetyService: SafetyService,
     private paymentsService: PaymentsService,
+    private usersService: UsersService,
   ) {
     // A Stripe-paid order becomes visible only once the payment succeeds,
     // so that is when nearby helpers get notified.
@@ -54,20 +56,25 @@ export class OrdersService {
       // Real money: the order waits for the requester's card payment and is
       // hidden from helpers until Stripe confirms it (see PaymentsService).
       this.paymentsService.assertRewardAllowed(createOrderDto.rewardAmount);
-      return this.ordersRepository.save(
-        this.ordersRepository.create({
-          ...createOrderDto,
-          requesterId: userId,
-          status: OrderStatus.PENDING,
-          escrowedAmount: 0,
-          paymentStatus: OrderPaymentStatus.REQUIRES_PAYMENT,
-        }),
-      );
+      return this.dataSource.transaction(async (manager) => {
+        await this.usersService.lockActiveUser(manager, userId);
+        return manager.save(
+          Order,
+          manager.create(Order, {
+            ...createOrderDto,
+            requesterId: userId,
+            status: OrderStatus.PENDING,
+            escrowedAmount: 0,
+            paymentStatus: OrderPaymentStatus.REQUIRES_PAYMENT,
+          }),
+        );
+      });
     }
 
     // Create the order and hold its reward in escrow atomically, so a
     // requester can never post more rewards than they can actually pay.
     const savedOrder = await this.dataSource.transaction(async (manager) => {
+      await this.usersService.lockActiveUser(manager, userId);
       const order = await manager.save(
         Order,
         manager.create(Order, {
@@ -174,6 +181,25 @@ export class OrdersService {
     return order;
   }
 
+  /**
+   * An order as seen by one user. The two people involved always see it.
+   * Anyone else sees it only while it is up for grabs, matching what
+   * findNearbyOrders lists; otherwise it looks like it doesn't exist.
+   */
+  async findOrderForViewer(orderId: string, viewerId: string): Promise<Order> {
+    const order = await this.findOrderById(orderId);
+    if (order.requesterId === viewerId || order.helperId === viewerId) return order;
+
+    const isOpen =
+      order.status === OrderStatus.PENDING &&
+      (order.paymentStatus === OrderPaymentStatus.NOT_REQUIRED ||
+        order.paymentStatus === OrderPaymentStatus.PAID);
+    if (!isOpen || (await this.safetyService.isBlockedEitherWay(order.requesterId, viewerId))) {
+      throw new NotFoundException('This order is no longer available');
+    }
+    return order;
+  }
+
   async findOrdersByUser(userId: string): Promise<Order[]> {
     return await this.ordersRepository.find({
       where: [{ requesterId: userId }, { helperId: userId }],
@@ -216,6 +242,8 @@ export class OrdersService {
         throw new BadRequestException('You cannot accept this order');
       }
 
+      await this.usersService.lockActiveUser(queryRunner.manager, helperId);
+
       // Check if user already has the order
       if (order.helperId === helperId) {
         throw new BadRequestException('You have already accepted this order');
@@ -230,7 +258,8 @@ export class OrdersService {
       // Update order status
       order.status = OrderStatus.ACCEPTED;
       order.helperId = helperId;
-      order.acceptedAt = new Date();
+      // Database time, so it compares correctly with chat_messages.createdAt
+      order.acceptedAt = (() => 'CURRENT_TIMESTAMP') as any;
 
       await queryRunner.manager.save(order);
       await queryRunner.commitTransaction();

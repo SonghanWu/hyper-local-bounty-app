@@ -9,7 +9,12 @@ import {
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
+import { isUUID } from 'class-validator';
 import { ChatService } from './chat.service';
+import { UsersService } from '../users/users.service';
+import { cleanText } from '../common/clean-text.decorator';
+
+const MESSAGE_MAX = 2000;
 
 interface JoinChatPayload {
   orderId: string;
@@ -41,6 +46,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
   constructor(
     private jwtService: JwtService,
     private chatService: ChatService,
+    private usersService: UsersService,
   ) {}
 
   async handleConnection(client: Socket) {
@@ -64,6 +70,13 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       client.data.userId = userId;
 
       console.log(`✅ User ${userId} connected to chat namespace`);
+
+      // The token outlives a deleted account. Checked after userId is set, so
+      // events the client sends right after connecting aren't refused.
+      const user = await this.usersService.findById(userId);
+      if (!user || user.deletedAt) {
+        client.disconnect();
+      }
     } catch (error) {
       console.error('Chat WebSocket authentication failed:', error.message);
       client.disconnect();
@@ -74,6 +87,26 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     const userId = client.data.userId;
     if (userId) {
       console.log(`❌ User ${userId} disconnected from chat namespace`);
+    }
+  }
+
+  /**
+   * Send an event to the current participants in a room. A helper who withdrew
+   * may still have a socket in it, so those sockets are removed first.
+   */
+  private async emitToParticipants(
+    orderId: string,
+    participants: string[],
+    event: string,
+    payload: unknown,
+    exceptSocketId?: string,
+  ) {
+    for (const socket of await this.server.in(orderId).fetchSockets()) {
+      if (!participants.includes(socket.data.userId)) {
+        socket.leave(orderId);
+      } else if (socket.id !== exceptSocketId) {
+        socket.emit(event, payload);
+      }
     }
   }
 
@@ -91,11 +124,11 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       return { error: 'Unauthorized' };
     }
 
-    const { orderId } = data;
+    const { orderId } = data ?? ({} as any);
 
     try {
       // Verify user has access to this chat
-      const hasAccess = await this.chatService.canAccessChat(orderId, userId);
+      const hasAccess = !!(await this.chatService.getParticipants(orderId, userId));
 
       if (!hasAccess) {
         return {
@@ -131,7 +164,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       return { error: 'Unauthorized' };
     }
 
-    const { orderId } = data;
+    const { orderId } = data ?? ({} as any);
 
     try {
       client.leave(orderId);
@@ -161,11 +194,18 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       return { error: 'Unauthorized' };
     }
 
-    const { orderId, message } = data;
+    const { orderId, message } = data ?? ({} as any);
 
     // Validate message
-    if (!message || !message.trim()) {
+    if (!isUUID(orderId)) {
+      return { error: 'Invalid order' };
+    }
+    const text = cleanText(message);
+    if (typeof text !== 'string' || !text) {
       return { error: 'Message cannot be empty' };
+    }
+    if (text.length > MESSAGE_MAX) {
+      return { error: `Messages can be at most ${MESSAGE_MAX} characters` };
     }
 
     try {
@@ -173,14 +213,16 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       const savedMessage = await this.chatService.saveMessage(
         orderId,
         userId,
-        message.trim(),
+        text,
       );
 
-      // Broadcast message to all users in the room
-      this.server.to(orderId).emit('new_message', {
+      const participants = (await this.chatService.getParticipants(orderId, userId)) ?? [];
+      const sender = await this.usersService.findById(userId);
+      await this.emitToParticipants(orderId, participants, 'new_message', {
         id: savedMessage.id,
         orderId: savedMessage.orderId,
         senderId: savedMessage.senderId,
+        senderName: sender?.name,
         message: savedMessage.message,
         createdAt: savedMessage.createdAt,
       });
@@ -212,14 +254,20 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
       return { error: 'Unauthorized' };
     }
 
-    const { orderId, isTyping } = data;
+    const { orderId, isTyping } = data ?? ({} as any);
 
     try {
-      // Broadcast typing status to other users in the room (exclude sender)
-      client.to(orderId).emit('user_typing', {
-        userId,
-        isTyping,
-      });
+      const participants = await this.chatService.getParticipants(orderId, userId);
+      if (!participants) {
+        return { error: 'You do not have access to this chat' };
+      }
+      await this.emitToParticipants(
+        orderId,
+        participants,
+        'user_typing',
+        { userId, isTyping: !!isTyping },
+        client.id,
+      );
 
       return { success: true };
     } catch (error) {

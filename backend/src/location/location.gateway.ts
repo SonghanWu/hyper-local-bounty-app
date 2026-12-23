@@ -13,6 +13,8 @@ import { RedisService } from '../redis/redis.service';
 import { JwtService } from '@nestjs/jwt';
 import { UsersService } from '../users/users.service';
 
+const MAX_NEARBY_USERS_RADIUS = 10000; // meters
+
 interface LocationUpdatePayload {
   latitude: number;
   longitude: number;
@@ -59,6 +61,12 @@ export class LocationGateway
       client.join(userId);
 
       console.log(`✅ User ${userId} connected via WebSocket`);
+
+      // The token outlives a deleted account
+      const user = await this.usersService.findById(userId);
+      if (!user || user.deletedAt) {
+        client.disconnect();
+      }
     } catch (error) {
       console.error('WebSocket authentication failed:', error.message);
       client.disconnect();
@@ -113,7 +121,7 @@ export class LocationGateway
       return { error: 'Unauthorized' };
     }
 
-    const { latitude, longitude } = data;
+    const { latitude, longitude } = data ?? ({} as any);
 
     // Validate coordinates
     if (
@@ -161,20 +169,26 @@ export class LocationGateway
       return { error: 'Unauthorized' };
     }
 
-    const { latitude, longitude, radius = 500 } = data;
+    const { latitude, longitude, radius = 500 } = data ?? ({} as any);
+    if (![latitude, longitude, radius].every(Number.isFinite)) {
+      return { error: 'Invalid coordinates' };
+    }
 
     try {
       const nearbyUsers = await this.redisService.getNearbyUsers(
         longitude,
         latitude,
-        radius,
+        Math.min(radius, MAX_NEARBY_USERS_RADIUS),
       );
 
-      // Filter out the requesting user
-      // nearbyUsers is an array of objects with member, distance, coordinates
-      const filteredUsers = (nearbyUsers as any[]).filter(
-        (user: any) => user.member !== userId,
-      );
+      // Other people's exact position stays on the server: no coordinates, and
+      // the distance is rounded up to 100 m.
+      const filteredUsers = (nearbyUsers as any[])
+        .filter((user: any) => user.member !== userId)
+        .map((user: any) => ({
+          member: user.member,
+          distance: String(Math.max(1, Math.ceil(parseFloat(user.distance) / 100)) * 100),
+        }));
 
       return {
         success: true,
