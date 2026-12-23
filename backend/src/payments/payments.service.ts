@@ -64,8 +64,10 @@ export class PaymentsService implements OnModuleInit {
     }
     const key = this.config.get<string>('STRIPE_SECRET_KEY');
     const webhookSecret = this.config.get<string>('STRIPE_WEBHOOK_SECRET');
-    if (!key || !webhookSecret) {
-      throw new Error('PAYMENTS_MODE=stripe needs STRIPE_SECRET_KEY and STRIPE_WEBHOOK_SECRET');
+    if (!key || !webhookSecret || !this.publishableKey) {
+      throw new Error(
+        'PAYMENTS_MODE=stripe needs STRIPE_SECRET_KEY, STRIPE_WEBHOOK_SECRET and STRIPE_PUBLISHABLE_KEY',
+      );
     }
     if (isProd && key.startsWith('sk_test_')) {
       this.logger.warn('Production is running with a Stripe TEST key');
