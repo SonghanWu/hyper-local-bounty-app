@@ -69,8 +69,8 @@ async function run() {
     return;
   }
   check(
-    config.minRewardUsd === 10 && config.maxRewardUsd === 200 && config.minPayoutUsd === 50 && config.platformFeePercentage === 10,
-    'Config exposes $10 minimum, $200 maximum, $50 payout threshold and 10% fee',
+    config.minRewardUsd === 10 && config.maxRewardUsd === 200 && config.minPayoutUsd === 25 && config.platformFeePercentage === 15,
+    'Config exposes $10 minimum, $200 maximum, $25 payout threshold and 15% fee',
   );
 
   const alice = await register('Alice');

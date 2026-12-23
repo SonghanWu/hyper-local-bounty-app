@@ -31,7 +31,7 @@ const CHARGEBACK_HOLD =
  *   complete     → reward minus platform fee is transferred to the helper's
  *                  Stripe Express account
  *   1st of month → each helper's Stripe balance is paid out to their bank if
- *                  it reaches MIN_PAYOUT_USD (default $50); smaller balances
+ *                  it reaches MIN_PAYOUT_USD (default $25); smaller balances
  *                  roll over. Stripe charges per active account per month and
  *                  per payout, so batching keeps small tasks from losing
  *                  money, and money still in the helper's balance can be
@@ -64,10 +64,10 @@ export class PaymentsService implements OnModuleInit {
     private readonly dataSource: DataSource,
   ) {
     this.enabled = config.get<string>('PAYMENTS_MODE') === 'stripe';
-    this.feePercentage = Number(config.get<string>('PLATFORM_FEE_PERCENTAGE') ?? 10);
+    this.feePercentage = Number(config.get<string>('PLATFORM_FEE_PERCENTAGE') ?? 15);
     this.minRewardCents = toCents(config.get<string>('MIN_REWARD_USD') ?? '10');
     this.maxRewardCents = toCents(config.get<string>('MAX_REWARD_USD') ?? '200');
-    this.minPayoutCents = toCents(config.get<string>('MIN_PAYOUT_USD') ?? '50');
+    this.minPayoutCents = toCents(config.get<string>('MIN_PAYOUT_USD') ?? '25');
     this.publishableKey = config.get<string>('STRIPE_PUBLISHABLE_KEY');
     this.onboardingReturnUrl =
       config.get<string>('STRIPE_CONNECT_RETURN_URL') ?? 'https://pin-gig.com/payouts/done';

@@ -26,17 +26,17 @@ function setup(helpers: Array<{ id: string; stripeAccountId: string }>, env: Rec
 }
 
 describe('Monthly helper payouts', () => {
-  it('pays out balances of at least $50 and rolls smaller ones over', async () => {
+  it('pays out balances of at least $25 and rolls smaller ones over', async () => {
     const { service, gateway } = setup([
       { id: 'h1', stripeAccountId: 'acct_big' },
       { id: 'h2', stripeAccountId: 'acct_small' },
     ]);
     gateway.balances.set('acct_big', 6300);
-    gateway.balances.set('acct_small', 4999);
+    gateway.balances.set('acct_small', 2499);
 
     expect(await service.payOutHelpers(new Date('2027-01-01T05:00:00Z'))).toEqual({ paid: 1, failed: 0 });
     expect(gateway.payouts).toEqual([{ accountId: 'acct_big', amount: 6300 }]);
-    expect(gateway.balances.get('acct_small')).toBe(4999);
+    expect(gateway.balances.get('acct_small')).toBe(2499);
   });
 
   it('pays each helper once per month even if the sweep runs again', async () => {
@@ -88,7 +88,7 @@ describe('Chargebacks after the helper was paid', () => {
     await service.repayHelperAfterReversal(manager, order);
     expect(order.stripeTransferReversalId).toBeNull();
     expect(order.stripeTransferId).not.toBe('tr_1');
-    expect(gateway.transfers).toEqual([{ amount: 1800, destination: 'acct_1', orderId: ORDER_ID }]);
+    expect(gateway.transfers).toEqual([{ amount: 1700, destination: 'acct_1', orderId: ORDER_ID }]);
   });
 
   it('reports failure instead of throwing when Stripe refuses the reversal', async () => {
