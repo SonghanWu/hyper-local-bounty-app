@@ -93,9 +93,19 @@ describe('Chargebacks after the helper was paid', () => {
 
   it('reports failure instead of throwing when Stripe refuses the reversal', async () => {
     const { service, gateway } = setup([]);
-    jest.spyOn(gateway, 'reverseTransfer').mockRejectedValue(new Error('insufficient funds'));
+    jest
+      .spyOn(gateway, 'reverseTransfer')
+      .mockRejectedValue(Object.assign(new Error('insufficient funds'), { type: 'StripeInvalidRequestError' }));
     const order = paidOutOrder();
     expect(await service.reverseHelperTransfer(order)).toBe(false);
     expect(order.stripeTransferReversalId).toBeNull();
+  });
+
+  it('throws on a temporary Stripe error so the webhook is retried', async () => {
+    const { service, gateway } = setup([]);
+    jest
+      .spyOn(gateway, 'reverseTransfer')
+      .mockRejectedValue(Object.assign(new Error('timeout'), { type: 'StripeConnectionError' }));
+    await expect(service.reverseHelperTransfer(paidOutOrder())).rejects.toThrow('timeout');
   });
 });

@@ -264,6 +264,11 @@ export class PaymentsService implements OnModuleInit {
     const feeCents = this.feeCents(amountCents);
     const netCents = amountCents - feeCents;
     const chargeId = order.stripeChargeId ?? (await this.gw.getLatestChargeId(order.paymentIntentId));
+    // Accounts made before monthly payouts still pay out automatically; switch
+    // them before money arrives so it waits in their balance.
+    await this.gw.setManualPayouts(helper.stripeAccountId).catch((error) =>
+      this.logger.error(`Could not switch ${helper.stripeAccountId} to manual payouts: ${error.message}`),
+    );
     order.stripeTransferId = await this.gw.createTransfer({
       amountCents: netCents,
       destinationAccountId: helper.stripeAccountId,
@@ -278,8 +283,10 @@ export class PaymentsService implements OnModuleInit {
   /**
    * Take the helper's share back while the requester's bank reviews a
    * chargeback. Works while the money is still in the helper's Stripe balance
-   * (it is paid out monthly). Returns false if Stripe refused, for example
-   * because the balance was already paid out.
+   * (it is paid out monthly). Returns false if Stripe refused for good, for
+   * example because the balance was already paid out. Temporary errors
+   * (network, rate limit, Stripe outage) are thrown so the webhook fails and
+   * Stripe sends it again.
    */
   async reverseHelperTransfer(order: Order): Promise<boolean> {
     if (!order.stripeTransferId || order.stripeTransferReversalId) return false;
@@ -287,6 +294,8 @@ export class PaymentsService implements OnModuleInit {
       order.stripeTransferReversalId = await this.gw.reverseTransfer(order.stripeTransferId, order.id);
       return true;
     } catch (error) {
+      const refused = error?.type === 'StripeInvalidRequestError' || error?.type === 'StripeCardError';
+      if (!refused) throw error;
       this.logger.error(`Could not reverse transfer for order ${order.id}: ${error.message}`);
       return false;
     }
@@ -341,6 +350,7 @@ export class PaymentsService implements OnModuleInit {
   }
 
   async startOnboarding(user: User): Promise<string> {
+    if (user.stripeAccountId) await this.gw.setManualPayouts(user.stripeAccountId);
     const accountId =
       user.stripeAccountId ??
       (await this.createOnce(user.id, 'stripeAccountId', () =>
