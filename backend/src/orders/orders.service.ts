@@ -73,6 +73,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private payoutsDoneFor: string | null = null;
   /** Settles disputes automatically when configured (see makeDisputeJudge). */
   disputeJudge: DisputeJudge | null = makeDisputeJudge();
+  /** Orders whose failed review the team was already told about. */
+  private readonly reportedReviewFailures = new Set<string>();
   /** Orders the team was already told about, so a retry doesn't mail them again. */
   private readonly reportedPayouts = new Set<string>();
 
@@ -142,6 +144,13 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         // Let a later sweep try again.
         await this.ordersRepository.update(order.id, { aiReviewedAt: null });
         this.logger.error(`AI dispute review failed for order ${order.id}: ${error.message}`);
+        if (!this.reportedReviewFailures.has(order.id)) {
+          this.reportedReviewFailures.add(order.id);
+          this.mailTeam(
+            'Automatic dispute review failed',
+            `The automatic review of order ${order.id} ("${order.title}") failed: ${error.message}\n\nIt is retried on every sweep. To settle it by hand: node dist/scripts/resolve-dispute.js ${order.id} refund|payout`,
+          );
+        }
       }
     }
   }
