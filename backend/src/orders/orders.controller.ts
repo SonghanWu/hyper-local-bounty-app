@@ -5,11 +5,13 @@ import {
   Put,
   Body,
   Param,
+  ParseEnumPipe,
   ParseUUIDPipe,
   Query,
   UseGuards,
 } from '@nestjs/common';
-import { OrdersService } from './orders.service';
+import { CancelAnswer, OrdersService } from './orders.service';
+import { OrderStatus } from './order.entity';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
 import { NearbyOrdersDto } from './dto/nearby-orders.dto';
@@ -97,9 +99,23 @@ export class OrdersController {
     const order = await this.ordersService.cancelOrder(id, user.id);
     return {
       success: true,
-      message: 'Order cancelled',
+      message:
+        order.status === OrderStatus.ACCEPTED
+          ? 'Cancellation requested. Your helper has 48 hours to respond.'
+          : 'Order cancelled',
       order,
     };
+  }
+
+  /** The helper agrees to (or refuses) the requester's cancellation. */
+  @Post(':id/cancel-request/:answer')
+  async answerCancelRequest(
+    @Param('id', ParseUUIDPipe) id: string,
+    @Param('answer', new ParseEnumPipe(CancelAnswer)) answer: CancelAnswer,
+    @CurrentUser() user: User,
+  ) {
+    const order = await this.ordersService.answerCancelRequest(id, user.id, answer);
+    return { success: true, order };
   }
 
   @Put(':id')

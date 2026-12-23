@@ -7,9 +7,11 @@
  */
 const axios = require('axios');
 const { createHash } = require('crypto');
+const { execSync } = require('child_process');
 const io = require('socket.io-client');
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
+const DB = process.env.DB_NAME || 'bounty_db';
 const ts = Date.now();
 const LAT = 41.2033;
 const LNG = -77.1945;
@@ -235,9 +237,14 @@ async function concurrency() {
   o = await liveOrder(a, 10);
   const h = helpers[0];
   await call('post', `/orders/${o.id}/accept`, h);
-  rs = await Promise.all([call('post', `/orders/${o.id}/complete`, a), call('post', `/orders/${o.id}/cancel`, a)]);
-  let after = await getOrder(a, o.id);
-  check(rs.filter(ok).length === 1, 'Complete and cancel at once → only one takes effect', rs.map((r) => r.status));
+  await call('post', `/orders/${o.id}/cancel`, a);
+  rs = await Promise.all([
+    call('post', `/orders/${o.id}/complete`, a),
+    call('post', `/orders/${o.id}/cancel-request/approve`, h),
+    call('post', `/orders/${o.id}/cancel-request/approve`, h),
+  ]);
+  const after = await getOrder(a, o.id);
+  check(rs.filter(ok).length === 1, 'Complete and agreed cancel at once → only one takes effect', rs.map((r) => r.status));
   if (stripe) check(!(after.stripeTransferId && after.stripeRefundId), 'An order is never both paid out and refunded');
 
   if (stripe) {
@@ -297,6 +304,70 @@ async function blocking() {
   check((await call('post', `/orders/${o.id}/accept`, b)).status >= 400, 'Blocked user cannot accept');
   const r = await call('post', '/reports', a, { orderId: '00000000-0000-4000-8000-000000000000', reason: 'SPAM' });
   check(r.status < 500, 'Reporting something that does not exist is not a 500', r.status);
+}
+
+async function cancelConsent() {
+  console.log('\n— Cancelling needs the helper once accepted');
+  const [a, h, c] = [await register('Cam'), await register('Hana'), await register('Cyd')];
+  await enablePayouts(h);
+  const cancel = (who, o) => call('post', `/orders/${o.id}/cancel`, who);
+  const answer = (who, o, x) => call('post', `/orders/${o.id}/cancel-request/${x}`, who);
+  const accepted = async () => {
+    const o = await liveOrder(a, 10);
+    await call('post', `/orders/${o.id}/accept`, h);
+    return o;
+  };
+  const refunded = (o) => o.status === 'CANCELLED' && (!stripe || o.paymentStatus === 'REFUNDED');
+
+  let o = await liveOrder(a, 10);
+  let r = await cancel(a, o);
+  check(refunded(r.data.order), 'Before anyone accepts, cancelling refunds right away');
+
+  o = await accepted();
+  check((await answer(h, o, 'approve')).status === 400, 'Nothing to answer without a request');
+  r = await cancel(a, o);
+  check(r.data.order?.status === 'ACCEPTED' && !!r.data.order.cancelRequestedAt, 'After acceptance, cancelling only asks the helper', r.data);
+  check((await cancel(a, o)).status === 400, 'Asking twice is refused');
+  check((await answer(a, o, 'approve')).status === 400, "The requester can't approve their own request");
+  check((await answer(c, o, 'approve')).status === 400, "A stranger can't approve it");
+  check((await answer(h, o, 'maybe')).status === 400, 'Unknown answers are refused');
+  r = await answer(h, o, 'approve');
+  check(refunded(r.data.order), 'The helper agrees → cancelled and refunded', r.data);
+
+  o = await accepted();
+  await cancel(a, o);
+  check(refunded((await cancel(h, o)).data.order), 'The helper backing out during a request counts as agreeing');
+
+  o = await accepted();
+  await cancel(a, o);
+  r = await answer(h, o, 'decline');
+  check(r.data.order?.status === 'ACCEPTED' && !!r.data.order.cancelDeclinedAt, 'The helper declines → order stays open');
+  check((await cancel(a, o)).status === 400, "The requester can't cancel after a decline");
+  check((await answer(h, o, 'decline')).status === 400, 'Declining twice is refused');
+  check(ok(await call('post', `/orders/${o.id}/complete`, a)), 'A declined order can still be completed and paid');
+
+  o = await accepted();
+  await cancel(a, o);
+  await answer(h, o, 'decline');
+  check(refunded((await cancel(h, o)).data.order), 'After declining, the helper can still back out → refunded');
+
+  o = await accepted();
+  await cancel(a, o);
+  // Unanswered for 48 hours: backdate the request, then ask again
+  const backdate = (id) =>
+    execSync(`docker exec bounty-postgres psql -U bounty_user -d ${DB} -c "UPDATE orders SET \\"cancelRequestedAt\\" = now() - interval '49 hours' WHERE id='${id}'"`);
+  backdate(o.id);
+  check((await answer(h, o, 'decline')).status === 400, 'It is too late to decline after 48 hours');
+  await cancel(a, o); // refused if the sweep got there first
+  check(refunded(await getOrder(a, o.id)), 'No answer for 48 hours → cancelled and refunded');
+  if (process.env.CANCEL_SWEEP_SECONDS) {
+    // Server started with a short sweep: it must happen without anyone asking
+    const o2 = await accepted();
+    await cancel(a, o2);
+    backdate(o2.id);
+    await wait(Number(process.env.CANCEL_SWEEP_SECONDS) * 1000 + 1500);
+    check(refunded(await getOrder(a, o2.id)), 'The sweep refunds unanswered requests by itself');
+  }
 }
 
 async function chat() {
@@ -369,7 +440,7 @@ async function run() {
   console.log('🧪 Security and edge-case tests');
   stripe = (await call('get', '/payments/config')).data.enabled;
   console.log(`Payments mode: ${stripe ? 'stripe (fake gateway)' : 'virtual'}`);
-  for (const t of [privacy, emailVerification, loginThrottle, inputs, concurrency, webhooks, blocking, chat]) {
+  for (const t of [privacy, emailVerification, loginThrottle, inputs, concurrency, webhooks, blocking, cancelConsent, chat]) {
     try {
       await t();
     } catch (e) {
