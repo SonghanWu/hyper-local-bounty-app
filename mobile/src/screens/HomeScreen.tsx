@@ -576,7 +576,7 @@ export default function HomeScreen({ navigation }: Props) {
               <Text style={styles.formLabel}>Reward Amount ($) *</Text>
               <TextInput
                 style={styles.formInput}
-                placeholder="e.g., 5"
+                placeholder={`e.g., ${payments?.enabled ? Math.max(payments.minRewardUsd, 15) : 5}`}
                 value={orderReward}
                 onChangeText={setOrderReward}
                 keyboardType="decimal-pad"
@@ -584,7 +584,7 @@ export default function HomeScreen({ navigation }: Props) {
 
               {payments?.enabled && (
                 <Text style={styles.feeNote}>
-                  Minimum ${payments.minRewardUsd}. You pay the reward now and it is held until the
+                  ${payments.minRewardUsd}–${payments.maxRewardUsd ?? 200}. You pay the reward now and it is held until the
                   task is done. The helper receives it minus PinGig's {payments.platformFeePercentage}% fee.
                 </Text>
               )}

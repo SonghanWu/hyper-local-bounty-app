@@ -29,7 +29,15 @@ export interface PaymentGateway {
     destinationAccountId: string;
     sourceChargeId: string | null;
     orderId: string;
+    /** Changes the idempotency key, to pay again after a reversal. */
+    attempt?: number;
   }): Promise<string>;
+  /** Takes a transfer back from the helper's Stripe balance. Idempotent per order. */
+  reverseTransfer(transferId: string, orderId: string): Promise<string>;
+  /** Helpers are paid out by PinGig once a month, not by Stripe after each transfer. */
+  setManualPayouts(accountId: string): Promise<void>;
+  getAvailableBalanceCents(accountId: string): Promise<number>;
+  createPayout(accountId: string, amountCents: number, idempotencyKey: string): Promise<string>;
   createExpressAccount(email: string | null, userId: string): Promise<string>;
   createAccountLink(accountId: string, refreshUrl: string, returnUrl: string): Promise<string>;
   getAccountStatus(accountId: string): Promise<{ payoutsEnabled: boolean; detailsSubmitted: boolean }>;
@@ -103,7 +111,7 @@ export class StripeGateway implements PaymentGateway {
     return r.id;
   }
 
-  async createTransfer({ amountCents, destinationAccountId, sourceChargeId, orderId }) {
+  async createTransfer({ amountCents, destinationAccountId, sourceChargeId, orderId, attempt = 0 }) {
     const t = await this.stripe.transfers.create(
       {
         amount: amountCents,
@@ -113,9 +121,37 @@ export class StripeGateway implements PaymentGateway {
         ...(sourceChargeId ? { source_transaction: sourceChargeId } : {}),
         metadata: { orderId },
       },
-      { idempotencyKey: `payout-${orderId}` },
+      { idempotencyKey: attempt ? `payout-${orderId}-${attempt}` : `payout-${orderId}` },
     );
     return t.id;
+  }
+
+  async reverseTransfer(transferId: string, orderId: string) {
+    const r = await this.stripe.transfers.createReversal(
+      transferId,
+      { metadata: { orderId, reason: 'chargeback' } },
+      { idempotencyKey: `reversal-${transferId}` },
+    );
+    return r.id;
+  }
+
+  async setManualPayouts(accountId: string) {
+    await this.stripe.accounts.update(accountId, {
+      settings: { payouts: { schedule: { interval: 'manual' } } },
+    });
+  }
+
+  async getAvailableBalanceCents(accountId: string) {
+    const balance = await this.stripe.balance.retrieve({}, { stripeAccount: accountId });
+    return balance.available.filter((b) => b.currency === 'usd').reduce((sum, b) => sum + b.amount, 0);
+  }
+
+  async createPayout(accountId: string, amountCents: number, idempotencyKey: string) {
+    const p = await this.stripe.payouts.create(
+      { amount: amountCents, currency: 'usd', metadata: { reason: 'monthly' } },
+      { stripeAccount: accountId, idempotencyKey },
+    );
+    return p.id;
   }
 
   async createExpressAccount(email: string | null, userId: string) {
@@ -125,6 +161,7 @@ export class StripeGateway implements PaymentGateway {
       email: email ?? undefined,
       capabilities: { transfers: { requested: true } },
       business_type: 'individual',
+      settings: { payouts: { schedule: { interval: 'manual' } } },
       metadata: { userId },
     });
     return a.id;
@@ -155,7 +192,11 @@ export class FakeStripeGateway implements PaymentGateway {
   readonly paymentIntents = new Map<string, { amount: number; status: string; orderId: string }>();
   readonly refunds: Array<{ paymentIntentId: string; orderId: string }> = [];
   readonly transfers: Array<{ amount: number; destination: string; orderId: string }> = [];
-  readonly accounts = new Map<string, { payoutsEnabled: boolean }>();
+  readonly accounts = new Map<string, { payoutsEnabled: boolean; manualPayouts?: boolean }>();
+  readonly reversals: Array<{ transferId: string; orderId: string }> = [];
+  readonly payouts: Array<{ accountId: string; amount: number }> = [];
+  /** Test hook: each account's available Stripe balance in cents. */
+  readonly balances = new Map<string, number>();
   private readonly usedKeys = new Map<string, string>();
 
   private once(key: string, make: () => string) {
@@ -197,15 +238,36 @@ export class FakeStripeGateway implements PaymentGateway {
       return `re_fake_${randomUUID()}`;
     });
   }
-  async createTransfer({ amountCents, destinationAccountId, orderId }) {
-    return this.once(`payout-${orderId}`, () => {
+  async createTransfer({ amountCents, destinationAccountId, orderId, attempt = 0 }) {
+    return this.once(attempt ? `payout-${orderId}-${attempt}` : `payout-${orderId}`, () => {
       this.transfers.push({ amount: amountCents, destination: destinationAccountId, orderId });
+      this.balances.set(destinationAccountId, (this.balances.get(destinationAccountId) ?? 0) + amountCents);
       return `tr_fake_${randomUUID()}`;
+    });
+  }
+  async reverseTransfer(transferId: string, orderId: string) {
+    return this.once(`reversal-${transferId}`, () => {
+      this.reversals.push({ transferId, orderId });
+      return `trr_fake_${randomUUID()}`;
+    });
+  }
+  async setManualPayouts(accountId: string) {
+    const a = this.accounts.get(accountId);
+    if (a) a.manualPayouts = true;
+  }
+  async getAvailableBalanceCents(accountId: string) {
+    return this.balances.get(accountId) ?? 0;
+  }
+  async createPayout(accountId: string, amountCents: number, idempotencyKey: string) {
+    return this.once(idempotencyKey, () => {
+      this.payouts.push({ accountId, amount: amountCents });
+      this.balances.set(accountId, (this.balances.get(accountId) ?? 0) - amountCents);
+      return `po_fake_${randomUUID()}`;
     });
   }
   async createExpressAccount() {
     const id = `acct_fake_${randomUUID().slice(0, 8)}`;
-    this.accounts.set(id, { payoutsEnabled: false });
+    this.accounts.set(id, { payoutsEnabled: false, manualPayouts: true });
     return id;
   }
   async createAccountLink(accountId: string) {

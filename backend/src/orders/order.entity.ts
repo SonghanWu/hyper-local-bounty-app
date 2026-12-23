@@ -58,6 +58,10 @@ export class Order {
   @Column({ type: 'varchar', nullable: true })
   stripeTransferId: string | null;
 
+  // Set while the helper's share is taken back during a chargeback.
+  @Column({ type: 'varchar', length: 255, nullable: true })
+  stripeTransferReversalId: string | null;
+
   @Column({ type: 'varchar', nullable: true })
   stripeRefundId: string | null;
 

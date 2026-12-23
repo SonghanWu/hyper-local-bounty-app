@@ -29,7 +29,13 @@ const CHARGEBACK_HOLD =
  *   post order   → requester pays the reward with a PaymentIntent; the order
  *                  only becomes visible once Stripe confirms the payment
  *   complete     → reward minus platform fee is transferred to the helper's
- *                  Stripe Express account (Stripe then pays out to their bank)
+ *                  Stripe Express account
+ *   1st of month → each helper's Stripe balance is paid out to their bank if
+ *                  it reaches MIN_PAYOUT_USD (default $50); smaller balances
+ *                  roll over. Stripe charges per active account per month and
+ *                  per payout, so batching keeps small tasks from losing
+ *                  money, and money still in the helper's balance can be
+ *                  taken back if the requester's bank opens a chargeback.
  *   cancel       → requester gets a full refund
  *
  * PinGig never stores a spendable balance, so there is no stored-value
@@ -42,6 +48,8 @@ export class PaymentsService implements OnModuleInit {
   readonly enabled: boolean;
   readonly feePercentage: number;
   readonly minRewardCents: number;
+  readonly maxRewardCents: number;
+  readonly minPayoutCents: number;
   readonly publishableKey: string | undefined;
   private gateway: PaymentGateway | null = null;
   private readonly onboardingReturnUrl: string;
@@ -57,7 +65,9 @@ export class PaymentsService implements OnModuleInit {
   ) {
     this.enabled = config.get<string>('PAYMENTS_MODE') === 'stripe';
     this.feePercentage = Number(config.get<string>('PLATFORM_FEE_PERCENTAGE') ?? 10);
-    this.minRewardCents = toCents(config.get<string>('MIN_REWARD_USD') ?? '5');
+    this.minRewardCents = toCents(config.get<string>('MIN_REWARD_USD') ?? '10');
+    this.maxRewardCents = toCents(config.get<string>('MAX_REWARD_USD') ?? '200');
+    this.minPayoutCents = toCents(config.get<string>('MIN_PAYOUT_USD') ?? '50');
     this.publishableKey = config.get<string>('STRIPE_PUBLISHABLE_KEY');
     this.onboardingReturnUrl =
       config.get<string>('STRIPE_CONNECT_RETURN_URL') ?? 'https://pin-gig.com/payouts/done';
@@ -106,6 +116,11 @@ export class PaymentsService implements OnModuleInit {
     if (toCents(rewardAmount) < this.minRewardCents) {
       throw new BadRequestException(
         `The minimum reward is $${(this.minRewardCents / 100).toFixed(2)}`,
+      );
+    }
+    if (toCents(rewardAmount) > this.maxRewardCents) {
+      throw new BadRequestException(
+        `The maximum reward is $${(this.maxRewardCents / 100).toFixed(2)}`,
       );
     }
   }
@@ -258,6 +273,71 @@ export class PaymentsService implements OnModuleInit {
     order.stripeChargeId = chargeId;
     order.paymentStatus = OrderPaymentStatus.PAID_OUT;
     return { netCents, feeCents };
+  }
+
+  /**
+   * Take the helper's share back while the requester's bank reviews a
+   * chargeback. Works while the money is still in the helper's Stripe balance
+   * (it is paid out monthly). Returns false if Stripe refused, for example
+   * because the balance was already paid out.
+   */
+  async reverseHelperTransfer(order: Order): Promise<boolean> {
+    if (!order.stripeTransferId || order.stripeTransferReversalId) return false;
+    try {
+      order.stripeTransferReversalId = await this.gw.reverseTransfer(order.stripeTransferId, order.id);
+      return true;
+    } catch (error) {
+      this.logger.error(`Could not reverse transfer for order ${order.id}: ${error.message}`);
+      return false;
+    }
+  }
+
+  /** Pay the helper again after a chargeback we won. */
+  async repayHelperAfterReversal(manager: EntityManager, order: Order): Promise<void> {
+    if (!order.stripeTransferReversalId) return;
+    const helper = await manager.getRepository(User).findOne({ where: { id: order.helperId } });
+    if (!helper?.stripeAccountId) throw new BadRequestException('The helper has no payout account');
+    const amountCents = toCents(order.rewardAmount);
+    order.stripeTransferId = await this.gw.createTransfer({
+      amountCents: amountCents - this.feeCents(amountCents),
+      destinationAccountId: helper.stripeAccountId,
+      sourceChargeId: null,
+      orderId: order.id,
+      attempt: 1,
+    });
+    order.stripeTransferReversalId = null;
+  }
+
+  /**
+   * Monthly payout to helpers' banks. Safe to run repeatedly and from several
+   * servers: a payout empties the balance and carries a per-month idempotency
+   * key. Returns how many helpers were paid and how many failed.
+   */
+  async payOutHelpers(now = new Date()): Promise<{ paid: number; failed: number }> {
+    if (!this.enabled) return { paid: 0, failed: 0 };
+    const month = now.toISOString().slice(0, 7);
+    const helpers = await this.dataSource
+      .getRepository(User)
+      .createQueryBuilder('u')
+      .where('u.stripeAccountId IS NOT NULL')
+      .andWhere('u.stripePayoutsEnabled = true')
+      .getMany();
+    let paid = 0;
+    let failed = 0;
+    for (const helper of helpers) {
+      try {
+        await this.gw.setManualPayouts(helper.stripeAccountId);
+        const available = await this.gw.getAvailableBalanceCents(helper.stripeAccountId);
+        if (available < this.minPayoutCents) continue;
+        await this.gw.createPayout(helper.stripeAccountId, available, `monthly-${helper.stripeAccountId}-${month}`);
+        paid += 1;
+        this.logger.log(`Monthly payout of $${(available / 100).toFixed(2)} to helper ${helper.id}`);
+      } catch (error) {
+        failed += 1;
+        this.logger.error(`Monthly payout failed for helper ${helper.id}: ${error.message}`);
+      }
+    }
+    return { paid, failed };
   }
 
   async startOnboarding(user: User): Promise<string> {

@@ -539,7 +539,7 @@ async function moneyRaces() {
   const outcomes = {};
   let bad = 0;
   for (let i = 0; i < 12; i++) {
-    const o = await liveOrder(a, 5);
+    const o = await liveOrder(a, 10);
     await act(h, o, 'accept');
     if (i % 3 === 0) await act(h, o, 'mark-done');
     if (i % 3 === 1) await act(a, o, 'cancel');

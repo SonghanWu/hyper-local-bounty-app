@@ -45,6 +45,8 @@ interface OrderUpdate {
 export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(OrdersService.name);
   private sweepTimer?: NodeJS.Timeout;
+  /** Month (YYYY-MM) whose helper payouts this server finished without errors. */
+  private payoutsDoneFor: string | null = null;
   /** Orders the team was already told about, so a retry doesn't mail them again. */
   private readonly reportedPayouts = new Set<string>();
 
@@ -72,9 +74,25 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       () =>
         this.expireCancelRequests()
           .then(() => this.payUnansweredOrders())
+          .then(() => this.monthlyHelperPayouts())
           .catch((error) => this.logger.error(`Order deadline sweep failed: ${error.message}`)),
       CANCEL_SWEEP_MS,
     );
+  }
+
+  /** Helpers are paid out to their bank on the 1st of each month (UTC). */
+  private async monthlyHelperPayouts(now = new Date()): Promise<void> {
+    const month = now.toISOString().slice(0, 7);
+    if (now.getUTCDate() !== 1 || this.payoutsDoneFor === month) return;
+    const { paid, failed } = await this.paymentsService.payOutHelpers(now);
+    if (failed === 0) this.payoutsDoneFor = month;
+    if (paid || failed) this.logger.log(`Monthly payouts ${month}: ${paid} paid, ${failed} failed`);
+    if (failed) {
+      this.mailTeam(
+        'Monthly payouts had errors',
+        `${failed} helper payout(s) failed for ${month}. They are retried on the next sweep today. See the logs for "Monthly payout failed".`,
+      );
+    }
   }
 
   onModuleDestroy() {
@@ -572,13 +590,32 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
               `Payment for "${order.title}" is on hold because the requester's bank is reviewing it. Please pause the work. Questions: team@pin-gig.com.`,
             );
           }
-          mail = held
-            ? 'The bank opened a chargeback. The reward is frozen. Answer it in the Stripe dashboard before its deadline.'
-            : 'The bank opened a chargeback after the helper was paid. Answer it in the Stripe dashboard before its deadline.';
+          if (held) {
+            mail = 'The bank opened a chargeback. The reward is frozen. Answer it in the Stripe dashboard before its deadline.';
+          } else if (
+            order.paymentStatus === OrderPaymentStatus.PAID_OUT &&
+            (await this.paymentsService.reverseHelperTransfer(order))
+          ) {
+            tell(
+              order.helperId,
+              'PAYMENT_ON_HOLD',
+              `Your payment for "${order.title}" is on hold because the requester's bank is reviewing it. You get it back if the bank decides for us. Questions: team@pin-gig.com.`,
+            );
+            mail = "The bank opened a chargeback after the order was completed. The helper's share was taken back from their Stripe balance until the bank decides. Answer it in the Stripe dashboard before its deadline.";
+          } else {
+            mail = "The bank opened a chargeback after the helper's money had already left Stripe. Answer it in the Stripe dashboard before its deadline.";
+          }
           break;
         case 'chargeback_won':
           if (!order.chargebackAt) return;
           order.chargebackAt = null;
+          if (order.stripeTransferReversalId) {
+            // An error here fails the webhook, so Stripe retries it.
+            await this.paymentsService.repayHelperAfterReversal(manager, order);
+            tell(order.helperId, 'COMPLETED', `The bank decided for us: your payment for "${order.title}" is back in your balance.`);
+            mail = 'The chargeback was closed in our favor and the helper was paid again.';
+            break;
+          }
           mail = open
             ? 'The chargeback was closed in our favor. The order continues as normal.'
             : held
@@ -590,7 +627,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           order.chargebackAt = null;
           mail = held
             ? 'The chargeback was lost, so the requester has the money back and the order is cancelled. Decide whether to pay the helper for work already done.'
-            : 'The chargeback was lost after the helper was paid. PinGig bears the loss.';
+            : order.stripeTransferReversalId
+              ? "The chargeback was lost. The helper's share had been taken back, so PinGig loses only its fee and Stripe's dispute fee. Decide whether to pay the helper for work already done."
+              : 'The chargeback was lost after the helper was paid. PinGig bears the loss.';
           if (held) close(`Order "${order.title}" was cancelled because the bank returned the payment`);
           break;
         case 'refunded':
