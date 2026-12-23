@@ -47,9 +47,10 @@ export type PayResult = 'paid' | 'canceled' | 'failed';
  * a few seconds. Until then the app would still ask to pay, so give it a moment.
  */
 async function waitUntilPaid(orderId: string) {
-  for (let i = 0; i < 10; i++) {
+  const deadline = Date.now() + 5000;
+  for (let left = 5000; left > 0; left = deadline - Date.now()) {
     const paid = await api
-      .get(`/orders/${orderId}`)
+      .get(`/orders/${orderId}`, { timeout: left })
       .then(({ data }) => data.order.paymentStatus !== 'REQUIRES_PAYMENT')
       .catch(() => false);
     if (paid) return;
