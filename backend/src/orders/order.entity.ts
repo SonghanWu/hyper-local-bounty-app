@@ -128,6 +128,11 @@ export class Order {
   @Column({ type: 'timestamp', nullable: true })
   aiReviewedAt: Date | null;
 
+  // Posted by an App Review demo account: no money moves, and only other
+  // demo accounts can see or accept it (see review-demo.ts).
+  @Column({ type: 'boolean', default: false })
+  isDemo: boolean;
+
   // The helper said no. PinGig settles it by hand (scripts/resolve-dispute).
   @Column({ type: 'timestamp', nullable: true })
   cancelDeclinedAt: Date | null;
