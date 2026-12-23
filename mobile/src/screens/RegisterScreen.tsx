@@ -1,22 +1,14 @@
 import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
-  ActivityIndicator,
-  KeyboardAvoidingView,
-  Platform,
-  ScrollView,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useHeaderHeight } from '@react-navigation/elements';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import { authApi } from '../services/api';
 import { openLink, PRIVACY_URL, TERMS_URL } from '../utils/links';
+import { Button, Field, FormError } from '../components/ui';
+import { colors, fonts, type } from '../theme';
 
 type RegisterScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'Register'>;
 
@@ -25,28 +17,29 @@ interface Props {
 }
 
 export default function RegisterScreen({ navigation }: Props) {
+  const insets = useSafeAreaInsets();
+  const headerHeight = useHeaderHeight();
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
   const [phone, setPhone] = useState('');
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
-  const [showConfirmPassword, setShowConfirmPassword] = useState(false);
+  const [error, setError] = useState<string | null>(null);
 
   const handleRegister = async () => {
     if (!name || !password || !email.trim()) {
-      Alert.alert('Error', 'Please fill in your name, email and password');
+      setError('Enter your name, email and a password.');
       return;
     }
 
     if (password !== confirmPassword) {
-      Alert.alert('Error', 'Passwords do not match');
+      setError("The two passwords don't match.");
       return;
     }
 
     if (password.length < 8) {
-      Alert.alert('Error', 'Password must be at least 8 characters');
+      setError('Use at least 8 characters for your password.');
       return;
     }
 
@@ -56,13 +49,11 @@ export default function RegisterScreen({ navigation }: Props) {
     const hasNumber = /[0-9]/.test(password);
 
     if (!hasUpperCase || !hasLowerCase || !hasNumber) {
-      Alert.alert(
-        'Weak Password',
-        'Password must contain:\n• At least one uppercase letter\n• At least one lowercase letter\n• At least one number'
-      );
+      setError('Your password needs an uppercase letter, a lowercase letter and a number.');
       return;
     }
 
+    setError(null);
     setLoading(true);
     try {
       const response = await authApi.register({
@@ -81,215 +72,103 @@ export default function RegisterScreen({ navigation }: Props) {
         routes: [{ name: 'VerifyEmail', params: { email: response.user.email || email.trim() } }],
       });
     } catch (error: any) {
-      Alert.alert('Registration Failed', error.response?.data?.message || 'Please try again');
+      setError(
+        error.response?.data?.message ||
+          "Can't reach PinGig. Check your connection and try again.",
+      );
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <KeyboardAvoidingView
-        style={styles.container}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={headerHeight}
+    >
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
+        keyboardShouldPersistTaps="handled"
       >
-      <ScrollView contentContainerStyle={styles.scrollContent}>
-        <View style={styles.content}>
-          <Text style={styles.title}>Sign Up</Text>
-          <Text style={styles.subtitle}>Create your PinGig account</Text>
+        <Text style={type.title}>Create your account</Text>
+        <Text style={[type.body, styles.subtitle]}>
+          Post gigs, or pick them up and get paid.
+        </Text>
 
-          <TextInput
-            style={styles.input}
-            placeholder="Name *"
-            value={name}
-            onChangeText={setName}
-          />
+        <Field
+          label="Name"
+          value={name}
+          onChangeText={setName}
+          autoComplete="name"
+          textContentType="name"
+        />
+        <Field
+          label="Email"
+          value={email}
+          onChangeText={setEmail}
+          autoCapitalize="none"
+          autoCorrect={false}
+          autoComplete="email"
+          textContentType="emailAddress"
+          keyboardType="email-address"
+        />
+        <Field
+          label="Phone (optional)"
+          value={phone}
+          onChangeText={setPhone}
+          autoComplete="tel"
+          textContentType="telephoneNumber"
+          keyboardType="phone-pad"
+        />
+        <Field
+          label="Password"
+          hint="At least 8 characters, with an uppercase letter, a lowercase letter and a number."
+          value={password}
+          onChangeText={setPassword}
+          secret
+          autoComplete="new-password"
+          textContentType="newPassword"
+        />
+        <Field
+          label="Confirm password"
+          value={confirmPassword}
+          onChangeText={setConfirmPassword}
+          secret
+          autoComplete="new-password"
+          textContentType="newPassword"
+        />
 
-          <TextInput
-            style={styles.input}
-            placeholder="Email *"
-            value={email}
-            onChangeText={setEmail}
-            autoCapitalize="none"
-            keyboardType="email-address"
-          />
-
-          <TextInput
-            style={styles.input}
-            placeholder="Phone (optional)"
-            value={phone}
-            onChangeText={setPhone}
-            keyboardType="phone-pad"
-          />
-
-          <View style={styles.passwordContainer}>
-            <TextInput
-              style={styles.passwordInput}
-              placeholder="Password *"
-              value={password}
-              onChangeText={setPassword}
-              secureTextEntry={!showPassword}
-            />
-            <TouchableOpacity
-              style={styles.eyeButton}
-              onPress={() => setShowPassword(!showPassword)}
-            >
-              <Text style={styles.eyeIcon}>{showPassword ? '👁️' : '👁️‍🗨️'}</Text>
-            </TouchableOpacity>
-          </View>
-          <Text style={styles.hint}>
-            Min 8 characters, must include uppercase, lowercase, and number
+        <Text style={[type.small, styles.terms]}>
+          By tapping Create account you confirm that you are at least 18 and agree to our{' '}
+          <Text style={styles.link} accessibilityRole="link" onPress={() => openLink(TERMS_URL)}>
+            Terms of Use
+          </Text>{' '}
+          and{' '}
+          <Text style={styles.link} accessibilityRole="link" onPress={() => openLink(PRIVACY_URL)}>
+            Privacy Policy
           </Text>
+          . PinGig has zero tolerance for objectionable content or abusive users.
+        </Text>
 
-          <View style={styles.passwordContainer}>
-            <TextInput
-              style={styles.passwordInput}
-              placeholder="Confirm Password *"
-              value={confirmPassword}
-              onChangeText={setConfirmPassword}
-              secureTextEntry={!showConfirmPassword}
-            />
-            <TouchableOpacity
-              style={styles.eyeButton}
-              onPress={() => setShowConfirmPassword(!showConfirmPassword)}
-            >
-              <Text style={styles.eyeIcon}>{showConfirmPassword ? '👁️' : '👁️‍🗨️'}</Text>
-            </TouchableOpacity>
-          </View>
-
-          <Text style={styles.terms}>
-            By tapping Sign Up you confirm that you are at least 18 and agree to our{' '}
-            <Text style={styles.linkTextBold} onPress={() => openLink(TERMS_URL)}>
-              Terms of Use
-            </Text>{' '}
-            and{' '}
-            <Text style={styles.linkTextBold} onPress={() => openLink(PRIVACY_URL)}>
-              Privacy Policy
-            </Text>
-            . PinGig has zero tolerance for objectionable content or abusive users.
-          </Text>
-
-          <TouchableOpacity
-            style={[styles.button, loading && styles.buttonDisabled]}
-            onPress={handleRegister}
-            disabled={loading}
-          >
-            {loading ? (
-              <ActivityIndicator color="#fff" />
-            ) : (
-              <Text style={styles.buttonText}>Sign Up</Text>
-            )}
-          </TouchableOpacity>
-
-          <TouchableOpacity
-            style={styles.linkButton}
-            onPress={() => navigation.navigate('Login')}
-          >
-            <Text style={styles.linkText}>
-              Already have an account? <Text style={styles.linkTextBold}>Login</Text>
-            </Text>
-          </TouchableOpacity>
-        </View>
+        <FormError message={error} />
+        <Button label="Create account" onPress={handleRegister} loading={loading} />
+        <Button
+          kind="link"
+          label="I already have an account"
+          style={styles.toLogin}
+          onPress={() => navigation.navigate('Login')}
+        />
       </ScrollView>
     </KeyboardAvoidingView>
-    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: '#f5f5f5',
-  },
-  container: {
-    flex: 1,
-  },
-  scrollContent: {
-    flexGrow: 1,
-  },
-  content: {
-    flex: 1,
-    justifyContent: 'center',
-    padding: 20,
-  },
-  title: {
-    fontSize: 32,
-    fontWeight: 'bold',
-    color: '#333',
-    marginBottom: 8,
-  },
-  subtitle: {
-    fontSize: 16,
-    color: '#666',
-    marginBottom: 32,
-  },
-  input: {
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
-    padding: 16,
-    fontSize: 16,
-    marginBottom: 8,
-  },
-  terms: {
-    fontSize: 13,
-    lineHeight: 19,
-    color: '#666',
-    marginTop: 8,
-    marginBottom: 8,
-  },
-  hint: {
-    fontSize: 12,
-    color: '#999',
-    marginBottom: 16,
-    marginTop: -4,
-  },
-  passwordContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
-    marginBottom: 8,
-  },
-  passwordInput: {
-    flex: 1,
-    padding: 16,
-    fontSize: 16,
-  },
-  eyeButton: {
-    padding: 16,
-  },
-  eyeIcon: {
-    fontSize: 20,
-  },
-  button: {
-    backgroundColor: '#007AFF',
-    borderRadius: 8,
-    padding: 16,
-    alignItems: 'center',
-    marginTop: 8,
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  buttonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  linkButton: {
-    marginTop: 16,
-    alignItems: 'center',
-  },
-  linkText: {
-    color: '#666',
-    fontSize: 14,
-  },
-  linkTextBold: {
-    color: '#007AFF',
-    fontWeight: '600',
-  },
+  screen: { flex: 1, backgroundColor: colors.paper },
+  content: { paddingHorizontal: 24, paddingTop: 8 },
+  subtitle: { color: colors.muted, marginTop: 4, marginBottom: 24 },
+  terms: { marginBottom: 16 },
+  link: { fontFamily: fonts.semibold, color: colors.navy, textDecorationLine: 'underline' },
+  toLogin: { marginTop: 8 },
 });

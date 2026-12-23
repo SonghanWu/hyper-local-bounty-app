@@ -1,21 +1,25 @@
 import React, { useState } from 'react';
 import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
-  ActivityIndicator,
+  Image,
   KeyboardAvoidingView,
   Platform,
+  ScrollView,
+  StyleSheet,
+  Text,
+  useWindowDimensions,
+  View,
 } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useIsFocused } from '@react-navigation/native';
+import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import { authApi } from '../services/api';
 import notificationService from '../services/notification.service';
+import StreetMap from '../components/StreetMap';
+import { Button, Field, FormError } from '../components/ui';
+import { colors, fonts, radius, type } from '../theme';
 
 type LoginScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'Login'>;
 
@@ -27,14 +31,18 @@ export default function LoginScreen({ navigation }: Props) {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [showPassword, setShowPassword] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const insets = useSafeAreaInsets();
+  const focused = useIsFocused();
+  const heroHeight = Math.max(260, Math.round(useWindowDimensions().height * 0.4));
 
   const handleLogin = async () => {
     if (!identifier || !password) {
-      Alert.alert('Error', 'Please fill in all fields');
+      setError('Enter your email or phone and your password.');
       return;
     }
 
+    setError(null);
     setLoading(true);
     try {
       const response = await authApi.login({ identifier, password });
@@ -64,162 +72,100 @@ export default function LoginScreen({ navigation }: Props) {
     } catch (error: any) {
       console.log('✗ Login failed:', error.response?.data?.message || error.message);
       console.log('Error details:', JSON.stringify(error.response?.data, null, 2));
-      Alert.alert('Login Failed', error.response?.data?.message || 'Invalid credentials');
+      setError(
+        error.response?.data?.message ||
+          "Can't reach PinGig. Check your connection and try again.",
+      );
     } finally {
       setLoading(false);
     }
   };
 
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <KeyboardAvoidingView
-        style={styles.container}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
+      {focused && <StatusBar style="light" />}
+      <ScrollView
+        contentContainerStyle={styles.scroll}
+        keyboardShouldPersistTaps="handled"
+        bounces={false}
       >
-        <View style={styles.content}>
-        <Text style={styles.title}>Login</Text>
-        <Text style={styles.subtitle}>Welcome back to PinGig</Text>
-
-        <TextInput
-          style={styles.input}
-          placeholder="Email or Phone"
-          value={identifier}
-          onChangeText={setIdentifier}
-          autoCapitalize="none"
-          keyboardType="email-address"
-        />
-
-        <View style={styles.passwordContainer}>
-          <TextInput
-            style={styles.passwordInput}
-            placeholder="Password"
-            value={password}
-            onChangeText={setPassword}
-            secureTextEntry={!showPassword}
-          />
-          <TouchableOpacity
-            style={styles.eyeButton}
-            onPress={() => setShowPassword(!showPassword)}
-          >
-            <Text style={styles.eyeIcon}>{showPassword ? '👁️' : '👁️‍🗨️'}</Text>
-          </TouchableOpacity>
+        <View style={[styles.hero, { height: heroHeight, paddingTop: insets.top + 16 }]}>
+          <StreetMap />
+          <View style={styles.brand}>
+            <Image source={require('../../assets/logo.png')} style={styles.logo} />
+            <Text style={styles.wordmark}>PinGig</Text>
+          </View>
+          <Text style={styles.headline}>Local help,{'\n'}on the map</Text>
         </View>
 
-        <TouchableOpacity
-          style={[styles.button, loading && styles.buttonDisabled]}
-          onPress={handleLogin}
-          disabled={loading}
-        >
-          {loading ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.buttonText}>Login</Text>
-          )}
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.linkButton}
-          onPress={() =>
-            navigation.navigate('ForgotPassword', {
-              email: identifier.includes('@') ? identifier.trim() : undefined,
-            })
-          }
-        >
-          <Text style={styles.linkTextBold}>Forgot password?</Text>
-        </TouchableOpacity>
-
-        <TouchableOpacity
-          style={styles.linkButton}
-          onPress={() => navigation.navigate('Register')}
-        >
-          <Text style={styles.linkText}>
-            Don't have an account? <Text style={styles.linkTextBold}>Sign up</Text>
-          </Text>
-        </TouchableOpacity>
-      </View>
+        <View style={[styles.form, { paddingBottom: insets.bottom + 16 }]}>
+          <Field
+            label="Email or phone"
+            value={identifier}
+            onChangeText={setIdentifier}
+            autoCapitalize="none"
+            autoCorrect={false}
+            autoComplete="username"
+            textContentType="username"
+            keyboardType="email-address"
+          />
+          <Field
+            label="Password"
+            value={password}
+            onChangeText={setPassword}
+            secret
+            autoComplete="current-password"
+            textContentType="password"
+            onSubmitEditing={handleLogin}
+            returnKeyType="go"
+          />
+          <FormError message={error} />
+          <Button label="Log in" onPress={handleLogin} loading={loading} />
+          <Button
+            kind="link"
+            label="Forgot password?"
+            style={styles.forgot}
+            onPress={() =>
+              navigation.navigate('ForgotPassword', {
+                email: identifier.includes('@') ? identifier.trim() : undefined,
+              })
+            }
+          />
+          <View style={styles.signUp}>
+            <Text style={[type.small, styles.signUpText]}>New to PinGig?</Text>
+            <Button
+              kind="secondary"
+              label="Create account"
+              onPress={() => navigation.navigate('Register')}
+            />
+          </View>
+        </View>
+      </ScrollView>
     </KeyboardAvoidingView>
-    </SafeAreaView>
   );
 }
 
 const styles = StyleSheet.create({
-  safeArea: {
-    flex: 1,
-    backgroundColor: '#f5f5f5',
+  screen: { flex: 1, backgroundColor: colors.navy },
+  scroll: { flexGrow: 1 },
+  hero: { paddingHorizontal: 24, paddingBottom: 48, justifyContent: 'space-between' },
+  brand: { flexDirection: 'row', alignItems: 'center', gap: 10 },
+  logo: { width: 44, height: 44, borderRadius: 11, backgroundColor: colors.white },
+  wordmark: { fontFamily: fonts.bold, fontSize: 22, lineHeight: 28, color: colors.white },
+  headline: { fontFamily: fonts.bold, fontSize: 38, lineHeight: 42, color: colors.white },
+  form: {
+    flexGrow: 1,
+    marginTop: -radius.sheet,
+    borderTopLeftRadius: radius.sheet,
+    borderTopRightRadius: radius.sheet,
+    backgroundColor: colors.white,
+    paddingHorizontal: 24,
+    paddingTop: 28,
   },
-  container: {
-    flex: 1,
-  },
-  content: {
-    flex: 1,
-    justifyContent: 'center',
-    padding: 20,
-  },
-  title: {
-    fontSize: 32,
-    fontWeight: 'bold',
-    color: '#333',
-    marginBottom: 8,
-  },
-  subtitle: {
-    fontSize: 16,
-    color: '#666',
-    marginBottom: 32,
-  },
-  input: {
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
-    padding: 16,
-    fontSize: 16,
-    marginBottom: 16,
-  },
-  passwordContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
-    marginBottom: 16,
-  },
-  passwordInput: {
-    flex: 1,
-    padding: 16,
-    fontSize: 16,
-  },
-  eyeButton: {
-    padding: 16,
-  },
-  eyeIcon: {
-    fontSize: 20,
-  },
-  button: {
-    backgroundColor: '#007AFF',
-    borderRadius: 8,
-    padding: 16,
-    alignItems: 'center',
-    marginTop: 8,
-  },
-  buttonDisabled: {
-    opacity: 0.6,
-  },
-  buttonText: {
-    color: '#fff',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  linkButton: {
-    marginTop: 16,
-    alignItems: 'center',
-  },
-  linkText: {
-    color: '#666',
-    fontSize: 14,
-  },
-  linkTextBold: {
-    color: '#007AFF',
-    fontWeight: '600',
-  },
+  forgot: { marginTop: 8 },
+  signUp: { marginTop: 'auto', paddingTop: 24, gap: 10 },
+  signUpText: { textAlign: 'center' },
 });

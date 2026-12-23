@@ -6,17 +6,21 @@ import LoginScreen from './src/screens/LoginScreen';
 import RegisterScreen from './src/screens/RegisterScreen';
 import ForgotPasswordScreen from './src/screens/ForgotPasswordScreen';
 import VerifyEmailScreen from './src/screens/VerifyEmailScreen';
-import HomeScreen from './src/screens/HomeScreen';
-import MapScreen from './src/screens/MapScreen';
+import MainTabs from './src/navigation/MainTabs';
 import OrderDetailScreen from './src/screens/OrderDetailScreen';
-import MyOrdersScreen from './src/screens/MyOrdersScreen';
-import WalletScreen from './src/screens/WalletScreen';
-import ProfileScreen from './src/screens/ProfileScreen';
 import ChatScreen from './src/screens/ChatScreen';
 import { RootStackParamList } from './src/navigation/types';
 import notificationService from './src/services/notification.service';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { ActivityIndicator, View } from 'react-native';
+import { View } from 'react-native';
+import { StatusBar } from 'expo-status-bar';
+import { useFonts } from 'expo-font';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { Figtree_400Regular } from '@expo-google-fonts/figtree/400Regular';
+import { Figtree_600SemiBold } from '@expo-google-fonts/figtree/600SemiBold';
+import { Figtree_800ExtraBold } from '@expo-google-fonts/figtree/800ExtraBold';
+import { Loading } from './src/components/ui';
+import { colors, fonts } from './src/theme';
 import { authApi } from './src/services/api';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
@@ -27,6 +31,13 @@ export default function App() {
   const responseListener = useRef<any>(null);
   // null while we check whether the user is still signed in
   const [initialRoute, setInitialRoute] = useState<'Login' | 'Home' | null>(null);
+
+  const [fontsLoaded, fontError] = useFonts({
+    Figtree_400Regular,
+    Figtree_600SemiBold,
+    Figtree_800ExtraBold,
+    ...Ionicons.font,
+  });
 
   useEffect(() => {
     // Stay signed in between launches while the saved token is still valid
@@ -86,100 +97,40 @@ export default function App() {
     };
   }, []);
 
-  if (!initialRoute) {
+  // A font that fails to load falls back to the system font
+  if (!initialRoute || (!fontsLoaded && !fontError)) {
     return (
-      <View style={{ flex: 1, justifyContent: 'center' }}>
-        <ActivityIndicator size="large" color="#007AFF" />
+      <View style={{ flex: 1, backgroundColor: colors.white }}>
+        <Loading />
       </View>
     );
   }
 
   return (
     <NavigationContainer ref={navigationRef}>
+      <StatusBar style="dark" />
       <Stack.Navigator
         initialRouteName={initialRoute}
         screenOptions={{
-          headerStyle: {
-            backgroundColor: '#007AFF',
-          },
-          headerTintColor: '#fff',
-          headerTitleStyle: {
-            fontWeight: 'bold',
-          },
+          headerStyle: { backgroundColor: colors.paper },
+          headerShadowVisible: false,
+          headerTintColor: colors.navy,
+          headerTitleStyle: { fontFamily: fonts.bold, fontSize: 17 },
+          headerBackTitle: 'Back',
+          contentStyle: { backgroundColor: colors.paper },
         }}
       >
-        <Stack.Screen
-          name="Login"
-          component={LoginScreen}
-          options={{ headerShown: false }}
-        />
-        <Stack.Screen
-          name="Register"
-          component={RegisterScreen}
-          options={{
-            title: 'Create Account',
-            headerBackTitle: 'Back',
-          }}
-        />
-        <Stack.Screen
-          name="ForgotPassword"
-          component={ForgotPasswordScreen}
-          options={{ title: 'Reset Password', headerBackTitle: 'Back' }}
-        />
+        <Stack.Screen name="Login" component={LoginScreen} options={{ headerShown: false }} />
+        <Stack.Screen name="Register" component={RegisterScreen} options={{ title: '' }} />
+        <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} options={{ title: '' }} />
         <Stack.Screen
           name="VerifyEmail"
           component={VerifyEmailScreen}
-          options={{ title: 'Verify Email', headerBackVisible: false }}
+          options={{ title: '', headerBackVisible: false }}
         />
-        <Stack.Screen
-          name="Home"
-          component={HomeScreen}
-          options={{
-            headerShown: false,
-          }}
-        />
-        <Stack.Screen
-          name="Map"
-          component={MapScreen}
-          options={{
-            title: 'Nearby Map',
-          }}
-        />
-        <Stack.Screen
-          name="OrderDetail"
-          component={OrderDetailScreen}
-          options={{
-            title: 'Order Details',
-          }}
-        />
-        <Stack.Screen
-          name="MyOrders"
-          component={MyOrdersScreen}
-          options={{
-            title: 'My Orders',
-          }}
-        />
-        <Stack.Screen
-          name="Wallet"
-          component={WalletScreen}
-          options={{
-            title: 'My Wallet',
-          }}
-        />
-        <Stack.Screen
-          name="Profile"
-          component={ProfileScreen}
-          options={{
-            title: 'Profile Settings',
-          }}
-        />
-        <Stack.Screen
-          name="Chat"
-          component={ChatScreen}
-          options={{
-            title: 'Chat',
-          }}
-        />
+        <Stack.Screen name="Home" component={MainTabs} options={{ headerShown: false }} />
+        <Stack.Screen name="OrderDetail" component={OrderDetailScreen} options={{ title: 'Gig' }} />
+        <Stack.Screen name="Chat" component={ChatScreen} options={{ title: 'Chat' }} />
       </Stack.Navigator>
     </NavigationContainer>
   );

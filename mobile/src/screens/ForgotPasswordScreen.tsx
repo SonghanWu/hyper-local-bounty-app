@@ -1,19 +1,13 @@
 import React, { useState } from 'react';
-import {
-  View,
-  Text,
-  TextInput,
-  TouchableOpacity,
-  StyleSheet,
-  Alert,
-  ActivityIndicator,
-  ScrollView,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useHeaderHeight } from '@react-navigation/elements';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../navigation/types';
 import api from '../services/api';
+import { Button, Field, FormError } from '../components/ui';
+import { colors, type } from '../theme';
 
 interface Props {
   navigation: NativeStackNavigationProp<RootStackParamList, 'ForgotPassword'>;
@@ -26,14 +20,21 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+  const insets = useSafeAreaInsets();
+  const headerHeight = useHeaderHeight();
 
   const run = async (request: () => Promise<void>) => {
+    setError(null);
     setBusy(true);
     try {
       await request();
     } catch (error: any) {
       const message = error.response?.data?.message;
-      Alert.alert('Error', (Array.isArray(message) ? message[0] : message) || 'Please try again.');
+      setError(
+        (Array.isArray(message) ? message[0] : message) ||
+          "Can't reach PinGig. Check your connection and try again.",
+      );
     } finally {
       setBusy(false);
     }
@@ -41,7 +42,7 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
 
   const sendCode = () => {
     if (!email.trim()) {
-      Alert.alert('Error', 'Enter the email of your account');
+      setError('Enter the email of your account.');
       return;
     }
     run(async () => {
@@ -52,7 +53,7 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
 
   const resetPassword = () => {
     if (!/^\d{8}$/.test(code)) {
-      Alert.alert('Enter the code', 'The code is 8 digits.');
+      setError('Enter the 8-digit code from the email.');
       return;
     }
     run(async () => {
@@ -63,90 +64,81 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
   };
 
   return (
-    <SafeAreaView style={styles.container}>
-      <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-        <Text style={styles.title}>Reset your password</Text>
-        <Text style={styles.subtitle}>
+    <KeyboardAvoidingView
+      style={styles.screen}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      keyboardVerticalOffset={headerHeight}
+    >
+      <ScrollView
+        contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
+        keyboardShouldPersistTaps="handled"
+      >
+        <Text style={type.title}>Reset your password</Text>
+        <Text style={[type.body, styles.subtitle]}>
           {codeSent
             ? `If ${email.trim()} has an account, we sent it an 8-digit code. Check your spam folder too.`
             : 'Enter the email of your account and we will send you a code.'}
         </Text>
 
         {!codeSent ? (
-          <TextInput
-            style={styles.input}
-            placeholder="Email"
+          <Field
+            key="email"
+            label="Email"
             value={email}
             onChangeText={setEmail}
             autoCapitalize="none"
+            autoCorrect={false}
             autoComplete="email"
             keyboardType="email-address"
           />
         ) : (
           <>
-            <TextInput
-              style={styles.input}
-              placeholder="8-digit code"
+            <Field
+              key="code"
+              label="8-digit code"
               value={code}
               onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, 8))}
               keyboardType="number-pad"
               textContentType="oneTimeCode"
               autoComplete="one-time-code"
             />
-            <TextInput
-              style={styles.input}
-              placeholder="New password"
+            <Field
+              label="New password"
+              hint="At least 8 characters, with an uppercase letter, a lowercase letter and a number."
               value={password}
               onChangeText={setPassword}
               textContentType="newPassword"
-              secureTextEntry
+              autoComplete="new-password"
+              secret
             />
-            <Text style={styles.hint}>
-              Min 8 characters, must include uppercase, lowercase, and number
-            </Text>
           </>
         )}
 
-        <TouchableOpacity
-          style={[styles.button, busy && styles.buttonDisabled]}
+        <FormError message={error} />
+        <Button
+          label={codeSent ? 'Change password' : 'Send code'}
           onPress={codeSent ? resetPassword : sendCode}
-          disabled={busy}
-        >
-          {busy ? (
-            <ActivityIndicator color="#fff" />
-          ) : (
-            <Text style={styles.buttonText}>{codeSent ? 'Change Password' : 'Send Code'}</Text>
-          )}
-        </TouchableOpacity>
-
+          loading={busy}
+        />
         {codeSent && (
-          <TouchableOpacity onPress={() => setCodeSent(false)} style={styles.linkButton}>
-            <Text style={styles.linkText}>Didn't get a code?</Text>
-          </TouchableOpacity>
+          <Button
+            kind="link"
+            label="Didn't get a code?"
+            style={styles.again}
+            onPress={() => {
+              setError(null);
+              setCodeSent(false);
+            }}
+          />
         )}
       </ScrollView>
-    </SafeAreaView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  container: { flex: 1, backgroundColor: '#f5f5f5' },
-  content: { flexGrow: 1, padding: 20, justifyContent: 'center' },
-  title: { fontSize: 28, fontWeight: 'bold', color: '#333', marginBottom: 8 },
-  subtitle: { fontSize: 16, color: '#666', marginBottom: 24, lineHeight: 22 },
-  input: {
-    backgroundColor: '#fff',
-    borderWidth: 1,
-    borderColor: '#ddd',
-    borderRadius: 8,
-    padding: 16,
-    fontSize: 16,
-    marginBottom: 12,
-  },
-  hint: { fontSize: 12, color: '#999', marginBottom: 12 },
-  button: { backgroundColor: '#007AFF', borderRadius: 8, padding: 16, alignItems: 'center' },
-  buttonDisabled: { opacity: 0.6 },
-  buttonText: { color: '#fff', fontSize: 16, fontWeight: '600' },
-  linkButton: { marginTop: 18, alignItems: 'center' },
-  linkText: { color: '#007AFF', fontSize: 15 },
+  screen: { flex: 1, backgroundColor: colors.paper },
+  content: { paddingHorizontal: 24, paddingTop: 8 },
+  subtitle: { color: colors.muted, marginTop: 4, marginBottom: 24 },
+  again: { marginTop: 8 },
 });

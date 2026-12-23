@@ -1,25 +1,18 @@
 import React, { useEffect, useRef, useState, useCallback } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  ActivityIndicator,
-  Alert,
-  Platform,
-} from 'react-native';
-import MapView, { Marker, Callout, PROVIDER_GOOGLE } from 'react-native-maps';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RootStackParamList } from '../navigation/types';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { TabNavigation } from '../navigation/types';
 import locationService, { UserLocation } from '../services/location.service';
 import api from '../services/api';
-
-type MapScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'Map'>;
+import { formatDistance } from '../utils/format';
+import { Choices, GigRow, Loading } from '../components/ui';
+import { colors, fonts, radius } from '../theme';
 
 interface Props {
-  navigation: MapScreenNavigationProp;
+  navigation: TabNavigation;
 }
 
 interface NearbyOrder {
@@ -50,22 +43,9 @@ const FALLBACK_REGION = {
 const RADIUS_OPTIONS = [500, 1000, 2000, 5000, 10000];
 const REFRESH_INTERVAL_MS = 10000;
 
-function formatRadius(radius: number): string {
-  return radius >= 1000 ? `${radius / 1000}km` : `${radius}m`;
-}
-
-function markerColor(status: string): string {
-  switch (status) {
-    case 'PENDING':
-      return '#F44336'; // red — available to accept
-    case 'ACCEPTED':
-      return '#FF9500'; // orange — already taken
-    default:
-      return '#9E9E9E';
-  }
-}
-
 export default function MapScreen({ navigation }: Props) {
+  const insets = useSafeAreaInsets();
+  const [selectedId, setSelectedId] = useState<string | null>(null);
   const mapRef = useRef<MapView | null>(null);
   const [currentLocation, setCurrentLocation] = useState<UserLocation | null>(null);
   const [nearbyOrders, setNearbyOrders] = useState<NearbyOrder[]>([]);
@@ -113,8 +93,8 @@ export default function MapScreen({ navigation }: Props) {
       if (!hasPermission) {
         if (!cancelled) setIsLoadingLocation(false);
         Alert.alert(
-          'Location Permission Required',
-          'Enable location access to see nearby bounties on the map.',
+          'Turn on location',
+          'Enable location access to see nearby gigs on the map.',
         );
         return;
       }
@@ -158,10 +138,9 @@ export default function MapScreen({ navigation }: Props) {
 
   if (isLoadingLocation) {
     return (
-      <SafeAreaView style={styles.centered} edges={['bottom']}>
-        <ActivityIndicator size="large" color="#007AFF" />
-        <Text style={styles.loadingText}>Getting your location…</Text>
-      </SafeAreaView>
+      <View style={styles.container}>
+        <Loading label="Getting your location" />
+      </View>
     );
   }
 
@@ -174,6 +153,8 @@ export default function MapScreen({ navigation }: Props) {
       }
     : FALLBACK_REGION;
 
+  const selected = nearbyOrders.find((order) => order.id === selectedId);
+
   return (
     <View style={styles.container}>
       <MapView
@@ -183,195 +164,105 @@ export default function MapScreen({ navigation }: Props) {
         initialRegion={initialRegion}
         showsUserLocation
         showsMyLocationButton={false}
-        showsCompass
+        showsCompass={false}
       >
         {nearbyOrders.map((order) => (
           <Marker
             key={order.id}
             coordinate={{ latitude: order.latitude, longitude: order.longitude }}
-            pinColor={markerColor(order.status)}
-            onCalloutPress={() =>
-              navigation.navigate('OrderDetail', { orderId: order.id })
-            }
-          >
-            <Callout tooltip={false}>
-              <View style={styles.callout}>
-                <Text style={styles.calloutTitle} numberOfLines={1}>
-                  {order.title}
-                </Text>
-                <Text style={styles.calloutReward}>${order.rewardAmount}</Text>
-                <Text style={styles.calloutMeta}>
-                  {order.distance.toFixed(0)}m away · {order.status}
-                </Text>
-                <Text style={styles.calloutLink}>Tap for details ›</Text>
-              </View>
-            </Callout>
-          </Marker>
+            pinColor={colors.gold}
+            onPress={() => setSelectedId(order.id)}
+          />
         ))}
       </MapView>
 
-      {/* Top overlay: result count + radius selector */}
-      <SafeAreaView style={styles.topOverlay} edges={['top']} pointerEvents="box-none">
-        <View style={styles.countPill}>
+      {/* Distance and result count */}
+      <View style={[styles.top, { top: insets.top + 8 }]} pointerEvents="box-none">
+        <View style={styles.floating}>
+          <Choices
+            floating
+            options={RADIUS_OPTIONS.map((value) => ({ value, label: formatDistance(value) }))}
+            value={searchRadius}
+            onChange={(value) => {
+              setSearchRadius(value);
+              radiusRef.current = value;
+              fetchNearbyOrders();
+            }}
+          />
+        </View>
+        <View style={[styles.floating, styles.count]}>
           <Text style={styles.countText}>
-            {nearbyOrders.length} order{nearbyOrders.length === 1 ? '' : 's'} within{' '}
-            {formatRadius(searchRadius)}
+            {nearbyOrders.length} gig{nearbyOrders.length === 1 ? '' : 's'} within{' '}
+            {formatDistance(searchRadius)}
           </Text>
-          {isFetchingOrders && (
-            <ActivityIndicator size="small" color="#007AFF" style={styles.countSpinner} />
-          )}
+          {isFetchingOrders && <ActivityIndicator size="small" color={colors.navy} />}
         </View>
+      </View>
 
-        <View style={styles.radiusBar}>
-          {RADIUS_OPTIONS.map((radius) => {
-            const active = searchRadius === radius;
-            return (
-              <TouchableOpacity
-                key={radius}
-                style={[styles.radiusChip, active && styles.radiusChipActive]}
-                onPress={() => {
-                  setSearchRadius(radius);
-                  radiusRef.current = radius;
-                  fetchNearbyOrders();
-                }}
-              >
-                <Text style={[styles.radiusChipText, active && styles.radiusChipTextActive]}>
-                  {formatRadius(radius)}
-                </Text>
-              </TouchableOpacity>
-            );
-          })}
-        </View>
-      </SafeAreaView>
+      <View style={styles.bottom} pointerEvents="box-none">
+        <Pressable
+          accessibilityRole="button"
+          accessibilityLabel="Show my location"
+          style={[styles.floating, styles.roundButton]}
+          onPress={recenter}
+        >
+          <Ionicons name="locate" size={24} color={colors.navy} />
+        </Pressable>
 
-      {/* Recenter button */}
-      <TouchableOpacity style={styles.recenterButton} onPress={recenter}>
-        <Text style={styles.recenterIcon}>◎</Text>
-      </TouchableOpacity>
+        {selected && (
+          <View style={[styles.floating, styles.selected]}>
+            <GigRow
+              gig={selected}
+              meta={`${formatDistance(selected.distance)} away`}
+              onPress={() => navigation.navigate('OrderDetail', { orderId: selected.id })}
+            />
+            <Pressable
+              accessibilityRole="button"
+              accessibilityLabel="Close"
+              style={styles.dismiss}
+              onPress={() => setSelectedId(null)}
+            >
+              <Text style={styles.countText}>Close</Text>
+            </Pressable>
+          </View>
+        )}
+      </View>
     </View>
   );
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
+  container: { flex: 1, backgroundColor: colors.paper },
+  map: { ...StyleSheet.absoluteFillObject },
+  top: { position: 'absolute', left: 16, right: 16, gap: 8 },
+  floating: {
+    backgroundColor: colors.white,
+    borderRadius: radius.control,
+    shadowColor: colors.navy,
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 5,
   },
-  map: {
-    ...StyleSheet.absoluteFillObject,
-  },
-  centered: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    backgroundColor: '#F5F5F5',
-  },
-  loadingText: {
-    marginTop: 12,
-    fontSize: 15,
-    color: '#666',
-  },
-  topOverlay: {
-    position: 'absolute',
-    top: 0,
-    left: 0,
-    right: 0,
-    paddingHorizontal: 12,
-  },
-  countPill: {
+  count: {
     alignSelf: 'center',
     flexDirection: 'row',
     alignItems: 'center',
-    backgroundColor: '#FFF',
-    borderRadius: 20,
-    paddingHorizontal: 16,
-    paddingVertical: 8,
-    marginTop: 8,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
-    elevation: 4,
-  },
-  countText: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#333',
-  },
-  countSpinner: {
-    marginLeft: 8,
-  },
-  radiusBar: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'center',
-    gap: 6,
-    marginTop: 10,
-  },
-  radiusChip: {
+    gap: 8,
+    borderRadius: radius.pill,
     paddingHorizontal: 14,
-    paddingVertical: 6,
-    borderRadius: 16,
-    backgroundColor: 'rgba(255,255,255,0.92)',
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
+    paddingVertical: 7,
   },
-  radiusChipActive: {
-    backgroundColor: '#007AFF',
-    borderColor: '#007AFF',
-  },
-  radiusChipText: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: '#555',
-  },
-  radiusChipTextActive: {
-    color: '#FFF',
-  },
-  recenterButton: {
-    position: 'absolute',
-    right: 16,
-    bottom: 32,
-    width: 52,
-    height: 52,
-    borderRadius: 26,
-    backgroundColor: '#FFF',
-    justifyContent: 'center',
+  countText: { fontFamily: fonts.semibold, fontSize: 14, lineHeight: 20, color: colors.navy },
+  bottom: { position: 'absolute', left: 16, right: 16, bottom: 16, gap: 12 },
+  roundButton: {
+    alignSelf: 'flex-end',
+    width: 50,
+    height: 50,
+    borderRadius: 25,
     alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.2,
-    shadowRadius: 4,
-    elevation: 5,
+    justifyContent: 'center',
   },
-  recenterIcon: {
-    fontSize: 26,
-    color: '#007AFF',
-  },
-  callout: {
-    width: 180,
-    paddingVertical: 4,
-    paddingHorizontal: 2,
-  },
-  calloutTitle: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: '#333',
-    marginBottom: 2,
-  },
-  calloutReward: {
-    fontSize: 15,
-    fontWeight: 'bold',
-    color: '#4CAF50',
-    marginBottom: 2,
-  },
-  calloutMeta: {
-    fontSize: 12,
-    color: '#666',
-    marginBottom: 4,
-  },
-  calloutLink: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: '#007AFF',
-  },
+  selected: { paddingTop: 4 },
+  dismiss: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
 });

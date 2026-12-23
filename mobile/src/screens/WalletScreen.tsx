@@ -1,18 +1,9 @@
-import React, { useEffect, useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  ScrollView,
-  RefreshControl,
-  ActivityIndicator,
-  Alert,
-  TouchableOpacity,
-} from 'react-native';
+import React, { useCallback, useState } from 'react';
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useNavigation } from '@react-navigation/native';
-import { NativeStackNavigationProp } from '@react-navigation/native-stack';
-import { RootStackParamList } from '../navigation/types';
+import { useFocusEffect } from '@react-navigation/native';
+import Ionicons from '@expo/vector-icons/Ionicons';
+import { TabNavigation } from '../navigation/types';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../services/api';
 import { formatRelativeTime } from '../utils/dateFormatter';
@@ -22,8 +13,8 @@ import {
   startPayoutOnboarding,
   PayoutStatus,
 } from '../services/payments';
-
-type WalletScreenNavigationProp = NativeStackNavigationProp<RootStackParamList>;
+import { Button, IconName, Loading, Message } from '../components/ui';
+import { colors, fonts, radius, type } from '../theme';
 
 interface Transaction {
   id: string;
@@ -45,6 +36,16 @@ interface Transaction {
   fromUser?: { name: string };
   toUser?: { name: string };
 }
+
+const TRANSACTION_ICONS: Record<Transaction['type'], IconName> = {
+  TRANSFER: 'swap-horizontal',
+  PLATFORM_FEE: 'pricetag-outline',
+  REFUND: 'arrow-undo',
+  TOP_UP: 'add',
+  WITHDRAWAL: 'arrow-up',
+  ESCROW_HOLD: 'lock-closed-outline',
+  ESCROW_RELEASE: 'arrow-down',
+};
 
 /** Card payments and payouts aren't wallet transactions; the orders record them. */
 function paymentsFromOrders(orders: any[], userId: string, feePercentage: number): Transaction[] {
@@ -94,8 +95,7 @@ function paymentsFromOrders(orders: any[], userId: string, feePercentage: number
     .sort((a, b) => new Date(b.createdAt).getTime() - new Date(a.createdAt).getTime());
 }
 
-export default function WalletScreen() {
-  const navigation = useNavigation<WalletScreenNavigationProp>();
+export default function WalletScreen({ navigation }: { navigation: TabNavigation }) {
   const [balance, setBalance] = useState<number>(0);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -104,10 +104,13 @@ export default function WalletScreen() {
   const [realMoney, setRealMoney] = useState(false);
   const [payouts, setPayouts] = useState<PayoutStatus | null>(null);
 
-  useEffect(() => {
-    loadCurrentUser();
-    loadWalletData();
-  }, []);
+  // Payments happen on other screens, so load them each time this tab opens
+  useFocusEffect(
+    useCallback(() => {
+      loadCurrentUser();
+      loadWalletData();
+    }, []),
+  );
 
   const loadCurrentUser = async () => {
     try {
@@ -123,8 +126,6 @@ export default function WalletScreen() {
 
   const loadWalletData = async () => {
     try {
-      setIsLoading(true);
-
       // Fetch balance and transactions in parallel
       const [balanceResponse, transactionsResponse] = await Promise.all([
         api.get('/wallet/balance'),
@@ -159,8 +160,8 @@ export default function WalletScreen() {
     } catch (error: any) {
       console.error('Failed to load wallet data:', error);
       Alert.alert(
-        'Error',
-        error.response?.data?.message || 'Failed to load wallet data',
+        "Couldn't load your wallet",
+        error.response?.data?.message || 'Check your connection and try again.',
       );
     } finally {
       setIsLoading(false);
@@ -171,48 +172,6 @@ export default function WalletScreen() {
   const handleRefresh = () => {
     setIsRefreshing(true);
     loadWalletData();
-  };
-
-  const getTransactionIcon = (type: Transaction['type']) => {
-    switch (type) {
-      case 'TRANSFER':
-        return '💸';
-      case 'PLATFORM_FEE':
-        return '🏦';
-      case 'REFUND':
-        return '↩️';
-      case 'TOP_UP':
-        return '💰';
-      case 'WITHDRAWAL':
-        return '🏧';
-      case 'ESCROW_HOLD':
-        return '🔒';
-      case 'ESCROW_RELEASE':
-        return '💸';
-      default:
-        return '💵';
-    }
-  };
-
-  const getTransactionColor = (type: Transaction['type']) => {
-    switch (type) {
-      case 'TRANSFER':
-        return '#4CAF50';
-      case 'PLATFORM_FEE':
-        return '#FF9800';
-      case 'REFUND':
-        return '#2196F3';
-      case 'TOP_UP':
-        return '#4CAF50';
-      case 'WITHDRAWAL':
-        return '#F44336';
-      case 'ESCROW_HOLD':
-        return '#FF9800';
-      case 'ESCROW_RELEASE':
-        return '#4CAF50';
-      default:
-        return '#757575';
-    }
   };
 
   /**
@@ -239,125 +198,107 @@ export default function WalletScreen() {
     return netAmount;
   };
 
-  if (isLoading && !isRefreshing) {
+  if (isLoading) {
     return (
-      <SafeAreaView style={styles.container}>
-        <ActivityIndicator size="large" color="#007AFF" style={styles.loader} />
+      <SafeAreaView style={styles.screen} edges={['top']}>
+        <Loading />
       </SafeAreaView>
     );
   }
 
   return (
-    <SafeAreaView style={styles.container}>
+    <SafeAreaView style={styles.screen} edges={['top']}>
       <ScrollView
+        contentContainerStyle={styles.content}
         refreshControl={
-          <RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} />
+          <RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} tintColor={colors.navy} />
         }
       >
+        <Text style={[type.title, styles.title]}>Wallet</Text>
+
         {realMoney ? (
-          /* Payouts Card: helpers get paid to their bank through Stripe */
-          <View style={styles.balanceCard}>
-            <Text style={styles.balanceLabel}>Payouts</Text>
-            <Text style={styles.payoutStatus}>
+          /* Helpers get paid to their bank through Stripe */
+          <View style={styles.card}>
+            <Text style={styles.cardLabel}>Payouts</Text>
+            <Text style={styles.cardStatus}>
               {payouts?.payoutsEnabled
                 ? 'Ready to receive payments'
                 : payouts?.connected
                   ? 'Setup not finished'
                   : 'Not set up yet'}
             </Text>
-            <Text style={styles.balanceSubtext}>
-              Rewards for tasks you complete collect in your Stripe balance. On the 1st of each month
-              Stripe sends them to your bank once they reach $25; smaller amounts
-              roll over to the next month.
+            <Text style={styles.cardBody}>
+              Rewards for gigs you complete collect in your Stripe balance. On the 1st of each month
+              Stripe sends them to your bank once they reach $25; smaller amounts roll over to the
+              next month.
             </Text>
-            <TouchableOpacity style={styles.payoutButton} onPress={startPayoutOnboarding}>
-              <Text style={styles.payoutButtonText}>
-                {payouts?.payoutsEnabled ? 'Update payout details' : 'Set up payouts'}
-              </Text>
-            </TouchableOpacity>
+            <Button
+              kind={payouts?.payoutsEnabled ? 'secondary' : 'money'}
+              label={payouts?.payoutsEnabled ? 'Update payout details' : 'Set up payouts'}
+              onPress={startPayoutOnboarding}
+            />
           </View>
         ) : (
-          /* Balance Card */
-          <View style={styles.balanceCard}>
-            <Text style={styles.balanceLabel}>Your Balance</Text>
-            <Text style={styles.balanceAmount}>${balance.toFixed(2)}</Text>
-            <Text style={styles.balanceSubtext}>Virtual Currency</Text>
+          <View style={styles.card}>
+            <Text style={styles.cardLabel}>Your balance</Text>
+            <Text style={styles.balance}>${Number(balance).toFixed(2)}</Text>
+            <Text style={styles.cardLabel}>Virtual currency</Text>
           </View>
         )}
 
-        {/* Transaction History */}
-        <View style={styles.historySection}>
-          <Text style={styles.sectionTitle}>Transaction History</Text>
-
+        <Text style={[type.heading, styles.historyTitle]}>History</Text>
+        <View style={styles.history}>
           {transactions.length === 0 ? (
-            <View style={styles.emptyState}>
-              <Text style={styles.emptyText}>No transactions yet</Text>
-              <Text style={styles.emptySubtext}>
-                Complete orders to start earning!
-              </Text>
-            </View>
+            <Message
+              icon="receipt-outline"
+              title="No payments yet"
+              body="What you pay for gigs and earn from them shows up here."
+            />
           ) : (
-            transactions
-              .filter((transaction) => transaction && transaction.id)
-              .map((transaction) => {
-                const hasOrder = transaction.orderId;
-                const CardComponent = hasOrder ? TouchableOpacity : View;
-
-                return (
-                  <CardComponent
-                    key={transaction.id}
-                    style={styles.transactionCard}
-                    onPress={
-                      hasOrder
-                        ? () => navigation.navigate('OrderDetail', { orderId: transaction.orderId! })
-                        : undefined
-                    }
-                  >
-                    <View style={styles.transactionHeader}>
-                    <View style={styles.transactionIconContainer}>
-                      <Text style={styles.transactionIcon}>
-                        {getTransactionIcon(transaction.type)}
-                      </Text>
-                    </View>
-                    <View style={styles.transactionInfo}>
-                      <Text style={styles.transactionDescription}>
-                        {transaction.description || transaction.type}
-                      </Text>
-                      <Text style={styles.transactionDate}>
-                        {transaction.createdAt ? formatRelativeTime(transaction.createdAt) : 'Unknown'}
-                      </Text>
-                    </View>
-                    <View style={styles.transactionAmountContainer}>
-                      <Text
-                        style={[
-                          styles.transactionAmount,
-                          {
-                            color:
-                              transaction.toUserId === currentUserId
-                                ? '#4CAF50' // Green for incoming
-                                : '#F44336', // Red for outgoing
-                          },
-                        ]}
-                      >
-                        {transaction.toUserId === currentUserId ? '+' : '-'}$
-                        {getDisplayAmount(transaction).toFixed(2)}
-                      </Text>
-                      <Text
-                        style={[
-                          styles.transactionStatus,
-                          transaction.status === 'COMPLETED' && styles.statusCompleted,
-                          transaction.status === 'PENDING' && styles.statusPending,
-                          transaction.status === 'FAILED' && styles.statusFailed,
-                        ]}
-                      >
-                        {transaction.status || 'UNKNOWN'}
-                      </Text>
-                    </View>
+            transactions.map((transaction) => {
+              const incoming = transaction.toUserId === currentUserId;
+              const { orderId, status } = transaction;
+              return (
+                <Pressable
+                  key={transaction.id}
+                  accessibilityRole={orderId ? 'button' : undefined}
+                  disabled={!orderId}
+                  onPress={() => navigation.navigate('OrderDetail', { orderId: orderId! })}
+                  style={({ pressed }) => [
+                    styles.row,
+                    pressed && { backgroundColor: colors.navyTint },
+                  ]}
+                >
+                  <View style={[styles.rowIcon, incoming && { backgroundColor: colors.greenTint }]}>
+                    <Ionicons
+                      name={TRANSACTION_ICONS[transaction.type] ?? 'cash-outline'}
+                      size={20}
+                      color={incoming ? colors.green : colors.navy}
+                    />
                   </View>
-                  {hasOrder && (
-                    <Text style={styles.viewOrderText}>View Order →</Text>
-                  )}
-                </CardComponent>
+                  <View style={styles.rowText}>
+                    <Text style={type.strong} numberOfLines={2}>
+                      {transaction.description || 'Payment'}
+                    </Text>
+                    <Text style={type.small}>
+                      {transaction.createdAt ? formatRelativeTime(transaction.createdAt) : ''}
+                    </Text>
+                    {status !== 'COMPLETED' && (
+                      <Text
+                        style={[type.small, status === 'FAILED' && { color: colors.red }]}
+                      >
+                        {status === 'FAILED'
+                          ? 'Failed'
+                          : status === 'CANCELLED'
+                            ? 'Cancelled'
+                            : 'Pending'}
+                      </Text>
+                    )}
+                  </View>
+                  <Text style={[styles.amount, incoming && { color: colors.green }]}>
+                    {incoming ? '+' : '−'}${getDisplayAmount(transaction).toFixed(2)}
+                  </Text>
+                </Pressable>
               );
             })
           )}
@@ -368,155 +309,43 @@ export default function WalletScreen() {
 }
 
 const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    backgroundColor: '#F5F5F5',
+  screen: { flex: 1, backgroundColor: colors.paper },
+  content: { flexGrow: 1 },
+  title: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16 },
+  card: {
+    backgroundColor: colors.navy,
+    marginHorizontal: 20,
+    padding: 20,
+    borderRadius: radius.sheet,
   },
-  loader: {
-    marginTop: 50,
+  cardLabel: { ...type.small, color: '#C3D5E4' },
+  cardStatus: { ...type.heading, fontSize: 22, lineHeight: 28, color: colors.white, marginTop: 2 },
+  cardBody: { ...type.small, color: '#C3D5E4', marginTop: 8, marginBottom: 18 },
+  balance: { fontFamily: fonts.bold, fontSize: 46, lineHeight: 54, color: colors.gold },
+  historyTitle: { paddingHorizontal: 20, marginTop: 28, marginBottom: 12 },
+  history: {
+    flexGrow: 1,
+    backgroundColor: colors.white,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
   },
-  balanceCard: {
-    backgroundColor: '#007AFF',
-    margin: 16,
-    padding: 24,
-    borderRadius: 16,
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 8,
-    elevation: 4,
-  },
-  balanceLabel: {
-    fontSize: 14,
-    color: '#FFFFFF',
-    opacity: 0.8,
-    marginBottom: 8,
-  },
-  balanceAmount: {
-    fontSize: 48,
-    fontWeight: 'bold',
-    color: '#FFFFFF',
-    marginBottom: 4,
-  },
-  balanceSubtext: {
-    fontSize: 12,
-    color: '#FFFFFF',
-    opacity: 0.7,
-  },
-  payoutStatus: {
-    fontSize: 22,
-    fontWeight: '600',
-    color: '#FFFFFF',
-    marginBottom: 8,
-  },
-  payoutButton: {
-    marginTop: 16,
-    backgroundColor: '#FFFFFF',
-    paddingVertical: 10,
-    paddingHorizontal: 20,
-    borderRadius: 8,
-  },
-  payoutButtonText: {
-    color: '#007AFF',
-    fontWeight: '600',
-    fontSize: 16,
-  },
-  historySection: {
-    padding: 16,
-  },
-  sectionTitle: {
-    fontSize: 20,
-    fontWeight: '600',
-    marginBottom: 16,
-    color: '#000',
-  },
-  emptyState: {
-    alignItems: 'center',
-    padding: 40,
-  },
-  emptyText: {
-    fontSize: 16,
-    color: '#757575',
-    marginBottom: 8,
-  },
-  emptySubtext: {
-    fontSize: 14,
-    color: '#9E9E9E',
-  },
-  transactionCard: {
-    backgroundColor: '#FFFFFF',
-    padding: 16,
-    borderRadius: 12,
-    marginBottom: 12,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    elevation: 2,
-  },
-  transactionHeader: {
+  row: {
     flexDirection: 'row',
     alignItems: 'center',
+    gap: 14,
+    paddingHorizontal: 20,
+    paddingVertical: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
   },
-  transactionIconContainer: {
+  rowIcon: {
     width: 40,
     height: 40,
     borderRadius: 20,
-    backgroundColor: '#F5F5F5',
-    justifyContent: 'center',
+    backgroundColor: colors.navyTint,
     alignItems: 'center',
-    marginRight: 12,
+    justifyContent: 'center',
   },
-  transactionIcon: {
-    fontSize: 20,
-  },
-  transactionInfo: {
-    flex: 1,
-  },
-  transactionDescription: {
-    fontSize: 14,
-    fontWeight: '500',
-    color: '#000',
-    marginBottom: 4,
-  },
-  transactionDate: {
-    fontSize: 12,
-    color: '#757575',
-  },
-  transactionAmountContainer: {
-    alignItems: 'flex-end',
-  },
-  transactionAmount: {
-    fontSize: 16,
-    fontWeight: '600',
-    marginBottom: 4,
-  },
-  transactionStatus: {
-    fontSize: 10,
-    fontWeight: '600',
-    textTransform: 'uppercase',
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 4,
-    overflow: 'hidden',
-  },
-  statusCompleted: {
-    backgroundColor: '#E8F5E9',
-    color: '#4CAF50',
-  },
-  statusPending: {
-    backgroundColor: '#FFF3E0',
-    color: '#FF9800',
-  },
-  statusFailed: {
-    backgroundColor: '#FFEBEE',
-    color: '#F44336',
-  },
-  viewOrderText: {
-    marginTop: 8,
-    fontSize: 12,
-    color: '#007AFF',
-    textAlign: 'center',
-  },
+  rowText: { flex: 1 },
+  amount: { ...type.strong, fontVariant: ['tabular-nums'] },
 });

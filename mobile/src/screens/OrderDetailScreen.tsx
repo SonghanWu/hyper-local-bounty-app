@@ -1,16 +1,7 @@
 import React, { useEffect, useState } from 'react';
-import {
-  View,
-  Text,
-  StyleSheet,
-  TouchableOpacity,
-  Alert,
-  ScrollView,
-  ActivityIndicator,
-  Modal,
-  TextInput,
-} from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../navigation/types';
@@ -22,7 +13,11 @@ import { handleEmailNotVerified } from '../utils/verifyEmail';
 import { showSafetyMenu } from '../utils/safety';
 import websocketService from '../services/websocket.service';
 import geofencingService from '../services/geofencing.service';
-import { formatDateTime } from '../utils/dateFormatter';
+import { formatRelativeTime } from '../utils/dateFormatter';
+import { formatMoney } from '../utils/format';
+import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
+import { Button, Coin, Loading, Message, StatusPill } from '../components/ui';
+import { colors, fonts, radius, type } from '../theme';
 
 type OrderDetailScreenNavigationProp = NativeStackNavigationProp<
   RootStackParamList,
@@ -66,17 +61,14 @@ interface OrderDetail {
 
 export default function OrderDetailScreen({ navigation, route }: Props) {
   const { orderId } = route.params;
+  const insets = useSafeAreaInsets();
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [currentUserId, setCurrentUserId] = useState('');
   const [isProcessing, setIsProcessing] = useState(false);
   const [payments, setPayments] = useState<PaymentsConfig | null>(null);
 
-  // Edit Order Modal state
-  const [showEditModal, setShowEditModal] = useState(false);
-  const [editTitle, setEditTitle] = useState('');
-  const [editDescription, setEditDescription] = useState('');
-  const [editReward, setEditReward] = useState('');
+  const [showEditForm, setShowEditForm] = useState(false);
 
   const loadCurrentUser = async () => {
     try {
@@ -128,7 +120,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         }
       }
     } catch (error: any) {
-      Alert.alert('Error', error.response?.data?.message || 'Failed to load order');
+      Alert.alert("Couldn't load this gig", error.response?.data?.message || 'Check your connection and try again.');
       navigation.goBack();
     }
     setIsLoading(false);
@@ -144,7 +136,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       if (data.orderId === orderId) {
         // Reload order detail when status changes
         loadOrderDetail();
-        Alert.alert('Order Updated', data.message);
+        Alert.alert('Gig updated', data.message);
       }
     };
 
@@ -158,7 +150,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const handleAcceptOrder = async () => {
     if (!order) return;
 
-    Alert.alert('Accept Order', 'Are you sure you want to accept this order?', [
+    Alert.alert('Accept this gig?', 'The requester is told that you are on it.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Accept',
@@ -167,7 +159,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
           try {
             const response = await api.post(`/orders/${orderId}/accept`);
             if (response.data.success) {
-              Alert.alert('Success', 'Order accepted successfully!');
+              Alert.alert('Gig accepted', 'Use the chat to agree on the details.');
               // Reload order detail (which will auto-start geofencing)
               await loadOrderDetail();
             }
@@ -176,8 +168,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
               promptPayoutSetup();
             } else if (!handleEmailNotVerified(error, navigation)) {
               Alert.alert(
-                'Error',
-                error.response?.data?.message || 'Failed to accept order'
+                'Could not accept this gig',
+                error.response?.data?.message || 'Please try again.'
               );
             }
           }
@@ -192,7 +184,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     setIsProcessing(true);
     const result = await payForOrder(order.id);
     if (result === 'paid') {
-      Alert.alert('Payment received', 'Your task will be visible to helpers in a moment.');
+      Alert.alert('Payment received', 'Your gig will be visible to helpers in a moment.');
       // The webhook usually lands within a few seconds.
       setTimeout(() => loadOrderDetail(), 3000);
     }
@@ -203,8 +195,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     if (!order) return;
 
     Alert.alert(
-      'Complete Order',
-      'Confirm that this order has been completed?',
+      'Is the work done?',
+      'This releases the reward to your helper.',
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -217,13 +209,13 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
                 // Stop geofencing monitoring
                 geofencingService.stopMonitoring(orderId);
 
-                Alert.alert('Success', 'Order marked as completed!');
+                Alert.alert('Gig completed', 'Your helper gets the reward.');
                 await loadOrderDetail();
               }
             } catch (error: any) {
               Alert.alert(
-                'Error',
-                error.response?.data?.message || 'Failed to complete order'
+                'Could not complete this gig',
+                error.response?.data?.message || 'Please try again.'
               );
             }
             setIsProcessing(false);
@@ -238,12 +230,12 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
 
     const asksHelper = order.requester.id === currentUserId && order.status === 'ACCEPTED';
     const question = asksHelper
-      ? 'Your helper may already be working on this, so they need to agree. If they don\'t respond within 48 hours, the order is cancelled and you are refunded.'
-      : 'Are you sure you want to cancel this order?';
-    Alert.alert('Cancel Order', question, [
-      { text: 'No', style: 'cancel' },
+      ? 'Your helper may already be working on this, so they need to agree. If they don\'t respond within 48 hours, the gig is cancelled and you are refunded.'
+      : 'This gig will be closed.';
+    Alert.alert('Cancel this gig?', question, [
+      { text: 'Keep it', style: 'cancel' },
       {
-        text: 'Yes, Cancel',
+        text: 'Cancel gig',
         style: 'destructive',
         onPress: async () => {
           setIsProcessing(true);
@@ -254,14 +246,14 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
                 Alert.alert('Cancellation requested', 'We asked your helper. They have 48 hours to respond.');
               } else {
                 geofencingService.stopMonitoring(orderId);
-                Alert.alert('Cancelled', 'Order has been cancelled');
+                Alert.alert('Gig cancelled');
               }
               await loadOrderDetail();
             }
           } catch (error: any) {
             Alert.alert(
-              'Error',
-              error.response?.data?.message || 'Failed to cancel order'
+              'Could not cancel this gig',
+              error.response?.data?.message || 'Please try again.'
             );
           }
           setIsProcessing(false);
@@ -299,7 +291,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       'mark-done',
       'Work finished?',
       'We ask the requester to confirm. If they don\'t respond within 72 hours, you are paid automatically.',
-      'Mark as Done',
+      'Mark as done',
     );
 
   const handleDispute = () =>
@@ -307,7 +299,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       'dispute',
       'Report a problem?',
       'Use this if the work was not done as agreed. Payment is put on hold until you agree with your helper or PinGig settles it.',
-      'Report Problem',
+      'Report problem',
     );
 
   const answerCancelRequest = (answer: 'approve' | 'decline') => {
@@ -315,8 +307,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     Alert.alert(
       approve ? 'Agree to cancel?' : 'Decline cancellation?',
       approve
-        ? 'The requester is refunded and you will not be paid for this order.'
-        : 'The order stays open. If you can\'t agree with the requester, PinGig will settle it.',
+        ? 'The requester is refunded and you will not be paid for this gig.'
+        : 'The gig stays open. If you can\'t agree with the requester, PinGig will settle it.',
       [
         { text: 'Back', style: 'cancel' },
         {
@@ -338,66 +330,36 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     );
   };
 
-  const openEditModal = () => {
-    if (!order) return;
-    setEditTitle(order.title);
-    setEditDescription(order.description);
-    setEditReward(order.rewardAmount.toString());
-    setShowEditModal(true);
-  };
-
-  const handleEditOrder = async () => {
-    if (!editTitle.trim() || !editReward.trim()) {
-      Alert.alert('Error', 'Please fill in title and reward amount');
-      return;
-    }
-
-    const rewardAmount = parseFloat(editReward);
-    if (isNaN(rewardAmount) || rewardAmount <= 0) {
-      Alert.alert('Error', 'Please enter a valid reward amount');
-      return;
-    }
-
+  const handleEditOrder = async (draft: GigDraft): Promise<boolean> => {
     setIsProcessing(true);
+    let saved = false;
     try {
-      const response = await api.put(`/orders/${orderId}`, {
-        title: editTitle.trim(),
-        description: editDescription.trim() || '', // Description is optional
-        rewardAmount,
-      });
-
-      if (response.data.success) {
-        Alert.alert('Success', 'Order updated successfully!');
-        setShowEditModal(false);
-        await loadOrderDetail();
-      }
+      await api.put(`/orders/${orderId}`, draft);
+      saved = true;
+      setShowEditForm(false);
+      await loadOrderDetail();
     } catch (error: any) {
-      Alert.alert('Error', error.response?.data?.message || 'Failed to update order');
+      Alert.alert('Could not save your changes', error.response?.data?.message || 'Please try again.');
     }
     setIsProcessing(false);
+    return saved;
   };
 
-  if (isLoading) {
+  if (isLoading && !order) {
     return (
-      <SafeAreaView style={styles.safeArea}>
-        <View style={styles.loadingContainer}>
-          <ActivityIndicator size="large" color="#007AFF" />
-          <Text style={styles.loadingText}>Loading order...</Text>
-        </View>
-      </SafeAreaView>
+      <View style={styles.screen}>
+        <Loading />
+      </View>
     );
   }
 
   if (!order) {
     return (
-      <SafeAreaView style={styles.safeArea}>
-        <View style={styles.errorContainer}>
-          <Text style={styles.errorText}>Order not found</Text>
-          <TouchableOpacity style={styles.button} onPress={() => navigation.goBack()}>
-            <Text style={styles.buttonText}>Go Back</Text>
-          </TouchableOpacity>
-        </View>
-      </SafeAreaView>
+      <View style={styles.screen}>
+        <Message icon="help-circle-outline" title="Gig not found" body="It may have been removed.">
+          <Button label="Go back" onPress={() => navigation.goBack()} />
+        </Message>
+      </View>
     );
   }
 
@@ -431,597 +393,327 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const latitude = typeof order.latitude === 'string' ? parseFloat(order.latitude) : order.latitude;
   const longitude = typeof order.longitude === 'string' ? parseFloat(order.longitude) : order.longitude;
 
+  const other = isRequester ? order.helper : order.requester;
+  const helperEarns = payments
+    ? `$${(Number(order.rewardAmount) * (1 - payments.platformFeePercentage / 100)).toFixed(2)}`
+    : null;
+
+  // What this gig is waiting for, most urgent first
+  const notices: Array<{ title: string; body: string; urgent?: boolean }> = [];
+  if (order.status === 'ACCEPTED' && order.chargebackAt) {
+    notices.push({
+      title: 'Payment on hold',
+      body: "The requester's bank is reviewing this payment, so it can't be paid out or refunded yet. Please pause the work. Questions: team@pin-gig.com.",
+      urgent: true,
+    });
+  }
+  if (disputed) {
+    notices.push({
+      title: 'Problem reported',
+      body: "Payment is on hold. If you can't agree in the chat, contact team@pin-gig.com and we will settle it.",
+      urgent: true,
+    });
+  }
+  if (awaitingConfirmation) {
+    notices.push(
+      isRequester
+        ? {
+            title: 'Is the work done?',
+            body: 'Your helper marked this as done. Confirm it or report a problem within 72 hours, or the helper is paid automatically.',
+          }
+        : {
+            title: 'Waiting for confirmation',
+            body: "If the requester doesn't respond within 72 hours, you are paid automatically.",
+          },
+    );
+  }
+  if (cancelDeclined) {
+    notices.push({
+      title: 'Cancellation declined',
+      body: "The gig stays open. If you can't agree in the chat, contact team@pin-gig.com and we will settle it.",
+    });
+  }
+  if (cancelPending) {
+    notices.push({
+      title: 'Cancellation requested',
+      body: isHelper
+        ? "The requester wants to cancel. If you don't respond within 48 hours, the gig is cancelled and refunded."
+        : "Waiting for your helper. If they don't respond within 48 hours, the gig is cancelled and you are refunded.",
+    });
+  }
+
+  const timeline = [
+    { label: 'Posted', at: order.createdAt },
+    { label: 'Accepted', at: order.acceptedAt },
+    { label: 'Marked as done', at: order.doneAt },
+    { label: 'Completed', at: order.completedAt },
+  ].filter((step) => !!step.at);
+
+  const hasMainAction =
+    (cancelPending && isHelper) || canPay || canAccept || canMarkDone || canComplete || canChat;
+
   return (
-    <SafeAreaView style={styles.safeArea}>
-      <ScrollView style={styles.container}>
-        {/* Status Badge */}
-        <View style={styles.statusBadgeContainer}>
-          <View
-            style={[
-              styles.statusBadge,
-              order.status === 'PENDING' && styles.statusPending,
-              order.status === 'ACCEPTED' && styles.statusAccepted,
-              order.status === 'COMPLETED' && styles.statusCompleted,
-              order.status === 'CANCELLED' && styles.statusCancelled,
-            ]}
-          >
-            <Text style={styles.statusBadgeText}>{order.status}</Text>
-          </View>
-        </View>
-
-        {/* Order Title + report / block menu (App Store guideline 1.2) */}
-        <View style={styles.titleRow}>
-          <Text style={[styles.title, { flex: 1 }]}>{order.title}</Text>
-          {(() => {
-            const other =
-              order.requester?.id === currentUserId ? order.helper : order.requester;
-            return (
-              <TouchableOpacity
-                onPress={() =>
-                  showSafetyMenu({
-                    userId: other?.id,
-                    userName: other?.name,
-                    orderId: order.id,
-                    onBlocked: () => navigation.goBack(),
-                  })
-                }
-                accessibilityLabel="Report or block"
-                style={styles.moreButton}
-              >
-                <Text style={styles.moreButtonText}>⋯</Text>
-              </TouchableOpacity>
-            );
-          })()}
-        </View>
-
-        {/* Reward */}
-        <View style={styles.rewardContainer}>
-          <Text style={styles.rewardLabel}>Reward:</Text>
-          <Text style={styles.rewardAmount}>${order.rewardAmount}</Text>
-        </View>
-        {isPaidOrder && !isRequester && payments && (
-          <Text style={styles.feeNote}>
-            The helper receives ${(Number(order.rewardAmount) * (1 - payments.platformFeePercentage / 100)).toFixed(2)}{' '}
-            after PinGig's {payments.platformFeePercentage}% fee
-          </Text>
-        )}
-
-        {order.status === 'ACCEPTED' && !!order.chargebackAt && (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Payment on hold</Text>
-            <Text style={styles.description}>
-              The requester's bank is reviewing this payment, so it can't be paid out or refunded yet.
-              Please pause the work. Questions: team@pin-gig.com.
-            </Text>
-          </View>
-        )}
-
-        {/* Finished work */}
-        {(awaitingConfirmation || disputed) && (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>
-              {disputed ? 'Problem reported' : isRequester ? 'Is the work done?' : 'Waiting for confirmation'}
-            </Text>
-            <Text style={styles.description}>
-              {disputed
-                ? "Payment is on hold. If you can't agree in the chat, contact team@pin-gig.com and we will settle it."
-                : isRequester
-                ? 'Your helper marked this as done. Confirm it or report a problem within 72 hours, or the helper is paid automatically.'
-                : "If the requester doesn't respond within 72 hours, you are paid automatically."}
-            </Text>
-          </View>
-        )}
-
-        {/* Cancellation request */}
-        {(cancelPending || cancelDeclined) && (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>
-              {cancelDeclined ? 'Cancellation declined' : 'Cancellation requested'}
-            </Text>
-            <Text style={styles.description}>
-              {cancelDeclined
-                ? "The order stays open. If you can't agree in the chat, contact team@pin-gig.com and we will settle it."
-                : isHelper
-                ? "The requester wants to cancel. If you don't respond within 48 hours, the order is cancelled and refunded."
-                : "Waiting for your helper. If they don't respond within 48 hours, the order is cancelled and you are refunded."}
-            </Text>
-          </View>
-        )}
-
-        {/* Description */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Description</Text>
-          <Text style={styles.description}>{order.description}</Text>
-        </View>
-
-        {/* Location */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Location</Text>
-          <TouchableOpacity
-            onPress={() => openInMaps(latitude, longitude)}
-            accessibilityRole="link"
-          >
-            <Text style={styles.mapsLink}>📍 Open in Maps</Text>
-          </TouchableOpacity>
-        </View>
-
-        {/* Requester Info */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Requested By</Text>
-          <View style={styles.userInfo}>
-            <Text style={styles.userName}>{order.requester.name}</Text>
-          </View>
-        </View>
-
-        {/* Helper Info */}
-        {order.helper && (
-          <View style={styles.section}>
-            <Text style={styles.sectionTitle}>Accepted By</Text>
-            <View style={styles.userInfo}>
-              <Text style={styles.userName}>{order.helper.name}</Text>
+    <View style={styles.screen}>
+      <ScrollView
+        contentContainerStyle={[
+          styles.content,
+          { paddingBottom: hasMainAction ? 24 : insets.bottom + 24 },
+        ]}
+      >
+        <View style={styles.top}>
+          <View style={styles.statusRow}>
+            <View>
+              <StatusPill status={order.status} paymentStatus={order.paymentStatus} />
             </View>
-          </View>
-        )}
-
-        {/* Timestamps */}
-        <View style={styles.section}>
-          <Text style={styles.sectionTitle}>Timeline</Text>
-          <Text style={styles.timestamp}>
-            Created: {formatDateTime(order.createdAt)}
-          </Text>
-          {order.acceptedAt && (
-            <Text style={styles.timestamp}>
-              Accepted: {formatDateTime(order.acceptedAt)}
-            </Text>
-          )}
-          {order.completedAt && (
-            <Text style={styles.timestamp}>
-              Completed: {formatDateTime(order.completedAt)}
-            </Text>
-          )}
-        </View>
-
-        {/* Action Buttons */}
-        <View style={styles.actionsContainer}>
-          {cancelPending && isHelper && (
-            <>
-              <TouchableOpacity
-                style={[styles.button, styles.cancelButton]}
-                onPress={() => answerCancelRequest('approve')}
-                disabled={isProcessing}
-              >
-                <Text style={styles.buttonText}>Agree to Cancel</Text>
-              </TouchableOpacity>
-              <TouchableOpacity
-                style={[styles.button, styles.acceptButton]}
-                onPress={() => answerCancelRequest('decline')}
-                disabled={isProcessing}
-              >
-                <Text style={styles.buttonText}>Decline</Text>
-              </TouchableOpacity>
-            </>
-          )}
-
-          {canPay && (
-            <TouchableOpacity
-              style={[styles.button, styles.acceptButton]}
-              onPress={handlePay}
-              disabled={isProcessing}
-            >
-              <Text style={styles.buttonText}>
-                {isProcessing ? 'Processing...' : `Pay $${Number(order.rewardAmount).toFixed(2)} to publish`}
-              </Text>
-            </TouchableOpacity>
-          )}
-
-          {canAccept && (
-            <TouchableOpacity
-              style={[styles.button, styles.acceptButton]}
-              onPress={handleAcceptOrder}
-              disabled={isProcessing}
-            >
-              <Text style={styles.buttonText}>
-                {isProcessing ? 'Processing...' : 'Accept Order'}
-              </Text>
-            </TouchableOpacity>
-          )}
-
-          {canMarkDone && (
-            <TouchableOpacity
-              style={[styles.button, styles.completeButton]}
-              onPress={handleMarkDone}
-              disabled={isProcessing}
-            >
-              <Text style={styles.buttonText}>Mark as Done</Text>
-            </TouchableOpacity>
-          )}
-
-          {awaitingConfirmation && isRequester && (
-            <TouchableOpacity
-              style={[styles.button, styles.editButton]}
-              onPress={handleDispute}
-              disabled={isProcessing}
-            >
-              <Text style={styles.buttonText}>Report a Problem</Text>
-            </TouchableOpacity>
-          )}
-
-          {canComplete && (
-            <TouchableOpacity
-              style={[styles.button, styles.completeButton]}
-              onPress={handleCompleteOrder}
-              disabled={isProcessing}
-            >
-              <Text style={styles.buttonText}>
-                {isProcessing ? 'Processing...' : 'Mark as Completed'}
-              </Text>
-            </TouchableOpacity>
-          )}
-
-          {canCancel && (
-            <TouchableOpacity
-              style={[styles.button, styles.cancelButton]}
-              onPress={handleCancelOrder}
-              disabled={isProcessing}
-            >
-              <Text style={styles.buttonText}>
-                {isProcessing ? 'Processing...' : 'Cancel Order'}
-              </Text>
-            </TouchableOpacity>
-          )}
-
-          {canEdit && (
-            <TouchableOpacity
-              style={[styles.button, styles.editButton]}
-              onPress={openEditModal}
-              disabled={isProcessing}
-            >
-              <Text style={styles.buttonText}>
-                {order.status === 'CANCELLED' ? 'Reactivate & Edit Order' : 'Edit Order'}
-              </Text>
-            </TouchableOpacity>
-          )}
-
-          {canChat && (
-            <TouchableOpacity
-              style={[styles.button, styles.chatButton]}
+            {/* Report / block menu (App Store guideline 1.2) */}
+            <Pressable
               onPress={() =>
-                navigation.navigate('Chat', {
+                showSafetyMenu({
+                  userId: other?.id,
+                  userName: other?.name,
                   orderId: order.id,
-                  orderTitle: order.title,
+                  onBlocked: () => navigation.goBack(),
                 })
               }
+              accessibilityRole="button"
+              accessibilityLabel="Report or block"
+              style={styles.more}
             >
-              <Text style={styles.buttonText}>💬 Open Chat</Text>
-            </TouchableOpacity>
+              <Ionicons name="ellipsis-horizontal" size={22} color={colors.navy} />
+            </Pressable>
+          </View>
+          <View style={styles.titleRow}>
+            <Text style={[type.title, styles.fill]}>{order.title}</Text>
+            <Coin amount={order.rewardAmount} size={76} />
+          </View>
+          {isPaidOrder && !isRequester && helperEarns && payments && (
+            <Text style={[type.small, styles.fee]}>
+              The helper receives {helperEarns} after PinGig's {payments.platformFeePercentage}% fee.
+            </Text>
           )}
         </View>
-      </ScrollView>
 
-      {/* Edit Order Modal */}
-      <Modal
-        visible={showEditModal}
-        animationType="slide"
-        transparent={true}
-        onRequestClose={() => setShowEditModal(false)}
-      >
-        <View style={styles.modalOverlay}>
-          <View style={styles.modalContent}>
-            <View style={styles.modalHeader}>
-              <Text style={styles.modalTitle}>Edit Order</Text>
-              <TouchableOpacity onPress={() => setShowEditModal(false)}>
-                <Text style={styles.modalCloseButton}>✕</Text>
-              </TouchableOpacity>
+        {notices.map((notice) => (
+          <View key={notice.title} style={[styles.notice, notice.urgent && styles.noticeUrgent]}>
+            <Text style={[type.strong, notice.urgent && { color: colors.red }]}>{notice.title}</Text>
+            <Text style={[type.small, styles.noticeBody]}>{notice.body}</Text>
+          </View>
+        ))}
+
+        <View style={styles.details}>
+          {!!order.description && (
+            <View style={styles.section}>
+              <Text style={type.body}>{order.description}</Text>
             </View>
+          )}
 
-            <ScrollView style={styles.modalForm}>
-              <Text style={styles.formLabel}>Title *</Text>
-              <TextInput
-                style={styles.formInput}
-                placeholder="Order title"
-                value={editTitle}
-                onChangeText={setEditTitle}
-                maxLength={100}
-              />
+          <Pressable
+            onPress={() => openInMaps(latitude, longitude)}
+            accessibilityRole="link"
+            style={({ pressed }) => [
+              styles.section,
+              styles.line,
+              pressed && { backgroundColor: colors.navyTint },
+            ]}
+          >
+            <Ionicons name="location-outline" size={22} color={colors.navy} />
+            <Text style={[type.strong, styles.fill]}>Open in Maps</Text>
+            <Ionicons name="open-outline" size={18} color={colors.muted} />
+          </Pressable>
 
-              <Text style={styles.formLabel}>Description (Optional)</Text>
-              <TextInput
-                style={[styles.formInput, styles.formTextArea]}
-                placeholder="Order description (optional)"
-                value={editDescription}
-                onChangeText={setEditDescription}
-                multiline
-                numberOfLines={4}
-                maxLength={500}
-              />
+          <View style={styles.section}>
+            <Person role="Requester" name={order.requester.name} />
+            {order.helper && <Person role="Helper" name={order.helper.name} />}
+          </View>
 
-              <Text style={styles.formLabel}>Reward Amount ($) *</Text>
-              <TextInput
-                style={styles.formInput}
-                placeholder="e.g., 5"
-                value={editReward}
-                onChangeText={setEditReward}
-                keyboardType="decimal-pad"
-              />
-
-              {order.status === 'CANCELLED' && (
-                <View style={styles.reactivateInfo}>
-                  <Text style={styles.reactivateInfoText}>
-                    ℹ️ Editing this cancelled order will reactivate it to PENDING status
-                  </Text>
+          <View style={styles.section}>
+            {timeline.map((step, i) => (
+              <View key={step.label} style={styles.step}>
+                <View style={styles.stepTrack}>
+                  <View style={styles.stepDot} />
+                  {i < timeline.length - 1 && <View style={styles.stepLine} />}
                 </View>
-              )}
-
-              <TouchableOpacity
-                style={styles.submitButton}
-                onPress={handleEditOrder}
-                disabled={isProcessing}
-              >
-                <Text style={styles.submitButtonText}>
-                  {isProcessing ? 'Saving...' : 'Save Changes'}
-                </Text>
-              </TouchableOpacity>
-            </ScrollView>
+                <Text style={[type.body, styles.fill]}>{step.label}</Text>
+                <Text style={type.small}>{formatRelativeTime(step.at!)}</Text>
+              </View>
+            ))}
           </View>
         </View>
-      </Modal>
-    </SafeAreaView>
+
+        {(canEdit || canCancel) && (
+          <View style={styles.sideActions}>
+            {canEdit && (
+              <Button
+                kind="secondary"
+                label={order.status === 'CANCELLED' ? 'Edit and reopen' : 'Edit gig'}
+                onPress={() => setShowEditForm(true)}
+                disabled={isProcessing}
+              />
+            )}
+            {canCancel && (
+              <Button
+                kind="danger"
+                label="Cancel gig"
+                onPress={handleCancelOrder}
+                disabled={isProcessing}
+              />
+            )}
+          </View>
+        )}
+      </ScrollView>
+
+      {hasMainAction && (
+        <View style={[styles.actions, { paddingBottom: insets.bottom + 12 }]}>
+          {cancelPending && isHelper && (
+            <View style={styles.pair}>
+              <Button
+                kind="danger"
+                label="Agree to cancel"
+                style={styles.fill}
+                onPress={() => answerCancelRequest('approve')}
+                disabled={isProcessing}
+              />
+              <Button
+                kind="secondary"
+                label="Decline"
+                style={styles.fill}
+                onPress={() => answerCancelRequest('decline')}
+                disabled={isProcessing}
+              />
+            </View>
+          )}
+          {canPay && (
+            <Button
+              kind="money"
+              label={`Pay $${Number(order.rewardAmount).toFixed(2)} to publish`}
+              onPress={handlePay}
+              loading={isProcessing}
+            />
+          )}
+          {canAccept && (
+            <Button
+              label={`Accept for ${formatMoney(order.rewardAmount)}`}
+              onPress={handleAcceptOrder}
+              loading={isProcessing}
+            />
+          )}
+          {canMarkDone && (
+            <Button label="Mark as done" onPress={handleMarkDone} loading={isProcessing} />
+          )}
+          {canComplete && (
+            <Button
+              label="Confirm it's done"
+              onPress={handleCompleteOrder}
+              loading={isProcessing}
+            />
+          )}
+          {awaitingConfirmation && isRequester && (
+            <Button
+              kind="danger"
+              label="Report a problem"
+              onPress={handleDispute}
+              disabled={isProcessing}
+            />
+          )}
+          {canChat && (
+            <Button
+              kind="secondary"
+              icon="chatbubble-ellipses-outline"
+              label={other ? `Chat with ${other.name}` : 'Open chat'}
+              onPress={() =>
+                navigation.navigate('Chat', { orderId: order.id, orderTitle: order.title })
+              }
+            />
+          )}
+        </View>
+      )}
+
+      <GigFormSheet
+        visible={showEditForm}
+        heading="Edit gig"
+        submitLabel="Save changes"
+        busy={isProcessing}
+        initial={order}
+        rewardLocked={isPaidOrder}
+        note={order.status === 'CANCELLED' ? 'Saving opens this gig again for helpers.' : undefined}
+        onSubmit={handleEditOrder}
+        onClose={() => setShowEditForm(false)}
+      />
+    </View>
+  );
+}
+
+function Person({ role, name }: { role: string; name: string }) {
+  return (
+    <View style={styles.person}>
+      <View style={styles.avatar}>
+        <Text style={styles.initial}>{name.trim().charAt(0).toUpperCase()}</Text>
+      </View>
+      <View style={styles.fill}>
+        <Text style={type.strong} numberOfLines={1}>
+          {name}
+        </Text>
+        <Text style={type.small}>{role}</Text>
+      </View>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
-  titleRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-  },
-  moreButton: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-  },
-  moreButtonText: {
-    fontSize: 24,
-    color: '#007AFF',
-  },
-  safeArea: {
-    flex: 1,
-    backgroundColor: '#F5F5F5',
-  },
-  container: {
-    flex: 1,
-    padding: 20,
-  },
-  loadingContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  loadingText: {
-    marginTop: 10,
-    fontSize: 16,
-    color: '#666',
-  },
-  errorContainer: {
-    flex: 1,
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 20,
-  },
-  errorText: {
-    fontSize: 18,
-    color: '#F44336',
-    marginBottom: 20,
-  },
-  statusBadgeContainer: {
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  statusBadge: {
-    paddingHorizontal: 20,
-    paddingVertical: 8,
-    borderRadius: 20,
-  },
-  statusPending: {
-    backgroundColor: '#FF9500',
-  },
-  statusAccepted: {
-    backgroundColor: '#007AFF',
-  },
-  statusCompleted: {
-    backgroundColor: '#4CAF50',
-  },
-  statusCancelled: {
-    backgroundColor: '#9E9E9E',
-  },
-  statusBadgeText: {
-    color: '#FFF',
-    fontWeight: 'bold',
-    fontSize: 14,
-    textTransform: 'uppercase',
-  },
-  title: {
-    fontSize: 28,
-    fontWeight: 'bold',
-    color: '#333',
-    marginBottom: 15,
-    textAlign: 'center',
-  },
-  rewardContainer: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    alignItems: 'center',
-    marginBottom: 25,
-  },
-  rewardLabel: {
-    fontSize: 18,
-    color: '#666',
-    marginRight: 10,
-  },
-  rewardAmount: {
-    fontSize: 32,
-    fontWeight: 'bold',
-    color: '#4CAF50',
-  },
-  section: {
-    backgroundColor: '#FFF',
-    borderRadius: 12,
-    padding: 15,
-    marginBottom: 15,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 4,
-    elevation: 3,
-  },
-  sectionTitle: {
-    fontSize: 16,
-    fontWeight: 'bold',
-    color: '#333',
-    marginBottom: 10,
-  },
-  description: {
-    fontSize: 15,
-    color: '#666',
-    lineHeight: 22,
-  },
-  feeNote: {
-    textAlign: 'center',
-    color: '#666',
-    fontSize: 14,
+  screen: { flex: 1, backgroundColor: colors.paper },
+  fill: { flex: 1 },
+  content: { flexGrow: 1 },
+  top: { paddingHorizontal: 20, paddingBottom: 20 },
+  statusRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  more: { width: 44, height: 44, alignItems: 'flex-end', justifyContent: 'center' },
+  titleRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  fee: { marginTop: 12 },
+  notice: {
+    marginHorizontal: 20,
     marginBottom: 16,
-  },
-  mapsLink: {
-    color: '#007AFF',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  locationText: {
-    fontSize: 14,
-    color: '#666',
-    marginBottom: 4,
-  },
-  userInfo: {
-    backgroundColor: '#F5F5F5',
-    padding: 12,
-    borderRadius: 8,
-  },
-  userName: {
-    fontSize: 16,
-    fontWeight: '600',
-    color: '#333',
-    marginBottom: 4,
-  },
-  userEmail: {
-    fontSize: 14,
-    color: '#666',
-  },
-  timestamp: {
-    fontSize: 14,
-    color: '#666',
-    marginBottom: 6,
-  },
-  actionsContainer: {
-    marginTop: 10,
-    marginBottom: 30,
-  },
-  button: {
-    borderRadius: 8,
-    padding: 15,
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  acceptButton: {
-    backgroundColor: '#007AFF',
-  },
-  completeButton: {
-    backgroundColor: '#4CAF50',
-  },
-  cancelButton: {
-    backgroundColor: '#F44336',
-  },
-  editButton: {
-    backgroundColor: '#FF9500',
-  },
-  chatButton: {
-    backgroundColor: '#5AC8FA',
-  },
-  buttonText: {
-    color: '#FFF',
-    fontSize: 16,
-    fontWeight: '600',
-  },
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    justifyContent: 'flex-end',
-  },
-  modalContent: {
-    backgroundColor: '#FFF',
-    borderTopLeftRadius: 20,
-    borderTopRightRadius: 20,
-    padding: 20,
-    height: '80%',
-  },
-  modalHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginBottom: 20,
-  },
-  modalTitle: {
-    fontSize: 20,
-    fontWeight: 'bold',
-    color: '#333',
-  },
-  modalCloseButton: {
-    fontSize: 28,
-    color: '#666',
-    fontWeight: '300',
-  },
-  modalForm: {
-    flexGrow: 1,
-  },
-  formLabel: {
-    fontSize: 14,
-    fontWeight: '600',
-    color: '#333',
-    marginBottom: 8,
-    marginTop: 12,
-  },
-  formInput: {
-    borderWidth: 1,
-    borderColor: '#E0E0E0',
-    borderRadius: 8,
-    padding: 12,
-    fontSize: 16,
-    backgroundColor: '#F9F9F9',
-  },
-  formTextArea: {
-    height: 100,
-    textAlignVertical: 'top',
-  },
-  reactivateInfo: {
-    backgroundColor: '#FFF3CD',
-    padding: 12,
-    borderRadius: 8,
-    marginTop: 12,
-    borderWidth: 1,
-    borderColor: '#FF9500',
-  },
-  reactivateInfoText: {
-    fontSize: 13,
-    color: '#856404',
-  },
-  submitButton: {
-    backgroundColor: '#4CAF50',
-    borderRadius: 8,
     padding: 16,
+    borderRadius: radius.control,
+    backgroundColor: colors.navyTint,
+  },
+  noticeUrgent: { backgroundColor: colors.redTint },
+  noticeBody: { color: colors.text, marginTop: 4 },
+  details: { backgroundColor: colors.white, borderTopWidth: 1, borderTopColor: colors.line },
+  section: {
+    paddingHorizontal: 20,
+    paddingVertical: 18,
+    gap: 14,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.line,
+  },
+  line: { flexDirection: 'row', alignItems: 'center' },
+  person: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  avatar: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    backgroundColor: colors.navyTint,
     alignItems: 'center',
-    marginTop: 20,
-    marginBottom: 20,
+    justifyContent: 'center',
   },
-  submitButtonText: {
-    color: '#FFF',
-    fontSize: 16,
-    fontWeight: 'bold',
+  initial: { fontFamily: fonts.bold, fontSize: 18, lineHeight: 24, color: colors.navy },
+  step: { flexDirection: 'row', gap: 12 },
+  stepTrack: { width: 12, alignItems: 'center' },
+  stepDot: { width: 10, height: 10, borderRadius: 5, marginTop: 7, backgroundColor: colors.navy },
+  stepLine: {
+    position: 'absolute',
+    top: 17,
+    bottom: -21,
+    width: 2,
+    backgroundColor: colors.line,
   },
+  sideActions: { paddingHorizontal: 20, paddingTop: 20, gap: 10 },
+  actions: {
+    gap: 10,
+    paddingHorizontal: 20,
+    paddingTop: 12,
+    backgroundColor: colors.white,
+    borderTopWidth: 1,
+    borderTopColor: colors.line,
+  },
+  pair: { flexDirection: 'row', gap: 10 },
 });
