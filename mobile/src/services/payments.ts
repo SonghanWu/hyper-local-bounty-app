@@ -1,0 +1,99 @@
+import { Alert, Linking } from 'react-native';
+import { initStripe, initPaymentSheet, presentPaymentSheet } from '@stripe/stripe-react-native';
+import api from './api';
+
+export interface PaymentsConfig {
+  enabled: boolean;
+  publishableKey: string | null;
+  platformFeePercentage: number;
+  minRewardUsd: number;
+}
+
+export interface PayoutStatus {
+  connected: boolean;
+  payoutsEnabled: boolean;
+  detailsSubmitted: boolean;
+}
+
+let configPromise: Promise<PaymentsConfig> | null = null;
+let stripeReadyFor: string | null = null;
+
+/** Server-side payment settings (cached for the app session). */
+export function getPaymentsConfig(): Promise<PaymentsConfig> {
+  if (!configPromise) {
+    configPromise = api
+      .get('/payments/config')
+      .then((r) => r.data as PaymentsConfig)
+      .catch((e) => {
+        configPromise = null;
+        throw e;
+      });
+  }
+  return configPromise;
+}
+
+async function ensureStripe(publishableKey: string) {
+  if (stripeReadyFor === publishableKey) return;
+  await initStripe({ publishableKey, urlScheme: 'pingig' });
+  stripeReadyFor = publishableKey;
+}
+
+export type PayResult = 'paid' | 'canceled' | 'failed';
+
+/**
+ * Show Stripe's PaymentSheet for an unpaid order. The server marks the order
+ * paid when Stripe's webhook arrives, usually within a few seconds.
+ */
+export async function payForOrder(orderId: string): Promise<PayResult> {
+  try {
+    const { data } = await api.post(`/payments/orders/${orderId}/payment-sheet`);
+    if (!data.publishableKey) throw new Error('Payments are not configured');
+    await ensureStripe(data.publishableKey);
+
+    const init = await initPaymentSheet({
+      merchantDisplayName: 'PinGig',
+      customerId: data.customerId,
+      customerEphemeralKeySecret: data.customerEphemeralKeySecret,
+      paymentIntentClientSecret: data.paymentIntentClientSecret,
+      returnURL: 'pingig://stripe-redirect',
+      allowsDelayedPaymentMethods: false,
+    });
+    if (init.error) throw new Error(init.error.message);
+
+    const { error } = await presentPaymentSheet();
+    if (!error) return 'paid';
+    if (error.code === 'Canceled') return 'canceled';
+    Alert.alert('Payment failed', error.message);
+    return 'failed';
+  } catch (e: any) {
+    Alert.alert('Payment failed', e.response?.data?.message || e.message || 'Please try again.');
+    return 'failed';
+  }
+}
+
+export async function getPayoutStatus(): Promise<PayoutStatus> {
+  const { data } = await api.get('/payments/connect/status');
+  return data;
+}
+
+/** Opens Stripe's hosted onboarding so a helper can receive payouts. */
+export async function startPayoutOnboarding(): Promise<void> {
+  try {
+    const { data } = await api.post('/payments/connect/onboard');
+    await Linking.openURL(data.url);
+  } catch (e: any) {
+    Alert.alert('Could not open payout setup', e.response?.data?.message || 'Please try again.');
+  }
+}
+
+/** Explains why an order can't be accepted yet and offers payout setup. */
+export function promptPayoutSetup() {
+  Alert.alert(
+    'Set up payouts first',
+    'PinGig pays helpers through Stripe. Add your bank details once and you can accept paid tasks.',
+    [
+      { text: 'Not now', style: 'cancel' },
+      { text: 'Set up payouts', onPress: () => startPayoutOnboarding() },
+    ],
+  );
+}

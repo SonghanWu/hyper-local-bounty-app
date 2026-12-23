@@ -18,6 +18,7 @@ import websocketService, { NearbyUser } from '../services/websocket.service';
 import locationService, { UserLocation } from '../services/location.service';
 import geofencingService from '../services/geofencing.service';
 import api from '../services/api';
+import { payForOrder } from '../services/payments';
 
 type HomeScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'Home'>;
 
@@ -236,8 +237,20 @@ export default function HomeScreen({ navigation }: Props) {
           500 // 500 meters alert distance
         );
 
-        Alert.alert('Success', 'Order posted successfully!');
         setShowPostOrderModal(false);
+        if (createdOrder.paymentStatus === 'REQUIRES_PAYMENT') {
+          const result = await payForOrder(createdOrder.id);
+          if (result === 'paid') {
+            Alert.alert('Task posted', 'Payment received. Your task is now visible to helpers nearby.');
+          } else {
+            Alert.alert(
+              'Payment needed',
+              'Your task is saved but hidden until you pay. Open it from My Orders to finish paying.',
+            );
+          }
+        } else {
+          Alert.alert('Success', 'Order posted successfully!');
+        }
         // Clear form
         setOrderTitle('');
         setOrderDescription('');

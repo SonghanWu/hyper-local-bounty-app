@@ -57,6 +57,15 @@
         "projectId": "39a8b3f1-e10b-46fb-8d14-72cf5fca1b8b"
       }
     },
-    "owner": "mason_wu"
+    "owner": "mason_wu",
+    "scheme": "pingig",
+    "plugins": [
+      [
+        "@stripe/stripe-react-native",
+        {
+          "enableGooglePay": false
+        }
+      ]
+    ]
   }
 }
