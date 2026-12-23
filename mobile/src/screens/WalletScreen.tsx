@@ -16,6 +16,12 @@ import { RootStackParamList } from '../navigation/types';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../services/api';
 import { formatRelativeTime } from '../utils/dateFormatter';
+import {
+  getPaymentsConfig,
+  getPayoutStatus,
+  startPayoutOnboarding,
+  PayoutStatus,
+} from '../services/payments';
 
 type WalletScreenNavigationProp = NativeStackNavigationProp<RootStackParamList>;
 
@@ -47,6 +53,8 @@ export default function WalletScreen() {
   const [isLoading, setIsLoading] = useState(true);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const [realMoney, setRealMoney] = useState(false);
+  const [payouts, setPayouts] = useState<PayoutStatus | null>(null);
 
   useEffect(() => {
     loadCurrentUser();
@@ -77,6 +85,12 @@ export default function WalletScreen() {
 
       if (balanceResponse.data.success) {
         setBalance(balanceResponse.data.balance);
+      }
+
+      const config = await getPaymentsConfig().catch(() => null);
+      setRealMoney(!!config?.enabled);
+      if (config?.enabled) {
+        setPayouts(await getPayoutStatus().catch(() => null));
       }
 
       if (transactionsResponse.data.success) {
@@ -184,12 +198,34 @@ export default function WalletScreen() {
           <RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} />
         }
       >
-        {/* Balance Card */}
-        <View style={styles.balanceCard}>
-          <Text style={styles.balanceLabel}>Your Balance</Text>
-          <Text style={styles.balanceAmount}>${balance.toFixed(2)}</Text>
-          <Text style={styles.balanceSubtext}>Virtual Currency</Text>
-        </View>
+        {realMoney ? (
+          /* Payouts Card: helpers get paid to their bank through Stripe */
+          <View style={styles.balanceCard}>
+            <Text style={styles.balanceLabel}>Payouts</Text>
+            <Text style={styles.payoutStatus}>
+              {payouts?.payoutsEnabled
+                ? 'Ready to receive payments'
+                : payouts?.connected
+                  ? 'Setup not finished'
+                  : 'Not set up yet'}
+            </Text>
+            <Text style={styles.balanceSubtext}>
+              Rewards for tasks you complete are sent to your bank by Stripe.
+            </Text>
+            <TouchableOpacity style={styles.payoutButton} onPress={startPayoutOnboarding}>
+              <Text style={styles.payoutButtonText}>
+                {payouts?.payoutsEnabled ? 'Update payout details' : 'Set up payouts'}
+              </Text>
+            </TouchableOpacity>
+          </View>
+        ) : (
+          /* Balance Card */
+          <View style={styles.balanceCard}>
+            <Text style={styles.balanceLabel}>Your Balance</Text>
+            <Text style={styles.balanceAmount}>${balance.toFixed(2)}</Text>
+            <Text style={styles.balanceSubtext}>Virtual Currency</Text>
+          </View>
+        )}
 
         {/* Transaction History */}
         <View style={styles.historySection}>
@@ -309,6 +345,24 @@ const styles = StyleSheet.create({
     fontSize: 12,
     color: '#FFFFFF',
     opacity: 0.7,
+  },
+  payoutStatus: {
+    fontSize: 22,
+    fontWeight: '600',
+    color: '#FFFFFF',
+    marginBottom: 8,
+  },
+  payoutButton: {
+    marginTop: 16,
+    backgroundColor: '#FFFFFF',
+    paddingVertical: 10,
+    paddingHorizontal: 20,
+    borderRadius: 8,
+  },
+  payoutButtonText: {
+    color: '#007AFF',
+    fontWeight: '600',
+    fontSize: 16,
   },
   historySection: {
     padding: 16,

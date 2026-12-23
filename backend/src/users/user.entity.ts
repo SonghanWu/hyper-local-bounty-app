@@ -64,6 +64,16 @@ export class User {
   @Column({ default: false })
   emailVerified: boolean;
 
+  // Stripe: customer (pays for tasks) and Express account (receives payouts)
+  @Column({ type: 'varchar', nullable: true })
+  stripeCustomerId: string | null;
+
+  @Column({ type: 'varchar', nullable: true })
+  stripeAccountId: string | null;
+
+  @Column({ default: false })
+  stripePayoutsEnabled: boolean;
+
   @Column({ type: 'varchar', length: 64, nullable: true })
   @Exclude()
   emailVerificationCodeHash: string | null;

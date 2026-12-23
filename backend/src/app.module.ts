@@ -13,6 +13,7 @@ import { ChatModule } from './chat/chat.module';
 import { ModerationModule } from './moderation/moderation.module';
 import { SafetyModule } from './safety/safety.module';
 import { MailModule } from './mail/mail.module';
+import { PaymentsModule } from './payments/payments.module';
 
 @Module({
   imports: [
@@ -39,6 +40,7 @@ import { MailModule } from './mail/mail.module';
     // Trust & safety (content filter, reports, blocks)
     ModerationModule,
     MailModule,
+    PaymentsModule,
     SafetyModule,
   ],
   controllers: [AppController],

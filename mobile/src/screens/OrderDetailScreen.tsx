@@ -16,6 +16,7 @@ import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../navigation/types';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../services/api';
+import { payForOrder, promptPayoutSetup } from '../services/payments';
 import { showSafetyMenu } from '../utils/safety';
 import websocketService from '../services/websocket.service';
 import geofencingService from '../services/geofencing.service';
@@ -38,6 +39,7 @@ interface OrderDetail {
   description: string;
   rewardAmount: number | string;
   status: string;
+  paymentStatus?: string;
   latitude: number | string;
   longitude: number | string;
   createdAt: string;
@@ -156,15 +158,31 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
               await loadOrderDetail();
             }
           } catch (error: any) {
-            Alert.alert(
-              'Error',
-              error.response?.data?.message || 'Failed to accept order'
-            );
+            if (error.response?.data?.error === 'PAYOUTS_NOT_SET_UP') {
+              promptPayoutSetup();
+            } else {
+              Alert.alert(
+                'Error',
+                error.response?.data?.message || 'Failed to accept order'
+              );
+            }
           }
           setIsProcessing(false);
         },
       },
     ]);
+  };
+
+  const handlePay = async () => {
+    if (!order) return;
+    setIsProcessing(true);
+    const result = await payForOrder(order.id);
+    if (result === 'paid') {
+      Alert.alert('Payment received', 'Your task will be visible to helpers in a moment.');
+      // The webhook usually lands within a few seconds.
+      setTimeout(() => loadOrderDetail(), 3000);
+    }
+    setIsProcessing(false);
   };
 
   const handleCompleteOrder = async () => {
@@ -304,7 +322,11 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     (isRequester || isHelper) &&
     order.status !== 'COMPLETED' &&
     order.status !== 'CANCELLED';
-  const canEdit = isRequester && (order.status === 'PENDING' || order.status === 'CANCELLED');
+  const isPaidOrder = !!order.paymentStatus && order.paymentStatus !== 'NOT_REQUIRED';
+  const canPay = isRequester && order.status === 'PENDING' && order.paymentStatus === 'REQUIRES_PAYMENT';
+  const canEdit =
+    isRequester &&
+    (order.status === 'PENDING' || (order.status === 'CANCELLED' && !isPaidOrder));
   const canChat = (isRequester || isHelper) && order.status === 'ACCEPTED';
 
   // Convert latitude/longitude to numbers (PostgreSQL decimal returns as string)
@@ -415,6 +437,18 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
 
         {/* Action Buttons */}
         <View style={styles.actionsContainer}>
+          {canPay && (
+            <TouchableOpacity
+              style={[styles.button, styles.acceptButton]}
+              onPress={handlePay}
+              disabled={isProcessing}
+            >
+              <Text style={styles.buttonText}>
+                {isProcessing ? 'Processing...' : `Pay $${Number(order.rewardAmount).toFixed(2)} to publish`}
+              </Text>
+            </TouchableOpacity>
+          )}
+
           {canAccept && (
             <TouchableOpacity
               style={[styles.button, styles.acceptButton]}

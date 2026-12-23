@@ -1,7 +1,7 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, EntityManager } from 'typeorm';
-import { Order, OrderStatus } from './order.entity';
+import { Order, OrderPaymentStatus, OrderStatus } from './order.entity';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
 import { NearbyOrdersDto } from './dto/nearby-orders.dto';
@@ -14,6 +14,7 @@ import {
 import { NotificationsService } from '../notifications/notifications.service';
 import { ModerationService } from '../moderation/moderation.service';
 import { SafetyService, BLOCKED_USER_IDS_SQL } from '../safety/safety.service';
+import { PaymentsService } from '../payments/payments.service';
 
 @Injectable()
 export class OrdersService {
@@ -26,13 +27,43 @@ export class OrdersService {
     private notificationsService: NotificationsService,
     private moderationService: ModerationService,
     private safetyService: SafetyService,
-  ) {}
+    private paymentsService: PaymentsService,
+  ) {
+    // A Stripe-paid order becomes visible only once the payment succeeds,
+    // so that is when nearby helpers get notified.
+    this.paymentsService.onOrderPaid = (order) => this.notifyNearbyHelpers(order);
+  }
+
+  private async notifyNearbyHelpers(order: Order): Promise<void> {
+    await this.notificationsService.sendNewOrderNotification(
+      order.id,
+      order.title,
+      order.rewardAmount,
+      { latitude: order.latitude, longitude: order.longitude },
+      order.requesterId, // Don't notify the requester
+    );
+  }
 
   async createOrder(
     userId: string,
     createOrderDto: CreateOrderDto,
   ): Promise<Order> {
     this.moderationService.assertClean(createOrderDto.title, createOrderDto.description);
+
+    if (this.paymentsService.enabled) {
+      // Real money: the order waits for the requester's card payment and is
+      // hidden from helpers until Stripe confirms it (see PaymentsService).
+      this.paymentsService.assertRewardAllowed(createOrderDto.rewardAmount);
+      return this.ordersRepository.save(
+        this.ordersRepository.create({
+          ...createOrderDto,
+          requesterId: userId,
+          status: OrderStatus.PENDING,
+          escrowedAmount: 0,
+          paymentStatus: OrderPaymentStatus.REQUIRES_PAYMENT,
+        }),
+      );
+    }
 
     // Create the order and hold its reward in escrow atomically, so a
     // requester can never post more rewards than they can actually pay.
@@ -68,17 +99,7 @@ export class OrdersService {
     });
 
     // Send push notifications to nearby users (async, non-blocking)
-    this.notificationsService
-      .sendNewOrderNotification(
-        savedOrder.id,
-        savedOrder.title,
-        savedOrder.rewardAmount,
-        {
-          latitude: savedOrder.latitude,
-          longitude: savedOrder.longitude,
-        },
-        userId, // Don't notify the requester
-      )
+    this.notifyNearbyHelpers(savedOrder)
       .catch((error) => {
         console.error('Failed to send new order notifications:', error);
         // Don't throw error - notification failure shouldn't block order creation
@@ -117,6 +138,9 @@ export class OrdersService {
         'distance',
       )
       .where('order.status = :status', { status: OrderStatus.PENDING })
+      .andWhere('order.paymentStatus IN (:...visiblePaymentStatuses)', {
+        visiblePaymentStatuses: [OrderPaymentStatus.NOT_REQUIRED, OrderPaymentStatus.PAID],
+      })
       .andWhere('order.requesterId != :userId', { userId })
       .andWhere(`order.requesterId NOT IN ${BLOCKED_USER_IDS_SQL}`, { blockUserId: userId })
       .andWhere(
@@ -197,6 +221,12 @@ export class OrdersService {
         throw new BadRequestException('You have already accepted this order');
       }
 
+      if (order.paymentStatus === OrderPaymentStatus.PAID) {
+        await this.paymentsService.assertCanReceivePayouts(helperId, queryRunner.manager);
+      } else if (order.paymentStatus !== OrderPaymentStatus.NOT_REQUIRED) {
+        throw new BadRequestException('This order has not been paid yet');
+      }
+
       // Update order status
       order.status = OrderStatus.ACCEPTED;
       order.helperId = helperId;
@@ -248,7 +278,11 @@ export class OrdersService {
         );
       }
 
-      try {
+      if (order.paymentStatus === OrderPaymentStatus.PAID) {
+        // Real money: transfer reward minus fee to the helper's Stripe account.
+        const { netCents } = await this.paymentsService.payoutOrder(manager, order);
+        console.log(`💸 Stripe payout for order ${orderId}: $${(netCents / 100).toFixed(2)} to helper`);
+      } else try {
         const escrowCents = toCents(order.escrowedAmount ?? 0);
         const result = escrowCents > 0
           ? await this.walletService.releaseEscrow(
@@ -319,6 +353,24 @@ export class OrdersService {
       }
 
       const wasCancelled = order.status === OrderStatus.CANCELLED;
+
+      if (order.paymentStatus !== OrderPaymentStatus.NOT_REQUIRED) {
+        // A card payment is fixed: the reward can't change and a cancelled
+        // (refunded) order can't be reopened. Post a new order instead.
+        if (wasCancelled) {
+          throw new BadRequestException('A cancelled paid order cannot be reopened. Post a new order instead.');
+        }
+        if (
+          updateOrderDto.rewardAmount !== undefined &&
+          toCents(updateOrderDto.rewardAmount) !== toCents(order.rewardAmount)
+        ) {
+          throw new BadRequestException('The reward of a paid order cannot be changed');
+        }
+        if (updateOrderDto.title !== undefined) order.title = updateOrderDto.title;
+        if (updateOrderDto.description !== undefined) order.description = updateOrderDto.description;
+        await manager.save(Order, order);
+        return;
+      }
       const newReward = updateOrderDto.rewardAmount !== undefined
         ? updateOrderDto.rewardAmount
         : order.rewardAmount;
@@ -389,7 +441,9 @@ export class OrdersService {
       if (isRequester) {
         // Requester cancel: refund the held reward, mark as CANCELLED
         const escrowCents = toCents(order.escrowedAmount ?? 0);
-        if (escrowCents > 0) {
+        if (order.paymentStatus !== OrderPaymentStatus.NOT_REQUIRED) {
+          await this.paymentsService.refundOrder(manager, order);
+        } else if (escrowCents > 0) {
           await this.walletService.refundEscrow(
             manager,
             order.requesterId,
