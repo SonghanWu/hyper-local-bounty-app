@@ -15,8 +15,9 @@ const REFUSAL = 'Too many attempts. Try again in 15 minutes.';
  * Everything else (sign-ups, reports, ...): see countRequest(). If Redis is
  * down, nothing is refused.
  *
- * Test scripts create hundreds of accounts from one machine, so only the limit
- * per account applies in development or with RATE_LIMITS=off.
+ * Test scripts create hundreds of accounts from one machine, so in
+ * development or with RATE_LIMITS=off only the limits per account and on
+ * password reset mails apply.
  */
 @Injectable()
 export class RateLimitService {
@@ -47,8 +48,9 @@ export class RateLimitService {
   }
 
   /** Count a request and refuse it over the limit, in one step so a burst can't slip through. */
-  async countRequest(what: string, who: string, max: number): Promise<void> {
-    if (!this.off && (await this.count(what, who)) > max) this.refuse();
+  async countRequest(what: string, who: string, max: number, { always = false } = {}): Promise<void> {
+    if (this.off && !always) return;
+    if ((await this.count(what, who)) > max) this.refuse();
   }
 
   private get off(): boolean {
