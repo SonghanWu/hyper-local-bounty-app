@@ -93,6 +93,11 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         const orderData = response.data.order;
         setOrder(orderData);
 
+        // The other person, or the 48-hour timeout, may have ended the order
+        if (orderData.status === 'CANCELLED' || orderData.status === 'COMPLETED') {
+          geofencingService.stopMonitoring(orderData.id);
+        }
+
         // Start geofencing for requester if order is PENDING or ACCEPTED
         if (currentUserId && orderData.requester.id === currentUserId) {
           if (orderData.status === 'PENDING' || orderData.status === 'ACCEPTED') {

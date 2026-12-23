@@ -1,5 +1,6 @@
 import { io, Socket } from 'socket.io-client';
 import * as SecureStore from 'expo-secure-store';
+import geofencingService from './geofencing.service';
 import { API_BASE_URL } from '../../config/api.config';
 
 const BACKEND_URL = API_BASE_URL; // Backend server URL
@@ -81,6 +82,14 @@ class WebSocketService {
    */
   private setupEventListeners() {
     if (!this.socket) return;
+
+    // Order updates arrive here whichever screen is open: no more distance
+    // alerts once the other person has ended the order
+    this.socket.on('order_accepted', (data: any) => {
+      if (data?.status === 'CANCELLED' || data?.status === 'COMPLETED') {
+        geofencingService.stopMonitoring(data.orderId);
+      }
+    });
 
     this.socket.on('disconnect', (reason) => {
       console.log('⚠️ WebSocket disconnected:', reason);
