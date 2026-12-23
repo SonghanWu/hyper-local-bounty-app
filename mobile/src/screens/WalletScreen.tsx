@@ -267,7 +267,7 @@ export default function WalletScreen() {
             </Text>
             <Text style={styles.balanceSubtext}>
               Rewards for tasks you complete collect in your Stripe balance. On the 1st of each month
-              Stripe sends them to your bank once they reach $50; smaller amounts
+              Stripe sends them to your bank once they reach $25; smaller amounts
               roll over to the next month.
             </Text>
             <TouchableOpacity style={styles.payoutButton} onPress={startPayoutOnboarding}>
