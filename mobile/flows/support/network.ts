@@ -9,6 +9,8 @@ export class Network {
   delayMs = 0;
   /** The share of new connections that break right away, from 0 to 1. */
   loss = 0;
+  /** Some offices and schools only let ordinary requests through. */
+  blocksWebSockets = false;
   private online = true;
   private readonly links = new Set<Socket>();
   private readonly server = net.createServer((phone) => this.relay(phone));
@@ -43,7 +45,10 @@ export class Network {
     const backend = net.connect(Number(new URL(process.env.FLOW_URL!).port), 'localhost');
     for (const [from, to] of [[phone, backend], [backend, phone]]) {
       this.links.add(from);
-      from.on('data', (data) => setTimeout(() => !to.destroyed && to.write(data), this.delayMs));
+      from.on('data', (data) => {
+        if (this.blocksWebSockets && /^upgrade: websocket/im.test(data.toString('latin1'))) return from.destroy();
+        setTimeout(() => !to.destroyed && to.write(data), this.delayMs);
+      });
       from.on('error', () => undefined);
       from.on('close', () => {
         this.links.delete(from);

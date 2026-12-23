@@ -70,16 +70,17 @@ export class UsersController {
       }
       changes.password = await bcrypt.hash(dto.newPassword, 10);
       // Logs out every other phone; this one goes on with the new token below
-      changes.sessionsValidFrom = new Date();
+      changes.sessionsValidFrom = User.nextSession();
     }
 
     const user = await this.usersService.update(userId, changes);
+    if (changes.password) this.usersService.sessionsEnded.next(userId);
 
     return {
       success: true,
       message: 'Profile updated successfully',
       user: user.toOwnProfile(),
-      ...(changes.password ? { token: this.jwtService.sign({ sub: userId }) } : {}),
+      ...(changes.password ? { token: this.jwtService.sign(user.tokenPayload()) } : {}),
     };
   }
 

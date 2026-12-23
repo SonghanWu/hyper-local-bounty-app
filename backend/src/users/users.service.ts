@@ -8,10 +8,14 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Not, Repository } from 'typeorm';
 import { randomBytes } from 'crypto';
 import * as bcrypt from 'bcrypt';
+import { Subject } from 'rxjs';
 import { User } from './user.entity';
 
 @Injectable()
 export class UsersService {
+  /** Ids of people whose logins just ended. The gateways hang up on their open sockets. */
+  readonly sessionsEnded = new Subject<string>();
+
   constructor(
     @InjectRepository(User)
     private usersRepository: Repository<User>,
@@ -138,5 +142,6 @@ export class UsersService {
       user.deletedAt = new Date();
       await manager.save(User, user);
     });
+    this.sessionsEnded.next(userId);
   }
 }

@@ -59,6 +59,7 @@ class WebSocketService {
         // reconnect loop. Socket.io still prefers websocket and upgrades to it
         // when available; polling only kicks in if the websocket transport fails.
         transports: ['websocket', 'polling'],
+        tryAllTransports: true,
         reconnectionDelay: 1000,
         reconnectionDelayMax: 5000,
       });

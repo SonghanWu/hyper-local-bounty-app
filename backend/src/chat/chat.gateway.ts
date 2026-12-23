@@ -3,6 +3,7 @@ import {
   WebSocketServer,
   SubscribeMessage,
   OnGatewayConnection,
+  OnGatewayInit,
   OnGatewayDisconnect,
   ConnectedSocket,
   MessageBody,
@@ -40,7 +41,7 @@ interface TypingPayload {
   pingTimeout: 60000,
   pingInterval: 25000,
 })
-export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
+export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect {
   @WebSocketServer()
   server: Server;
 
@@ -50,6 +51,12 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private usersService: UsersService,
     private rateLimit: RateLimitService,
   ) {}
+
+  afterInit() {
+    this.usersService.sessionsEnded.subscribe((userId) =>
+      this.server.in(`user:${userId}`).disconnectSockets(),
+    );
+  }
 
   async handleConnection(client: Socket) {
     try {
@@ -70,6 +77,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
 
       // Store userId in socket data
       client.data.userId = userId;
+      client.join(`user:${userId}`);
 
       console.log(`✅ User ${userId} connected to chat namespace`);
 

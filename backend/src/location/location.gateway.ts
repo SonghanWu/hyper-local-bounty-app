@@ -3,6 +3,7 @@ import {
   WebSocketServer,
   SubscribeMessage,
   OnGatewayConnection,
+  OnGatewayInit,
   OnGatewayDisconnect,
   ConnectedSocket,
   MessageBody,
@@ -29,7 +30,7 @@ interface LocationUpdatePayload {
   pingInterval: 25000,     // 25 seconds - send ping every 25 seconds
 })
 export class LocationGateway
-  implements OnGatewayConnection, OnGatewayDisconnect
+  implements OnGatewayInit, OnGatewayConnection, OnGatewayDisconnect
 {
   @WebSocketServer()
   server: Server;
@@ -39,6 +40,10 @@ export class LocationGateway
     private jwtService: JwtService,
     private usersService: UsersService,
   ) {}
+
+  afterInit() {
+    this.usersService.sessionsEnded.subscribe((userId) => this.server.in(userId).disconnectSockets());
+  }
 
   async handleConnection(client: Socket) {
     try {

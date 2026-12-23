@@ -128,6 +128,20 @@ export class User {
     return { id: this.id, name: this.name, avatar: this.avatar, rating: this.rating };
   }
 
+  /**
+   * A `sessionsValidFrom` that ends every login so far. Tokens only know the
+   * second they were issued in, so it takes effect from the next one.
+   */
+  static nextSession(): Date {
+    return new Date((Math.floor(Date.now() / 1000) + 1) * 1000);
+  }
+
+  /** What a new token says. Right after nextSession() it is dated a moment ahead, so it counts. */
+  tokenPayload() {
+    const from = this.sessionsValidFrom ? new Date(this.sessionsValidFrom).getTime() : 0;
+    return { sub: this.id, iat: Math.floor(Math.max(Date.now(), from) / 1000) };
+  }
+
   /** Whether a token issued at `iat` (seconds, from the JWT) may still be used. */
   acceptsTokenFrom(iat: number): boolean {
     if (this.deletedAt) return false;

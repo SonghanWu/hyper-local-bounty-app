@@ -98,7 +98,11 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
 
       if (response.data.success) {
         // A new password ends every older login, including the one saved here
-        if (response.data.token) await authApi.saveToken(response.data.token);
+        if (response.data.token) {
+          await authApi.saveToken(response.data.token);
+          // The server hung up on the old login
+          websocketService.connect();
+        }
 
         // Update local storage
         const user = response.data.user;

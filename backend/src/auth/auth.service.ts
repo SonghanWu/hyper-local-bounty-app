@@ -65,7 +65,7 @@ export class AuthService {
     const { devCode } = await this.emailVerification.onRegistered(user);
 
     // Generate JWT token
-    const token = this.generateToken(user.id);
+    const token = this.jwtService.sign(user.tokenPayload());
 
     return {
       user: this.publicUser(user),
@@ -100,7 +100,7 @@ export class AuthService {
     }
 
     // Generate JWT token
-    const token = this.generateToken(user.id);
+    const token = this.jwtService.sign(user.tokenPayload());
 
     return {
       user: this.publicUser(user),
@@ -122,10 +122,5 @@ export class AuthService {
 
   async validateUser(userId: string) {
     return this.usersService.findById(userId);
-  }
-
-  private generateToken(userId: string): string {
-    const payload = { sub: userId };
-    return this.jwtService.sign(payload);
   }
 }

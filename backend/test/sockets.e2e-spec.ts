@@ -49,6 +49,24 @@ describe.each(['', '/chat'] as const)('Connecting to "%s"', (namespace) => {
       expect(await hungUp(await connect(namespace, token))).toBe(true);
     }
   });
+  it.each(['a changed password', 'a reset password', 'a deleted account'])('ends open connections on %s, and only theirs', async (event) => {
+    const email = `${randomUUID()}@test.com`;
+    const password = 'Sunny123day';
+    const { body } = await h.http('POST', '/auth/register', { body: { email, password, name: 'Eve' } });
+    const [theirs, other] = [await connect(namespace, body.token), await connect(namespace, h.token(ann))];
+    await new Promise((resolve) => setTimeout(resolve, 100));
+    expect(theirs.connected).toBe(true);
+    if (event === 'a deleted account') {
+      await h.http('DELETE', '/users/me', { token: body.token });
+    } else if (event === 'a changed password') {
+      await h.http('PATCH', '/users/me', { token: body.token, body: { currentPassword: password, newPassword: 'Rainy456day' } });
+    } else {
+      const { body: mail } = await h.http('POST', '/auth/forgot-password', { body: { email } });
+      await h.http('POST', '/auth/reset-password', { body: { email, code: mail.devResetCode, newPassword: 'Rainy456day' } });
+    }
+    expect(await hungUp(theirs)).toBe(true);
+    expect(other.connected).toBe(true);
+  });
   it.each(['websocket', 'polling'])('works over %s', async (transport) => {
     const socket = await connect(namespace, h.token(ann), { transports: [transport] });
     await new Promise((resolve) => setTimeout(resolve, 100));

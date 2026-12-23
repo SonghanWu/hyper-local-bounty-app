@@ -128,8 +128,6 @@ describe('Logins', () => {
     await other.openApp();
     await logIn(other, email);
     await other.sees('Gigs near you');
-    // Logins are told apart by the second
-    await new Promise((resolve) => setTimeout(resolve, 1100));
 
     await changePassword(mine, 'Rainy456day');
     await other.tap('My gigs');

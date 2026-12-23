@@ -25,6 +25,12 @@ test('a whole gig with half a second of delay on every answer', async () => {
   await doOneGig(ben, ann, 'Slowly carry a table');
 });
 
+test('chat and updates work on a network that blocks WebSockets', async () => {
+  network.blocksWebSockets = true;
+  const [ann, ben] = await annAndBen();
+  await doOneGig(ann, ben, 'Office gig');
+});
+
 test('opened without a connection, the app stays signed in and recovers by itself', async () => {
   const [ann, ben] = await annAndBen();
   await postGig(ben, 'Fix my tap');

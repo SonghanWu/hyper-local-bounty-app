@@ -82,12 +82,13 @@ describe('Passwords', () => {
 
   it('changing one ends the logins on other phones and keeps this one', async () => {
     const eve = await signUp();
-    // Logins are told apart by the second
-    await new Promise((resolve) => setTimeout(resolve, 1100));
     const r = await h.http('PATCH', '/users/me', { token: eve.token, body: { currentPassword: PASSWORD, newPassword: 'Rainy456day' } });
     expect(r.status).toBe(200);
     expect((await h.http('GET', '/users/me', { token: eve.token })).status).toBe(401);
     expect((await h.http('GET', '/users/me', { token: r.body.token })).status).toBe(200);
+    // And so does logging in again right away
+    const { body } = await h.http('POST', '/auth/login', { body: { identifier: eve.email, password: 'Rainy456day' } });
+    expect((await h.http('GET', '/users/me', { token: body.token })).status).toBe(200);
   });
 
   it('changing only the name keeps every login', async () => {

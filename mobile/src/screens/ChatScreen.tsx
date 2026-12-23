@@ -117,6 +117,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         chatSocket = io(`${API_BASE_URL}/chat`, {
           auth: socketAuth,
           transports: ['websocket', 'polling'],
+          tryAllTransports: true,
         });
 
         // Also after every reconnection: join again and catch up on what was missed
