@@ -27,7 +27,8 @@
   "submit": {
     "production": {
       "ios": {
-        "appleId": "team@pin-gig.com"
+        "ascAppId": "6850998156",
+        "appleTeamId": "HF8ZRSNA3F"
       }
     }
   }

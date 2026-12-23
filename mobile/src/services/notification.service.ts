@@ -1,3 +1,4 @@
+import Constants from 'expo-constants';
 import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import { Platform } from 'react-native';
@@ -50,7 +51,9 @@ class NotificationService {
       // Note: For demo purposes, we skip push token registration if projectId is not configured
       // For production, get your project ID from: https://expo.dev/accounts/[account]/projects/[project]
       try {
-        const tokenData = await Notifications.getExpoPushTokenAsync();
+        const projectId =
+          Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
+        const tokenData = await Notifications.getExpoPushTokenAsync({ projectId });
         this.expoPushToken = tokenData.data;
         console.log('Expo Push Token:', this.expoPushToken);
       } catch (error: any) {
