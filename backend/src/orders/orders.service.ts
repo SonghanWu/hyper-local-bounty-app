@@ -33,6 +33,8 @@ import {
   FakeDisputeJudge,
 } from './dispute-judge';
 
+/** The closest tasks are enough for a list or a map, and keep a busy area fast. */
+const MAX_NEARBY_ORDERS = 200;
 /** How long a helper has to answer a cancellation before it goes through. */
 export const CANCEL_RESPONSE_MS = 48 * 60 * 60 * 1000;
 /** How long a requester has to confirm or dispute finished work before it is paid. */
@@ -354,6 +356,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       )
       .setParameters({ latitude, longitude, radius })
       .orderBy('distance', 'ASC')
+      .limit(MAX_NEARBY_ORDERS)
       .getRawAndEntities();
 
     // Combine raw distance data with entities
@@ -404,22 +407,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   async acceptOrder(orderId: string, helperId: string): Promise<Order> {
-    // Use transaction with SELECT FOR UPDATE to prevent race condition
-    const queryRunner = this.dataSource.createQueryRunner();
-    await queryRunner.connect();
-    await queryRunner.startTransaction();
-
-    try {
-      // Lock the row for update (other transactions will wait)
-      const order = await queryRunner.manager
-        .createQueryBuilder(Order, 'order')
-        .setLock('pessimistic_write') // SELECT FOR UPDATE
-        .where('order.id = :orderId', { orderId })
-        .getOne();
-
-      if (!order) {
-        throw new NotFoundException(`Order with ID ${orderId} not found`);
-      }
+    await this.dataSource.transaction(async (manager) => {
+      // Locks the row, so of several helpers only the first gets it
+      const order = await this.lockOrder(manager, orderId);
 
       // Validate order status
       if (order.status !== OrderStatus.PENDING) {
@@ -433,11 +423,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         throw new BadRequestException('You cannot accept your own order');
       }
 
-      if (await this.safetyService.isBlockedEitherWay(order.requesterId, helperId, queryRunner.manager)) {
+      if (await this.safetyService.isBlockedEitherWay(order.requesterId, helperId, manager)) {
         throw new BadRequestException('You cannot accept this order');
       }
 
-      await this.usersService.lockActiveUser(queryRunner.manager, helperId);
+      await this.usersService.lockActiveUser(manager, helperId);
 
       // Check if user already has the order
       if (order.helperId === helperId) {
@@ -445,7 +435,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
 
       if (order.paymentStatus === OrderPaymentStatus.PAID) {
-        await this.paymentsService.assertCanReceivePayouts(helperId, queryRunner.manager);
+        await this.paymentsService.assertCanReceivePayouts(helperId, manager);
       } else if (order.paymentStatus !== OrderPaymentStatus.NOT_REQUIRED) {
         throw new BadRequestException('This order has not been paid yet');
       }
@@ -460,31 +450,22 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       // Database time, so it compares correctly with chat_messages.createdAt
       order.acceptedAt = (() => 'CURRENT_TIMESTAMP') as any;
 
-      await queryRunner.manager.save(order);
-      await queryRunner.commitTransaction();
+      await manager.save(order);
+    });
 
-      // Load relations for response
-      const updatedOrder = await this.ordersRepository.findOne({
-        where: { id: orderId },
-        relations: ['requester', 'helper'],
-      });
+    // Load relations for response
+    const updatedOrder = await this.findOrderById(orderId);
 
-      // Send WebSocket notification to requester
-      this.locationGateway.sendOrderAcceptedNotification(order.requesterId, {
-        orderId: updatedOrder.id,
-        title: updatedOrder.title,
-        helperName: updatedOrder.helper.name,
-        helperId: updatedOrder.helperId,
-        message: `Your order "${updatedOrder.title}" has been accepted!`,
-      });
+    // Send WebSocket notification to requester
+    this.locationGateway.sendOrderAcceptedNotification(updatedOrder.requesterId, {
+      orderId: updatedOrder.id,
+      title: updatedOrder.title,
+      helperName: updatedOrder.helper.name,
+      helperId: updatedOrder.helperId,
+      message: `Your order "${updatedOrder.title}" has been accepted!`,
+    });
 
-      return updatedOrder;
-    } catch (error) {
-      await queryRunner.rollbackTransaction();
-      throw error;
-    } finally {
-      await queryRunner.release();
-    }
+    return updatedOrder;
   }
 
   async completeOrder(orderId: string, userId: string): Promise<Order> {

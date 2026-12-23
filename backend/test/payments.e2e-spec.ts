@@ -71,6 +71,17 @@ describe('Paying the helper', () => {
   });
 });
 
+describe('Busy hours', () => {
+  it('30 helpers accept 30 different tasks at once', async () => {
+    const orders = await Promise.all(Array.from({ length: 30 }, () => h.paidOrder(requester)));
+    const helpers = await Promise.all(orders.map(() => h.user('Ben')));
+    await Promise.all(orders.map((o, i) => h.orders.acceptOrder(o.id, helpers[i].id)));
+    for (const [i, { id }] of orders.entries()) {
+      expect(await h.order(id)).toMatchObject({ status: OrderStatus.ACCEPTED, helperId: helpers[i].id });
+    }
+  });
+});
+
 describe('Automatic payment after 72 hours', () => {
   const finished = async (hours: number) => {
     const order = await h.acceptedOrder(requester, helper);

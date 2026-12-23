@@ -18,6 +18,20 @@ CI runs all of them on every pull request, the last group in both payment modes.
 `bounty_e2e_test` database each time. Stripe, Bedrock, email and push are always
 stand-ins, so none of these tests can move real money.
 
+## Load test
+
+`tests/load` fills a separate local database with a year of data and measures how the server
+copes. It refuses any host but localhost. Not part of CI, because shared runners are too uneven
+to compare numbers.
+
+```bash
+createdb bounty_load                     # then run the migrations with DB_DATABASE=bounty_load
+psql -d bounty_load -f tests/load/seed.sql
+# server: DB_DATABASE=bounty_load NODE_ENV=test JWT_SECRET=load PAYMENTS_MODE=stripe STRIPE_FAKE=true
+JWT_SECRET=load node tests/load/load-test.js              # everything
+JWT_SECRET=load SOCKETS=3000 node tests/load/load-test.js location chat
+```
+
 ## Prerequisites
 
 - Backend server running on `http://localhost:3000`
