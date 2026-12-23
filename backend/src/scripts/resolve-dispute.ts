@@ -1,5 +1,6 @@
 /**
- * Settle an order whose helper declined the requester's cancellation:
+ * Settle an order whose helper declined the requester's cancellation, or whose
+ * requester reported a problem with the work:
  *
  *   node dist/scripts/resolve-dispute.js <orderId> refund   # requester gets the money back
  *   node dist/scripts/resolve-dispute.js <orderId> payout   # helper gets paid, minus the fee

@@ -107,6 +107,18 @@ export class OrdersController {
     };
   }
 
+  /** The helper says the work is done; starts the automatic payment clock. */
+  @Post(':id/mark-done')
+  async markDone(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User) {
+    return { success: true, order: await this.ordersService.markDone(id, user.id) };
+  }
+
+  /** The requester says the work wasn't done; stops the automatic payment. */
+  @Post(':id/dispute')
+  async dispute(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User) {
+    return { success: true, order: await this.ordersService.disputeOrder(id, user.id) };
+  }
+
   /** The helper agrees to (or refuses) the requester's cancellation. */
   @Post(':id/cancel-request/:answer')
   async answerCancelRequest(

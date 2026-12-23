@@ -47,6 +47,8 @@ interface OrderDetail {
   acceptedAt?: string;
   cancelRequestedAt?: string | null;
   cancelDeclinedAt?: string | null;
+  doneAt?: string | null;
+  disputedAt?: string | null;
   completedAt?: string;
   requester: {
     id: string;
@@ -264,6 +266,46 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     ]);
   };
 
+  const confirmAndPost = (
+    path: 'mark-done' | 'dispute',
+    title: string,
+    message: string,
+    action: string,
+  ) => {
+    Alert.alert(title, message, [
+      { text: 'Back', style: 'cancel' },
+      {
+        text: action,
+        onPress: async () => {
+          setIsProcessing(true);
+          try {
+            await api.post(`/orders/${orderId}/${path}`);
+          } catch (error: any) {
+            Alert.alert('Error', error.response?.data?.message || 'Please try again');
+          }
+          await loadOrderDetail();
+          setIsProcessing(false);
+        },
+      },
+    ]);
+  };
+
+  const handleMarkDone = () =>
+    confirmAndPost(
+      'mark-done',
+      'Work finished?',
+      'We ask the requester to confirm. If they don\'t respond within 72 hours, you are paid automatically.',
+      'Mark as Done',
+    );
+
+  const handleDispute = () =>
+    confirmAndPost(
+      'dispute',
+      'Report a problem?',
+      'Use this if the work was not done as agreed. Payment is put on hold until you agree with your helper or PinGig settles it.',
+      'Report Problem',
+    );
+
   const answerCancelRequest = (answer: 'approve' | 'decline') => {
     const approve = answer === 'approve';
     Alert.alert(
@@ -362,12 +404,16 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const canComplete = isRequester && order.status === 'ACCEPTED';
   const cancelPending =
     order.status === 'ACCEPTED' && !!order.cancelRequestedAt && !order.cancelDeclinedAt;
+  const disputed = order.status === 'ACCEPTED' && !!order.disputedAt;
+  const awaitingConfirmation = order.status === 'ACCEPTED' && !!order.doneAt && !disputed;
+  const canMarkDone =
+    isHelper && order.status === 'ACCEPTED' && !order.doneAt && !order.cancelRequestedAt;
   const cancelDeclined = order.status === 'ACCEPTED' && !!order.cancelDeclinedAt;
   // While a request is open the helper answers it instead, and the requester waits
   const canCancel =
     (isRequester || isHelper) &&
     !cancelPending &&
-    !(isRequester && cancelDeclined) &&
+    !(isRequester && (cancelDeclined || awaitingConfirmation || disputed)) &&
     order.status !== 'COMPLETED' &&
     order.status !== 'CANCELLED';
   const isPaidOrder = !!order.paymentStatus && order.paymentStatus !== 'NOT_REQUIRED';
@@ -483,6 +529,22 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
           )}
         </View>
 
+        {/* Finished work */}
+        {(awaitingConfirmation || disputed) && (
+          <View style={styles.section}>
+            <Text style={styles.sectionTitle}>
+              {disputed ? 'Problem reported' : isRequester ? 'Is the work done?' : 'Waiting for confirmation'}
+            </Text>
+            <Text style={styles.description}>
+              {disputed
+                ? "Payment is on hold. If you can't agree in the chat, contact team@pin-gig.com and we will settle it."
+                : isRequester
+                ? 'Your helper marked this as done. Confirm it or report a problem within 72 hours, or the helper is paid automatically.'
+                : "If the requester doesn't respond within 72 hours, you are paid automatically."}
+            </Text>
+          </View>
+        )}
+
         {/* Cancellation request */}
         {(cancelPending || cancelDeclined) && (
           <View style={styles.section}>
@@ -541,6 +603,26 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
               <Text style={styles.buttonText}>
                 {isProcessing ? 'Processing...' : 'Accept Order'}
               </Text>
+            </TouchableOpacity>
+          )}
+
+          {canMarkDone && (
+            <TouchableOpacity
+              style={[styles.button, styles.completeButton]}
+              onPress={handleMarkDone}
+              disabled={isProcessing}
+            >
+              <Text style={styles.buttonText}>Mark as Done</Text>
+            </TouchableOpacity>
+          )}
+
+          {awaitingConfirmation && isRequester && (
+            <TouchableOpacity
+              style={[styles.button, styles.editButton]}
+              onPress={handleDispute}
+              disabled={isProcessing}
+            >
+              <Text style={styles.buttonText}>Report a Problem</Text>
             </TouchableOpacity>
           )}
 

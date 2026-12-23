@@ -105,6 +105,16 @@ export class Order {
   @Column({ type: 'timestamp', nullable: true })
   cancelRequestedAt: Date | null;
 
+  // The helper says the work is done. The requester confirms or disputes; no
+  // answer within DONE_RESPONSE_MS pays the helper automatically.
+  @Column({ type: 'timestamp', nullable: true })
+  doneAt: Date | null;
+
+  // The requester objected, which stops the automatic payment. PinGig settles
+  // it by hand (scripts/resolve-dispute).
+  @Column({ type: 'timestamp', nullable: true })
+  disputedAt: Date | null;
+
   // The helper said no. PinGig settles it by hand (scripts/resolve-dispute).
   @Column({ type: 'timestamp', nullable: true })
   cancelDeclinedAt: Date | null;
