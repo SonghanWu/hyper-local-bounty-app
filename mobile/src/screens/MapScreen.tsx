@@ -211,7 +211,7 @@ export default function MapScreen({ navigation }: Props) {
       </MapView>
 
       {/* Top overlay: result count + radius selector */}
-      <SafeAreaView style={styles.topOverlay} edges={['top']} pointerEvents="box-none">
+      <View style={styles.topOverlay} pointerEvents="box-none">
         <View style={styles.countPill}>
           <Text style={styles.countText}>
             {nearbyOrders.length} order{nearbyOrders.length === 1 ? '' : 's'} within{' '}
@@ -242,7 +242,17 @@ export default function MapScreen({ navigation }: Props) {
             );
           })}
         </View>
-      </SafeAreaView>
+      </View>
+
+      {/* Always-visible way back to the list, in case the header back button is hidden or covered */}
+      <TouchableOpacity
+        style={styles.backButton}
+        onPress={() => (navigation.canGoBack() ? navigation.goBack() : navigation.navigate('Home'))}
+        accessibilityRole="button"
+        accessibilityLabel="Back to home"
+      >
+        <Text style={styles.backButtonText}>‹ Home</Text>
+      </TouchableOpacity>
 
       {/* Recenter button */}
       <TouchableOpacity style={styles.recenterButton} onPress={recenter}>
@@ -326,6 +336,26 @@ const styles = StyleSheet.create({
   },
   radiusChipTextActive: {
     color: '#FFF',
+  },
+  backButton: {
+    position: 'absolute',
+    left: 16,
+    bottom: 32,
+    backgroundColor: '#FFF',
+    borderRadius: 22,
+    paddingHorizontal: 16,
+    height: 44,
+    justifyContent: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 4,
+    elevation: 4,
+  },
+  backButtonText: {
+    fontSize: 16,
+    fontWeight: '600',
+    color: '#007AFF',
   },
   recenterButton: {
     position: 'absolute',
