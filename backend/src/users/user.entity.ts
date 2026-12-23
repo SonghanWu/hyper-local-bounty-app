@@ -61,6 +61,11 @@ export class User {
   @Column({ type: 'int', default: 2000 })
   notificationRadius: number;
 
+  // Set when the user deletes their account. Personal data is wiped at the
+  // same time; the row is kept so past orders and transactions still add up.
+  @Column({ type: 'timestamp', nullable: true })
+  deletedAt: Date | null;
+
   @CreateDateColumn()
   createdAt: Date;
 

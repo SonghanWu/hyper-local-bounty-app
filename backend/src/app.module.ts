@@ -10,6 +10,8 @@ import { LocationModule } from './location/location.module';
 import { OrdersModule } from './orders/orders.module';
 import { WalletModule } from './wallet/wallet.module';
 import { ChatModule } from './chat/chat.module';
+import { ModerationModule } from './moderation/moderation.module';
+import { SafetyModule } from './safety/safety.module';
 
 @Module({
   imports: [
@@ -33,6 +35,9 @@ import { ChatModule } from './chat/chat.module';
     WalletModule,
     // Chat
     ChatModule,
+    // Trust & safety (content filter, reports, blocks)
+    ModerationModule,
+    SafetyModule,
   ],
   controllers: [AppController],
   providers: [AppService],
