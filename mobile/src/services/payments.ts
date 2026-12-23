@@ -43,9 +43,22 @@ async function ensureStripe(publishableKey: string) {
 export type PayResult = 'paid' | 'canceled' | 'failed';
 
 /**
- * Show Stripe's PaymentSheet for an unpaid order. The server marks the order
- * paid when Stripe's webhook arrives, usually within a few seconds.
+ * The server marks the order paid when Stripe's webhook arrives, usually within
+ * a few seconds. Until then the app would still ask to pay, so give it a moment.
  */
+async function waitUntilPaid(orderId: string) {
+  const deadline = Date.now() + 5000;
+  for (let left = 5000; left > 0; left = deadline - Date.now()) {
+    const paid = await api
+      .get(`/orders/${orderId}`, { timeout: left })
+      .then(({ data }) => data.order.paymentStatus !== 'REQUIRES_PAYMENT')
+      .catch(() => false);
+    if (paid) return;
+    await new Promise((resolve) => setTimeout(resolve, 500));
+  }
+}
+
+/** Show Stripe's PaymentSheet for an unpaid order. */
 export async function payForOrder(orderId: string): Promise<PayResult> {
   try {
     const { data } = await api.post(`/payments/orders/${orderId}/payment-sheet`);
@@ -63,7 +76,10 @@ export async function payForOrder(orderId: string): Promise<PayResult> {
     if (init.error) throw new Error(init.error.message);
 
     const { error } = await presentPaymentSheet();
-    if (!error) return 'paid';
+    if (!error) {
+      await waitUntilPaid(orderId);
+      return 'paid';
+    }
     if (error.code === 'Canceled') return 'canceled';
     Alert.alert('Payment failed', error.message);
     return 'failed';

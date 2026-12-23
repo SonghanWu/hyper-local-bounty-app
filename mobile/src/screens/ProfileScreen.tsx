@@ -136,8 +136,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
     locationService.stopTracking();
     websocketService.disconnect();
     await AsyncStorage.removeItem('user');
-    const SecureStore = await import('expo-secure-store');
-    await SecureStore.deleteItemAsync('token');
+    await authApi.logout();
 
     Alert.alert('Account deleted', 'Your account and personal data have been deleted.');
     resetToLogin(navigation);

@@ -184,9 +184,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     setIsProcessing(true);
     const result = await payForOrder(order.id);
     if (result === 'paid') {
+      await loadOrderDetail();
       Alert.alert('Payment received', 'Your gig will be visible to helpers in a moment.');
-      // The webhook usually lands within a few seconds.
-      setTimeout(() => loadOrderDetail(), 3000);
     }
     setIsProcessing(false);
   };
@@ -229,13 +228,16 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     if (!order) return;
 
     const asksHelper = order.requester.id === currentUserId && order.status === 'ACCEPTED';
-    const question = asksHelper
+    const dropsOut = isHelper && order.status === 'ACCEPTED' && !order.disputedAt && !order.cancelRequestedAt;
+    const question = dropsOut
+      ? "You won't be paid, and the gig opens again for other helpers."
+      : asksHelper
       ? 'Your helper may already be working on this, so they need to agree. If they don\'t respond within 48 hours, the gig is cancelled and you are refunded.'
       : 'This gig will be closed.';
-    Alert.alert('Cancel this gig?', question, [
+    Alert.alert(dropsOut ? 'Drop out of this gig?' : 'Cancel this gig?', question, [
       { text: 'Keep it', style: 'cancel' },
       {
-        text: 'Cancel gig',
+        text: dropsOut ? 'Drop out' : 'Cancel gig',
         style: 'destructive',
         onPress: async () => {
           setIsProcessing(true);
@@ -246,7 +248,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
                 Alert.alert('Cancellation requested', 'We asked your helper. They have 48 hours to respond.');
               } else {
                 geofencingService.stopMonitoring(orderId);
-                Alert.alert('Gig cancelled');
+                Alert.alert(dropsOut ? 'You dropped out' : 'Gig cancelled');
               }
               await loadOrderDetail();
             }

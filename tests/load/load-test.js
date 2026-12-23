@@ -170,7 +170,8 @@ const scenarios = {
         const wins = results.filter((s) => s < 300 && s > 0).length;
         accepted += wins;
         // 0 wins is fine if an earlier run already took this task
-        if (wins > 1 || results.some((s) => s === 0 || s >= 500)) wrong++;
+        // Losing the race is a 400; anything else means the test itself didn't work
+        if (wins > 1 || results.some((s) => s !== 400 && !(s > 0 && s < 300))) wrong++;
       }),
     );
     report('accept race, 50 tasks x 40', times, (Date.now() - start) / 1000, wrong, `${accepted} accepted`);

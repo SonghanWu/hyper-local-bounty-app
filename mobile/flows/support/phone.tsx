@@ -1,0 +1,332 @@
+import React from 'react';
+import { ActionSheetIOS, Alert, Linking } from 'react-native';
+import type { ReactTestInstance } from 'react-test-renderer';
+import { fireEvent, render, type RenderResult } from '@testing-library/react-native';
+import App from '../../App';
+import api from '../../src/services/api';
+import type { Dialog } from './device';
+import { device } from './device-state';
+import { stripeEvent } from './backend';
+
+const PATIENCE_MS = Number(process.env.PATIENCE_MS || 10_000);
+const WEBHOOK_DELAY_MS = 150;
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
+type Match = string | RegExp;
+const matches = (text: unknown, wanted: Match) =>
+  typeof text === 'string' && (typeof wanted === 'string' ? text === wanted : wanted.test(text));
+
+/** All text inside a node, as a person would read it. */
+function textOf(node: ReactTestInstance | string): string {
+  if (typeof node === 'string') return node;
+  return node.children.map(textOf).join('');
+}
+
+const styleOf = (node: ReactTestInstance) =>
+  Object.assign({}, ...[node.props.style].flat(Infinity).filter(Boolean));
+
+const isA = (node: ReactTestInstance, view: string) => (node.type as string) === view;
+const isHost = (node: ReactTestInstance) => typeof node.type === 'string';
+
+/** An error while drawing a screen closes a real app, so remember what it was. */
+class CrashReporter extends React.Component<React.PropsWithChildren<{ onCrash: (e: Error) => void }>> {
+  state = { crashed: false };
+  static getDerivedStateFromError = () => ({ crashed: true });
+  componentDidCatch(error: Error) {
+    this.props.onCrash(error);
+  }
+  render() {
+    return this.state.crashed ? null : this.props.children;
+  }
+}
+
+/**
+ * One phone in someone's hand. It can only do what a person can: read what is
+ * on the front screen, tap it, type, answer dialogs and go back. Tapping
+ * something hidden, disabled or behind a dialog fails, as it would for them.
+ */
+export class Phone {
+  readonly device = device;
+  private view?: RenderResult;
+  private crash?: Error;
+  private readonly measured = new WeakSet();
+
+  constructor(readonly owner: string) {
+    jest.spyOn(Alert, 'alert').mockImplementation((title, message, buttons) => {
+      device.dialogs.push({ title, message, buttons: buttons?.length ? buttons : [{ text: 'OK' }] });
+    });
+    jest
+      .spyOn(ActionSheetIOS, 'showActionSheetWithOptions')
+      .mockImplementation(({ title, message, options }, onChoice) => {
+        const buttons = options.map((text, i) => ({ text, onPress: () => onChoice(i) }));
+        device.dialogs.push({ title: title ?? '', message, buttons });
+      });
+    jest.spyOn(Linking, 'openURL').mockImplementation(async (url) => {
+      device.openedLinks.push(url);
+      return true;
+    });
+    // Stripe's webhook names the gig, but its sheet only gets a client secret
+    const gigFor = new Map<string, string>();
+    api.interceptors.response.use((response) => {
+      const gig = response.config.url?.match(/^\/payments\/orders\/(.+)\/payment-sheet$/)?.[1];
+      if (gig) gigFor.set(response.data.paymentIntentClientSecret, gig);
+      return response;
+    });
+    device.onPaid = (secret) => {
+      const orderId = gigFor.get(secret);
+      device.lastPayment = secret.replace('_secret_fake', '');
+      // It usually arrives just after the sheet has closed
+      const event = { id: device.lastPayment, latest_charge: `ch_${orderId}`, metadata: { orderId } };
+      setTimeout(() => stripeEvent('payment_intent.succeeded', event), WEBHOOK_DELAY_MS);
+    };
+  }
+
+  async openApp() {
+    this.view = render(
+      <CrashReporter onCrash={(error) => (this.crash = error)}>
+        <App />
+      </CrashReporter>,
+    );
+    await this.settle();
+  }
+
+  /** Swipe the app away. The saved login stays, as on a real phone. */
+  async closeApp() {
+    this.view?.unmount();
+    this.view = undefined;
+    device.dialogs.length = 0;
+    await sleep(50);
+  }
+
+  // ── Looking ──────────────────────────────────────────────────────────
+
+  /** Wait until this text is on the front screen (or in a dialog). */
+  async sees(text: Match) {
+    await this.until(() => this.reads(text), `to see ${text}`);
+  }
+
+  async doesNotSee(text: Match) {
+    await this.until(() => !this.reads(text), `not to see ${text}`);
+  }
+
+  /** Is this text on the front screen right now? */
+  reads(text: Match) {
+    return this.lines().some((line) => matches(line, text));
+  }
+
+  /** Is there a button with this label right now? */
+  hasButton(label: Match) {
+    return this.pressables(label).length > 0;
+  }
+
+  /** The labels of everything that can be tapped right now. */
+  buttons(): string[] {
+    if (this.isCovered()) return [];
+    return this.pressables(/./)
+      .filter((node) => !this.isDisabled(node))
+      .map((node) => node.props.accessibilityLabel ?? textOf(node));
+  }
+
+  canGoBack() {
+    return !device.dialogs.length && !device.modalOnScreen && this.stackScreens().length > 1;
+  }
+
+  /** What the server has on record for this person. */
+  async myGigs(): Promise<Array<Record<string, any>>> {
+    return (await api.get('/orders/my-orders')).data.orders;
+  }
+
+  // ── Doing ────────────────────────────────────────────────────────────
+
+  async tap(label: Match, { times = 1 } = {}) {
+    let target: ReactTestInstance | undefined;
+    // Seen twice: a button that was enabled this instant isn't listening yet
+    let seen = 0;
+    await this.until(() => {
+      const found = this.isCovered()
+        ? []
+        : this.pressables(label).filter((node) => !this.isDisabled(node));
+      if (found.length > 1) throw new Error(`${this.owner}: ${found.length} buttons say ${label}`);
+      target = found[0];
+      seen = target ? seen + 1 : 0;
+      return seen > 1;
+    }, `to tap ${label}`);
+    // An impatient person taps again before the app has reacted
+    for (let i = 0; i < times; i++) {
+      if (!this.isDisabled(target!)) fireEvent.press(target!);
+    }
+    await this.settle();
+  }
+
+  /** Tap one of the buttons() without waiting; it may be gone again, as for a person. */
+  async tapNow(label: string) {
+    const target = this.pressables(/./).find(
+      (node) => (node.props.accessibilityLabel ?? textOf(node)) === label && !this.isDisabled(node),
+    );
+    if (target) fireEvent.press(target);
+    await this.settle();
+    this.checkForCrash(`after tapping ${label}`);
+  }
+
+  /** Do nothing for a moment. */
+  async rest() {
+    await sleep(100);
+    this.checkForCrash('while waiting');
+  }
+
+  /** Close whatever is open and return to the first tab. */
+  async goHome() {
+    await this.until(() => {
+      if (device.dialogs.length) device.dialogs.length = 0;
+      else if (this.hasButton('Close') && !this.hasButton('Nearby')) void this.tapNow('Close');
+      else if (this.canGoBack()) void this.goBack();
+      else return this.hasButton('Nearby');
+      return false;
+    }, 'to get back to the first tab');
+    await this.tap('Nearby');
+    await this.sees('Gigs near you');
+  }
+
+  async type(label: Match, text: string) {
+    const field = () =>
+      this.nodes().find(
+        (n) =>
+          isA(n, 'TextInput') &&
+          n.props.editable !== false &&
+          (matches(n.props.accessibilityLabel, label) || matches(n.props.placeholder, label)),
+      );
+    await this.until(() => !this.isCovered() && !!field(), `to type in ${label}`);
+    const typed = text.slice(0, field()!.props.maxLength ?? Infinity);
+    fireEvent.changeText(field()!, typed);
+    await this.until(() => field()?.props.value === typed, `to see "${typed}" in ${label}`);
+  }
+
+  /** Read the dialog on screen and press one of its buttons. */
+  async answer(title: Match, button = 'OK') {
+    let dialog: Dialog | undefined;
+    await this.until(() => {
+      dialog = device.dialogs[device.dialogs.length - 1];
+      return !!dialog && matches(dialog.title, title);
+    }, `the dialog ${title}`);
+    const choice = dialog!.buttons.find((b) => (b.text ?? 'OK') === button);
+    if (!choice) {
+      throw new Error(`${title} has no ${button}: ${dialog!.buttons.map((b) => b.text).join(', ')}`);
+    }
+    device.dialogs.pop();
+    choice.onPress?.();
+    await this.settle();
+    return dialog!;
+  }
+
+  /** Wait for the next dialog and check whether it is this one. */
+  async dialogSays(title: Match) {
+    await this.until(() => device.dialogs.length > 0, 'a dialog');
+    return matches(device.dialogs[device.dialogs.length - 1].title, title);
+  }
+
+  /** The back arrow or the swipe from the edge. The system handles both. */
+  async goBack() {
+    await this.until(() => this.canGoBack(), 'to go back');
+    const screens = this.stackScreens();
+    const top = screens[screens.length - 1];
+    top.props.onDismissed({ nativeEvent: { dismissCount: 1 } });
+    await this.settle();
+  }
+
+  async pullToRefresh() {
+    const list = this.nodes().find((n) => n.props.refreshControl || isA(n, 'RCTScrollView'));
+    if (!list?.props.refreshControl) throw new Error(`${this.owner} can't pull to refresh here`);
+    list.props.refreshControl.props.onRefresh();
+    await this.settle();
+  }
+
+  // ── How it works ─────────────────────────────────────────────────────
+
+  private stackScreens() {
+    return this.view!.UNSAFE_root.findAll(
+      (n) => isHost(n) && typeof n.props.onDismissed === 'function',
+    );
+  }
+
+  /** Every element a person can see: the front screen, or the modal over it. */
+  private nodes(): ReactTestInstance[] {
+    const screens = this.stackScreens();
+    let root = screens[screens.length - 1] ?? this.view!.UNSAFE_root;
+    const seen: ReactTestInstance[] = [];
+    const walk = (node: ReactTestInstance) => {
+      if (isHost(node)) {
+        // Tabs that aren't open stay mounted but hidden
+        if (node.props.activityState === 0 || styleOf(node).display === 'none') return;
+        seen.push(node);
+      }
+      node.children.forEach((child) => typeof child !== 'string' && walk(child));
+    };
+    walk(root);
+    const modal = seen.find((n) => n.props.testID === 'modal');
+    if (!modal) return seen;
+    seen.length = 0;
+    walk((root = modal));
+    return seen;
+  }
+
+  /** Everything readable on the front screen, and any dialogs. */
+  lines(): string[] {
+    const onScreen = this.nodes().flatMap((n) =>
+      isA(n, 'Text') ? [textOf(n)] : isA(n, 'TextInput') && n.props.value ? [n.props.value] : [],
+    );
+    return [...onScreen, ...device.dialogs.flatMap((d) => [d.title, d.message ?? ''])];
+  }
+
+  private pressables(label: Match) {
+    return this.nodes().filter(
+      (n) =>
+        n.props.accessible !== false &&
+        typeof n.props.onClick === 'function' &&
+        !isA(n, 'TextInput') &&
+        (matches(n.props.accessibilityLabel, label) ||
+          n.findAll((t) => isA(t, 'Text')).some((t) => matches(textOf(t), label))),
+    );
+  }
+
+  /** A dialog is open, or a modal is still sliding away: nothing below takes taps. */
+  private isCovered() {
+    const modalOpen = this.nodes().some((n) => n.props.testID === 'modal');
+    return device.dialogs.length > 0 || (device.modalOnScreen && !modalOpen);
+  }
+
+  private isDisabled(node: ReactTestInstance) {
+    return !!(node.props.accessibilityState?.disabled || node.props['aria-disabled']);
+  }
+
+  /** Let finished requests, sockets and animations reach the screen. */
+  private async settle() {
+    await sleep(20);
+    if (!this.view || this.crash) return;
+    // The chat stays empty until the system tells it how big it is
+    for (const { props, children } of this.nodes()) {
+      if (!props.onLayout || children.length || this.measured.has(props.onLayout)) continue;
+      this.measured.add(props.onLayout);
+      props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 390, height: 700 } } });
+    }
+  }
+
+  private checkForCrash(when: string) {
+    if (this.crash) throw new Error(`The app crashed for ${this.owner} ${when}: ${this.crash.stack}`);
+  }
+
+  private async until(done: () => boolean, what: string) {
+    const deadline = Date.now() + PATIENCE_MS;
+    for (;;) {
+      this.checkForCrash(`waiting ${what}`);
+      if (done()) return;
+      if (Date.now() > deadline) {
+        throw new Error(
+          `${this.owner} waited ${PATIENCE_MS / 1000} s ${what}.\n` +
+            `Dialogs: ${device.dialogs.map((d) => `${d.title}: ${d.message}`).join(' | ') || 'none'}\n` +
+            `On screen:\n  ${this.lines().join('\n  ')}`,
+        );
+      }
+      await this.settle();
+    }
+  }
+}
