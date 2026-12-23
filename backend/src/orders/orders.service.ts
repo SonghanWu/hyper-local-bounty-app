@@ -457,6 +457,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       if (order.status !== OrderStatus.ACCEPTED || !order.doneAt || order.disputedAt) {
         throw new BadRequestException('There is no finished work waiting for your answer');
       }
+      if (this.doneExpired(order)) {
+        throw new BadRequestException(
+          'The 72 hours to report a problem are over. Contact team@pin-gig.com if you still need help.',
+        );
+      }
       order.disputedAt = new Date();
       await manager.save(Order, order);
       this.logger.warn(
@@ -489,7 +494,6 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         doneAt: LessThanOrEqual(new Date(Date.now() - DONE_RESPONSE_MS)),
       },
       order: { doneAt: 'ASC' },
-      take: 100,
     });
     for (const { id } of due) {
       try {
@@ -498,9 +502,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           const order = await this.lockOrder(manager, id);
           if (
             order.status !== OrderStatus.ACCEPTED ||
-            !order.doneAt ||
             order.disputedAt ||
-            Date.now() - new Date(order.doneAt).getTime() < DONE_RESPONSE_MS
+            !this.doneExpired(order)
           ) {
             return;
           }
@@ -768,7 +771,6 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         cancelRequestedAt: LessThanOrEqual(new Date(Date.now() - CANCEL_RESPONSE_MS)),
       },
       order: { cancelRequestedAt: 'ASC' },
-      take: 100,
     });
     for (const { id } of due) {
       try {
@@ -784,6 +786,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         this.logger.error(`Could not expire cancel request of order ${id}: ${error.message}`);
       }
     }
+  }
+
+  private doneExpired(order: Order): boolean {
+    return !!order.doneAt && Date.now() - new Date(order.doneAt).getTime() >= DONE_RESPONSE_MS;
   }
 
   private cancelRequestExpired(order: Order): boolean {

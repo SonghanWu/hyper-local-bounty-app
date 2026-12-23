@@ -421,10 +421,14 @@ async function autoPayout() {
   await act(h, o, 'accept');
   check(!(await getOrder(a, o.id)).doneAt, 'Withdrawing and accepting again restarts the clock');
 
-  // The deadline itself needs a server started with a short sweep
-  if (!process.env.CANCEL_SWEEP_SECONDS) return;
   const age = (id, hours) =>
     execSync(`docker exec bounty-postgres psql -U bounty_user -d ${DB} -c "UPDATE orders SET \\"doneAt\\" = now() - interval '${hours} hours' WHERE id='${id}'"`);
+  o = await done();
+  age(o.id, 73);
+  check((await act(a, o, 'dispute')).status === 400, 'Too late to report a problem after 72 hours');
+
+  // The deadline itself needs a server started with a short sweep
+  if (!process.env.CANCEL_SWEEP_SECONDS) return;
   const [late, early] = [await done(), await done()];
   age(late.id, 73);
   age(early.id, 71);
