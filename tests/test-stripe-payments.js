@@ -68,13 +68,18 @@ async function run() {
     console.log('⏭️  Server is not running with PAYMENTS_MODE=stripe STRIPE_FAKE=true; nothing to test.');
     return;
   }
-  check(config.minRewardUsd === 5 && config.platformFeePercentage === 10, 'Config exposes $5 minimum and 10% fee');
+  check(
+    config.minRewardUsd === 10 && config.maxRewardUsd === 200 && config.minPayoutUsd === 50 && config.platformFeePercentage === 10,
+    'Config exposes $10 minimum, $200 maximum, $50 payout threshold and 10% fee',
+  );
 
   const alice = await register('Alice');
   const bob = await register('Bob');
 
-  const tooSmall = await res(axios.post(`${BASE_URL}/orders`, { title: 'Tiny', rewardAmount: 2, latitude: LAT, longitude: LNG }, alice.auth));
-  check(tooSmall.status === 400, 'Rewards under $5 are rejected');
+  const tooSmall = await res(axios.post(`${BASE_URL}/orders`, { title: 'Tiny', rewardAmount: 5, latitude: LAT, longitude: LNG }, alice.auth));
+  check(tooSmall.status === 400, 'Rewards under $10 are rejected');
+  const tooBig = await res(axios.post(`${BASE_URL}/orders`, { title: 'Huge', rewardAmount: 250, latitude: LAT, longitude: LNG }, alice.auth));
+  check(tooBig.status === 400, 'Rewards over $200 are rejected');
 
   const created = await axios.post(`${BASE_URL}/orders`, { title: `Carry boxes ${ts}`, rewardAmount: 20, latitude: LAT, longitude: LNG }, alice.auth);
   const orderId = created.data.order.id;

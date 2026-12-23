@@ -7,6 +7,8 @@ export interface PaymentsConfig {
   publishableKey: string | null;
   platformFeePercentage: number;
   minRewardUsd: number;
+  maxRewardUsd?: number;
+  minPayoutUsd?: number;
 }
 
 export interface PayoutStatus {

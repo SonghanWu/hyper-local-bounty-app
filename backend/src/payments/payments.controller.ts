@@ -33,6 +33,8 @@ export class PaymentsController {
       publishableKey: this.payments.enabled ? this.payments.publishableKey ?? null : null,
       platformFeePercentage: this.payments.feePercentage,
       minRewardUsd: this.payments.minRewardCents / 100,
+      maxRewardUsd: this.payments.maxRewardCents / 100,
+      minPayoutUsd: this.payments.minPayoutCents / 100,
     };
   }
 
