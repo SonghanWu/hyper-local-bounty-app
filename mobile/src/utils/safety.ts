@@ -1,4 +1,4 @@
-import { Alert } from 'react-native';
+import { ActionSheetIOS, Alert, Platform } from 'react-native';
 import api from '../services/api';
 
 type ReportReason = 'SPAM' | 'INAPPROPRIATE' | 'HARASSMENT' | 'SCAM' | 'SAFETY' | 'OTHER';
@@ -34,11 +34,37 @@ async function sendReport(target: SafetyTarget, reason: ReportReason) {
   }
 }
 
+const REASON_TITLE = 'Why are you reporting this?';
+
 function showReasons(target: SafetyTarget) {
-  Alert.alert('Why are you reporting this?', undefined, [
-    ...REASONS.map((r) => ({ text: r.label, onPress: () => sendReport(target, r.value) })),
-    { text: 'Cancel', style: 'cancel' as const },
-  ]);
+  if (Platform.OS === 'ios') {
+    const labels = [...REASONS.map((r) => r.label), 'Cancel'];
+    ActionSheetIOS.showActionSheetWithOptions(
+      { title: REASON_TITLE, options: labels, cancelButtonIndex: labels.length - 1 },
+      (index) => {
+        if (index < REASONS.length) sendReport(target, REASONS[index].value);
+      },
+    );
+    return;
+  }
+  showReasonPage(target, 0);
+}
+
+// Android's Alert shows at most 3 buttons, so page through the reasons two at a time.
+function showReasonPage(target: SafetyTarget, start: number) {
+  const page = REASONS.slice(start, start + 2);
+  const hasMore = start + 2 < REASONS.length;
+  Alert.alert(
+    REASON_TITLE,
+    undefined,
+    [
+      ...page.map((r) => ({ text: r.label, onPress: () => sendReport(target, r.value) })),
+      hasMore
+        ? { text: 'More…', onPress: () => showReasonPage(target, start + 2) }
+        : { text: 'Cancel', style: 'cancel' as const },
+    ],
+    { cancelable: true },
+  );
 }
 
 function confirmBlock(target: SafetyTarget) {
