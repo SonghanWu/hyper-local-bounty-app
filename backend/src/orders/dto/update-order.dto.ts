@@ -1,16 +1,20 @@
-import { IsString, IsNumber, IsOptional, Min } from 'class-validator';
+import { IsNumber, IsOptional, Max, Min, ValidateIf } from 'class-validator';
+import { CleanText } from '../../common/clean-text.decorator';
+import { DESCRIPTION_MAX, REWARD_MAX_USD, TITLE_MAX } from './create-order.dto';
 
 export class UpdateOrderDto {
-  @IsOptional()
-  @IsString()
+  // Not @IsOptional(): that also lets null through, and the column is NOT NULL.
+  @ValidateIf((_, value) => value !== undefined)
+  @CleanText({ min: 1, max: TITLE_MAX })
   title?: string;
 
   @IsOptional()
-  @IsString()
+  @CleanText({ max: DESCRIPTION_MAX })
   description?: string;
 
-  @IsOptional()
-  @IsNumber()
+  @ValidateIf((_, value) => value !== undefined)
+  @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0)
+  @Max(REWARD_MAX_USD)
   rewardAmount?: number;
 }

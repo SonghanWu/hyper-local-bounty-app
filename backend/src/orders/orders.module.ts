@@ -5,6 +5,7 @@ import { OrdersService } from './orders.service';
 import { Order } from './order.entity';
 import { LocationModule } from '../location/location.module';
 import { WalletModule } from '../wallet/wallet.module';
+import { UsersModule } from '../users/users.module';
 import { NotificationsModule } from '../notifications/notifications.module';
 
 @Module({
@@ -13,6 +14,7 @@ import { NotificationsModule } from '../notifications/notifications.module';
     LocationModule,
     WalletModule,
     NotificationsModule,
+    UsersModule,
   ],
   controllers: [OrdersController],
   providers: [OrdersService],

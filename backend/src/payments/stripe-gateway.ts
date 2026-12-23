@@ -15,6 +15,12 @@ export interface PaymentGateway {
     orderId: string;
     requesterId: string;
   }): Promise<{ id: string; clientSecret: string }>;
+  getPaymentIntent(paymentIntentId: string): Promise<{
+    id: string;
+    clientSecret: string;
+    status: string;
+    chargeId: string | null;
+  }>;
   cancelPaymentIntent(paymentIntentId: string): Promise<void>;
   getLatestChargeId(paymentIntentId: string): Promise<string | null>;
   refundPaymentIntent(paymentIntentId: string, orderId: string): Promise<string>;
@@ -70,14 +76,23 @@ export class StripeGateway implements PaymentGateway {
     return { id: pi.id, clientSecret: pi.client_secret! };
   }
 
+  async getPaymentIntent(paymentIntentId: string) {
+    const pi = await this.stripe.paymentIntents.retrieve(paymentIntentId);
+    const charge = pi.latest_charge;
+    return {
+      id: pi.id,
+      clientSecret: pi.client_secret!,
+      status: pi.status as string,
+      chargeId: typeof charge === 'string' ? charge : charge?.id ?? null,
+    };
+  }
+
   async cancelPaymentIntent(paymentIntentId: string) {
     await this.stripe.paymentIntents.cancel(paymentIntentId);
   }
 
   async getLatestChargeId(paymentIntentId: string) {
-    const pi = await this.stripe.paymentIntents.retrieve(paymentIntentId);
-    const charge = pi.latest_charge;
-    return typeof charge === 'string' ? charge : charge?.id ?? null;
+    return (await this.getPaymentIntent(paymentIntentId)).chargeId;
   }
 
   async refundPaymentIntent(paymentIntentId: string, orderId: string) {
@@ -160,6 +175,14 @@ export class FakeStripeGateway implements PaymentGateway {
       this.paymentIntents.set(id, { amount: amountCents, status: 'requires_payment_method', orderId });
     }
     return { id, clientSecret: `${id}_secret_fake` };
+  }
+  async getPaymentIntent(id: string) {
+    return {
+      id,
+      clientSecret: `${id}_secret_fake`,
+      status: this.paymentIntents.get(id)?.status ?? 'requires_payment_method',
+      chargeId: `ch_fake_${id}`,
+    };
   }
   async cancelPaymentIntent(id: string) {
     const pi = this.paymentIntents.get(id);

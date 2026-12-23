@@ -1,5 +1,19 @@
+import { applyDecorators } from '@nestjs/common';
 import { Transform } from 'class-transformer';
-import { IsEmail, IsOptional, IsString, MinLength, Matches } from 'class-validator';
+import { IsEmail, IsOptional, IsString, MaxLength, MinLength, Matches } from 'class-validator';
+import { CleanText, cleanText } from '../../common/clean-text.decorator';
+
+/** The password rules, shared by sign-up and password change. */
+export function StrongPassword() {
+  return applyDecorators(
+    IsString(),
+    MinLength(8, { message: 'Password must be at least 8 characters long' }),
+    MaxLength(128, { message: 'Password must be at most 128 characters long' }),
+    Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/, {
+      message: 'Password must contain at least one uppercase letter, one lowercase letter, and one number',
+    }),
+  );
+}
 
 export class RegisterDto {
   // Email is required: it's how accounts are verified (no SMS costs).
@@ -7,18 +21,16 @@ export class RegisterDto {
   @IsEmail()
   email: string;
 
+  // '' means "not given"; stored as-is it would collide on the unique index
+  @Transform(({ value }) => cleanText(value) || undefined)
   @IsOptional()
   @IsString()
+  @MaxLength(32)
   phone?: string;
 
-  @IsString()
-  @MinLength(8, { message: 'Password must be at least 8 characters long' })
-  @Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/, {
-    message: 'Password must contain at least one uppercase letter, one lowercase letter, and one number',
-  })
+  @StrongPassword()
   password: string;
 
-  @IsString()
-  @MinLength(2)
+  @CleanText({ min: 2, max: 50 })
   name: string;
 }

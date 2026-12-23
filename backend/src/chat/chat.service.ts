@@ -1,6 +1,7 @@
 import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
+import { isUUID } from 'class-validator';
 import { ChatMessage } from './chat-message.entity';
 import { Order } from '../orders/order.entity';
 import { ModerationService } from '../moderation/moderation.service';
@@ -77,26 +78,26 @@ export class ChatService {
       );
     }
 
-    // Fetch messages ordered by creation time
-    return await this.chatMessagesRepository.find({
-      where: { orderId },
-      relations: ['sender'],
-      order: { createdAt: 'ASC' },
-    });
+    const query = this.chatMessagesRepository
+      .createQueryBuilder('m')
+      .innerJoinAndSelect('m.sender', 'sender')
+      .innerJoin('m.order', 'o')
+      .where('m.orderId = :orderId', { orderId })
+      .orderBy('m.createdAt', 'ASC');
+    if (userId !== order.requesterId) {
+      // A helper who took over must not read what was said to the previous one
+      query.andWhere('m.createdAt >= o.acceptedAt');
+    }
+    return query.getMany();
   }
 
   /**
-   * Check if user has access to chat in this order
+   * The people in this chat, or null if the user isn't one of them.
    */
-  async canAccessChat(orderId: string, userId: string): Promise<boolean> {
-    const order = await this.ordersRepository.findOne({
-      where: { id: orderId },
-    });
-
-    if (!order) {
-      return false;
-    }
-
-    return userId === order.requesterId || userId === order.helperId;
+  async getParticipants(orderId: string, userId: string): Promise<string[] | null> {
+    if (!isUUID(orderId)) return null;
+    const order = await this.ordersRepository.findOne({ where: { id: orderId } });
+    if (!order || (userId !== order.requesterId && userId !== order.helperId)) return null;
+    return [order.requesterId, order.helperId].filter(Boolean);
   }
 }

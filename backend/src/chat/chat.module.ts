@@ -6,11 +6,13 @@ import { ChatGateway } from './chat.gateway';
 import { ChatService } from './chat.service';
 import { ChatController } from './chat.controller';
 import { ChatMessage } from './chat-message.entity';
+import { UsersModule } from '../users/users.module';
 import { Order } from '../orders/order.entity';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([ChatMessage, Order]),
+    UsersModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],
       inject: [ConfigService],

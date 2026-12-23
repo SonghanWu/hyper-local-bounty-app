@@ -1,6 +1,6 @@
 import { NestFactory } from '@nestjs/core';
 import { AppModule } from './app.module';
-import { ValidationPipe } from '@nestjs/common';
+import { BadRequestException, ValidationError, ValidationPipe } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { Client } from 'pg';
 
@@ -26,6 +26,16 @@ async function ensureDatabaseExists() {
   await client.end();
 }
 
+/** One readable string: the app shows `message` in a native alert, which can't take an array. */
+function validationMessage(errors: ValidationError[]): string {
+  return errors
+    .flatMap((e) => [
+      ...Object.values(e.constraints ?? {}),
+      ...(e.children?.length ? [validationMessage(e.children)] : []),
+    ])
+    .join('\n');
+}
+
 async function bootstrap() {
   await ensureDatabaseExists();
   // rawBody: Stripe webhook signatures are computed over the exact bytes
@@ -47,6 +57,7 @@ async function bootstrap() {
       whitelist: true,
       transform: true,
       forbidNonWhitelisted: true,
+      exceptionFactory: (errors) => new BadRequestException(validationMessage(errors)),
     }),
   );
 

@@ -70,10 +70,9 @@ export class NotificationsService {
 
         // Filter users based on their personal notification radius
         return onlineUsers.entities
-          .map((user, index) => ({
-            ...user,
-            distance: parseFloat(onlineUsers.raw[index].distance),
-          }))
+          .map((user, index) =>
+        Object.assign(user, { distance: parseFloat(onlineUsers.raw[index].distance) }),
+      )
           .filter((user) => user.distance <= user.notificationRadius);
       }
     } catch (error) {
@@ -121,10 +120,9 @@ export class NotificationsService {
 
     // Filter users based on their personal notification radius
     return recentUsers.entities
-      .map((user, index) => ({
-        ...user,
-        distance: parseFloat(recentUsers.raw[index].distance),
-      }))
+      .map((user, index) =>
+        Object.assign(user, { distance: parseFloat(recentUsers.raw[index].distance) }),
+      )
       .filter((user) => user.distance <= user.notificationRadius);
   }
 
@@ -191,8 +189,8 @@ export class NotificationsService {
       const messages: ExpoPushMessage[] = usersToNotify.map((user) => ({
         to: user.expoPushToken,
         sound: 'default',
-        title: '🎯 附近有新订单！',
-        body: `${orderTitle} - $${orderReward} (距离 ${Math.round(user.distance)}m)`,
+        title: '🎯 New task nearby',
+        body: `${orderTitle} - $${Number(orderReward).toFixed(2)} (${Math.round(user.distance)}m away)`,
         data: {
           type: 'NEW_ORDER',
           orderId,
