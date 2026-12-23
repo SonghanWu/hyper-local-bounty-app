@@ -168,9 +168,16 @@ export class NotificationsService {
       // Find nearby users (filtered by each user's notificationRadius)
       const nearbyUsers = await this.findNearbyUsers(orderLocation);
 
-      // Filter out the requester
+      // Filter out the requester and anyone who blocked them (or was blocked by them)
+      const blockRows: Array<{ id: string }> = await this.usersRepository.query(
+        `SELECT "blockedId" AS id FROM user_blocks WHERE "blockerId" = $1
+         UNION
+         SELECT "blockerId" AS id FROM user_blocks WHERE "blockedId" = $1`,
+        [requesterId],
+      );
+      const blockedIds = new Set(blockRows.map((r) => r.id));
       const usersToNotify = nearbyUsers.filter(
-        (user) => user.id !== requesterId,
+        (user) => user.id !== requesterId && !blockedIds.has(user.id),
       );
 
       if (usersToNotify.length === 0) {
