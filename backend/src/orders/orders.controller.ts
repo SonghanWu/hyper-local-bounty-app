@@ -13,6 +13,7 @@ import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
 import { NearbyOrdersDto } from './dto/nearby-orders.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
+import { EmailVerifiedGuard } from '../auth/guards/email-verified.guard';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { User } from '../users/user.entity';
 
@@ -22,6 +23,7 @@ export class OrdersController {
   constructor(private readonly ordersService: OrdersService) {}
 
   @Post()
+  @UseGuards(EmailVerifiedGuard)
   async createOrder(
     @CurrentUser() user: User,
     @Body() createOrderDto: CreateOrderDto,
@@ -69,6 +71,7 @@ export class OrdersController {
   }
 
   @Post(':id/accept')
+  @UseGuards(EmailVerifiedGuard)
   async acceptOrder(@Param('id') id: string, @CurrentUser() user: User) {
     const order = await this.ordersService.acceptOrder(id, user.id);
     return {

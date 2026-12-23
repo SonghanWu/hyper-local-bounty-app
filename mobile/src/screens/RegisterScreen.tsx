@@ -34,8 +34,8 @@ export default function RegisterScreen({ navigation }: Props) {
   const [showConfirmPassword, setShowConfirmPassword] = useState(false);
 
   const handleRegister = async () => {
-    if (!name || !password || (!email && !phone)) {
-      Alert.alert('Error', 'Please fill in required fields (name, password, and email or phone)');
+    if (!name || !password || !email.trim()) {
+      Alert.alert('Error', 'Please fill in your name, email and password');
       return;
     }
 
@@ -66,7 +66,7 @@ export default function RegisterScreen({ navigation }: Props) {
     try {
       const response = await authApi.register({
         name,
-        email: email || undefined,
+        email: email.trim(),
         phone: phone || undefined,
         password,
       });
@@ -74,10 +74,10 @@ export default function RegisterScreen({ navigation }: Props) {
       // Save user info to AsyncStorage (token is already saved by api.ts in SecureStore)
       await AsyncStorage.setItem('user', JSON.stringify(response.user));
 
-      // Navigate to Home screen after successful registration
+      // Ask for the code we just emailed
       navigation.reset({
         index: 0,
-        routes: [{ name: 'Home' }],
+        routes: [{ name: 'VerifyEmail', params: { email: response.user.email || email.trim() } }],
       });
     } catch (error: any) {
       Alert.alert('Registration Failed', error.response?.data?.message || 'Please try again');
@@ -106,7 +106,7 @@ export default function RegisterScreen({ navigation }: Props) {
 
           <TextInput
             style={styles.input}
-            placeholder="Email (optional if phone provided)"
+            placeholder="Email"
             value={email}
             onChangeText={setEmail}
             autoCapitalize="none"
@@ -115,7 +115,7 @@ export default function RegisterScreen({ navigation }: Props) {
 
           <TextInput
             style={styles.input}
-            placeholder="Phone (optional if email provided)"
+            placeholder="Phone (optional)"
             value={phone}
             onChangeText={setPhone}
             keyboardType="phone-pad"

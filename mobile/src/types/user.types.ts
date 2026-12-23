@@ -5,6 +5,7 @@ export interface User {
   name: string;
   avatar?: string;
   rating: number;
+  emailVerified?: boolean;
 }
 
 export interface AuthResponse {

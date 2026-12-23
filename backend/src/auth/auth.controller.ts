@@ -1,4 +1,5 @@
-import { Controller, Post, Body, Get, UseGuards, Req } from '@nestjs/common';
+import { Controller, Post, Body, Get, UseGuards, Req, HttpCode } from '@nestjs/common';
+import { EmailVerificationService } from './email-verification.service';
 import { AuthService } from './auth.service';
 import { RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
@@ -6,7 +7,32 @@ import { JwtAuthGuard } from './guards/jwt-auth.guard';
 
 @Controller('auth')
 export class AuthController {
-  constructor(private authService: AuthService) {}
+  constructor(
+    private authService: AuthService,
+    private emailVerification: EmailVerificationService,
+  ) {}
+
+  /** POST /auth/verify-email { code } */
+  @Post('verify-email')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard)
+  async verifyEmail(@Req() req, @Body() body: { code: string }) {
+    await this.emailVerification.verify(req.user.id, body?.code);
+    return { success: true, emailVerified: true };
+  }
+
+  /** POST /auth/resend-verification */
+  @Post('resend-verification')
+  @HttpCode(200)
+  @UseGuards(JwtAuthGuard)
+  async resendVerification(@Req() req) {
+    const { devCode } = await this.emailVerification.sendCode(req.user);
+    return {
+      success: true,
+      message: 'Verification code sent',
+      ...(devCode ? { devVerificationCode: devCode } : {}),
+    };
+  }
 
   @Post('register')
   async register(@Body() registerDto: RegisterDto) {
@@ -28,6 +54,7 @@ export class AuthController {
       name: req.user.name,
       avatar: req.user.avatar,
       rating: req.user.rating,
+      emailVerified: !!req.user.emailVerified,
     };
   }
 }

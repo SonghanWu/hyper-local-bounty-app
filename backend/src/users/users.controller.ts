@@ -26,8 +26,14 @@ export class UsersController {
   @Get('me')
   async getCurrentUser(@Request() req) {
     const user = await this.usersService.findById(req.user.id);
-    // Don't send password to client
-    const { password, ...userWithoutPassword } = user;
+    // Don't send password or verification secrets to client
+    const {
+      password,
+      emailVerificationCodeHash,
+      emailVerificationExpiresAt,
+      emailVerificationAttempts,
+      ...userWithoutPassword
+    } = user;
     return {
       success: true,
       user: userWithoutPassword,

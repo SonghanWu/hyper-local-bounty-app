@@ -61,6 +61,25 @@ export class User {
   @Column({ type: 'int', default: 2000 })
   notificationRadius: number;
 
+  @Column({ default: false })
+  emailVerified: boolean;
+
+  @Column({ type: 'varchar', length: 64, nullable: true })
+  @Exclude()
+  emailVerificationCodeHash: string | null;
+
+  @Column({ type: 'timestamp', nullable: true })
+  @Exclude()
+  emailVerificationExpiresAt: Date | null;
+
+  @Column({ type: 'int', default: 0 })
+  @Exclude()
+  emailVerificationAttempts: number;
+
+  @Column({ type: 'timestamp', nullable: true })
+  @Exclude()
+  emailVerificationSentAt: Date | null;
+
   // Set when the user deletes their account. Personal data is wiped at the
   // same time; the row is kept so past orders and transactions still add up.
   @Column({ type: 'timestamp', nullable: true })

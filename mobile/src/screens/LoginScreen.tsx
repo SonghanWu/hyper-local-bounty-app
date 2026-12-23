@@ -37,7 +37,6 @@ export default function LoginScreen({ navigation }: Props) {
 
     console.log('=== Login Attempt ===');
     console.log('Identifier:', identifier);
-    console.log('Password length:', password.length);
 
     setLoading(true);
     try {
@@ -53,7 +52,15 @@ export default function LoginScreen({ navigation }: Props) {
         // Don't block login if push notification registration fails
       });
 
-      // Navigate to Home screen
+      // Unverified accounts go to the code screen first
+      if (response.user.emailVerified === false && response.user.email) {
+        navigation.reset({
+          index: 0,
+          routes: [{ name: 'VerifyEmail', params: { email: response.user.email } }],
+        });
+        return;
+      }
+
       navigation.reset({
         index: 0,
         routes: [{ name: 'Home' }],
