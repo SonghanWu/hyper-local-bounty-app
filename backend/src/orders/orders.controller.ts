@@ -17,13 +17,17 @@ import { UpdateOrderDto } from './dto/update-order.dto';
 import { NearbyOrdersDto } from './dto/nearby-orders.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { EmailVerifiedGuard } from '../auth/guards/email-verified.guard';
+import { RateLimitService } from '../redis/rate-limit.service';
 import { CurrentUser } from '../auth/decorators/current-user.decorator';
 import { User } from '../users/user.entity';
 
 @Controller('orders')
 @UseGuards(JwtAuthGuard)
 export class OrdersController {
-  constructor(private readonly ordersService: OrdersService) {}
+  constructor(
+    private readonly ordersService: OrdersService,
+    private readonly rateLimit: RateLimitService,
+  ) {}
 
   @Post()
   @UseGuards(EmailVerifiedGuard)
@@ -31,6 +35,7 @@ export class OrdersController {
     @CurrentUser() user: User,
     @Body() createOrderDto: CreateOrderDto,
   ) {
+    await this.rateLimit.countRequest('create-order', user.id, 30);
     const order = await this.ordersService.createOrder(user.id, createOrderDto);
     return {
       success: true,

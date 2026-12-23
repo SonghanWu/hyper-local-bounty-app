@@ -12,6 +12,7 @@ import { JwtService } from '@nestjs/jwt';
 import { isUUID } from 'class-validator';
 import { ChatService } from './chat.service';
 import { UsersService } from '../users/users.service';
+import { RateLimitService } from '../redis/rate-limit.service';
 import { cleanText } from '../common/clean-text.decorator';
 
 const MESSAGE_MAX = 2000;
@@ -47,6 +48,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     private jwtService: JwtService,
     private chatService: ChatService,
     private usersService: UsersService,
+    private rateLimit: RateLimitService,
   ) {}
 
   async handleConnection(client: Socket) {
@@ -209,6 +211,7 @@ export class ChatGateway implements OnGatewayConnection, OnGatewayDisconnect {
     }
 
     try {
+      await this.rateLimit.countRequest('chat', userId, 300);
       // Save message to database
       const savedMessage = await this.chatService.saveMessage(
         orderId,

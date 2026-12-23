@@ -51,6 +51,7 @@ export default function MapScreen({ navigation }: Props) {
   const [nearbyOrders, setNearbyOrders] = useState<NearbyOrder[]>([]);
   const [searchRadius, setSearchRadius] = useState(2000); // Default 2km
   const [isLoadingLocation, setIsLoadingLocation] = useState(true);
+  const [failed, setFailed] = useState(false);
   const [isFetchingOrders, setIsFetchingOrders] = useState(false);
 
   // Keep the latest location/radius in refs so the polling interval always
@@ -64,21 +65,25 @@ export default function MapScreen({ navigation }: Props) {
     const location = locationRef.current;
     if (!location) return;
 
+    const searched = radiusRef.current;
     setIsFetchingOrders(true);
     try {
       const response = await api.get('/orders/nearby', {
         params: {
           latitude: location.latitude,
           longitude: location.longitude,
-          radius: radiusRef.current,
+          radius: searched,
         },
       });
+      // Another distance was chosen meanwhile, with its own search
+      if (searched !== radiusRef.current) return;
+      setFailed(false);
       if (response.data?.success) {
         setNearbyOrders(response.data.orders ?? []);
       }
     } catch (error: any) {
-      // Stay quiet on background polling errors; only the initial manual
-      // attempts surface to the user via the empty state.
+      // No pop-up, since the map keeps asking; the line below the distances says so
+      setFailed(true);
       console.error('Failed to fetch nearby orders for map:', error?.message);
     } finally {
       setIsFetchingOrders(false);
@@ -169,7 +174,8 @@ export default function MapScreen({ navigation }: Props) {
         {nearbyOrders.map((order) => (
           <Marker
             key={order.id}
-            coordinate={{ latitude: order.latitude, longitude: order.longitude }}
+            // The API sends decimals as strings, which the native map can't take
+            coordinate={{ latitude: Number(order.latitude), longitude: Number(order.longitude) }}
             pinColor={colors.gold}
             onPress={() => setSelectedId(order.id)}
           />
@@ -192,8 +198,9 @@ export default function MapScreen({ navigation }: Props) {
         </View>
         <View style={[styles.floating, styles.count]}>
           <Text style={styles.countText}>
-            {nearbyOrders.length} gig{nearbyOrders.length === 1 ? '' : 's'} within{' '}
-            {formatDistance(searchRadius)}
+            {failed
+              ? "Can't load gigs, trying again"
+              : `${nearbyOrders.length} gig${nearbyOrders.length === 1 ? '' : 's'} within ${formatDistance(searchRadius)}`}
           </Text>
           {isFetchingOrders && <ActivityIndicator size="small" color={colors.navy} />}
         </View>

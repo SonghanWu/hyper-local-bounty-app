@@ -29,6 +29,7 @@ module.exports = async () => {
   const env = {
     ...process.env,
     NODE_ENV: 'test',
+    RATE_LIMITS: 'off',
     PORT,
     DB_HOST: host,
     DB_USERNAME: process.env.DB_USERNAME || 'bounty_user',

@@ -967,6 +967,20 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         // Nobody has accepted, the helper ran out of time, or the helper backs out
         // of a cancellation or dispute (which gives the requester what they asked)
         notify = await this.refundAndCancel(manager, order, isRequester ? order.helperId : order.requesterId);
+      } else if (order.chargebackAt) {
+        // The money is frozen, so nobody else may start on it. The bank's
+        // decision settles the payment (handlePaymentIssue).
+        order.status = OrderStatus.CANCELLED;
+        await manager.save(Order, order);
+        notify = {
+          to: order.requesterId,
+          payload: {
+            orderId: order.id,
+            title: order.title,
+            status: 'CANCELLED',
+            message: `Your helper withdrew from "${order.title}", so it was cancelled. Your bank is reviewing the payment and decides about the refund.`,
+          },
+        };
       } else {
         // Helper cancel: return to PENDING (escrow stays held)
         if (order.status === OrderStatus.PENDING) {

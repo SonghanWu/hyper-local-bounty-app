@@ -1,9 +1,12 @@
-import { INestApplication, Logger, Type } from '@nestjs/common';
+import { Logger, Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
+import { JwtService } from '@nestjs/jwt';
+import { NestExpressApplication } from '@nestjs/platform-express';
 import { randomUUID } from 'crypto';
 import axios from 'axios';
 import { DataSource } from 'typeorm';
 import { AppModule } from '../src/app.module';
+import { configureApp } from '../src/app.setup';
 import { ChatMessage } from '../src/chat/chat-message.entity';
 import { MailService } from '../src/mail/mail.service';
 import { Order } from '../src/orders/order.entity';
@@ -14,6 +17,21 @@ import { User } from '../src/users/user.entity';
 
 export const HOUR = 60 * 60 * 1000;
 
+export interface HttpOptions {
+  as?: Pick<User, 'id'>;
+  token?: string;
+  body?: unknown;
+  headers?: Record<string, string>;
+  /** The client address the load balancer reports. */
+  ip?: string;
+}
+
+const randomIp = () => `10.${[0, 0, 0].map(() => Math.floor(Math.random() * 256)).join('.')}`;
+
+/** Never in a response: hashes, reset and verification state, SQL or stack traces. */
+const SECRETS =
+  /"(password|\w+CodeHash|sessionsValidFrom|\w+Attempts)":|\$2[aby]\$|QueryFailedError|node_modules|select .+ from /i;
+
 /** The real app on a real database; only Stripe, the judge and mail are stand-ins. */
 export class Harness {
   readonly mails: Array<{ to: string; subject: string; text: string }> = [];
@@ -21,14 +39,15 @@ export class Harness {
   payments: PaymentsService;
   stripe: FakeStripeGateway;
   db: DataSource;
-  private app: INestApplication;
-  private url: string;
+  private app: NestExpressApplication;
+  url: string;
 
   static async start(): Promise<Harness> {
     const h = new Harness();
     Logger.overrideLogger(false);
     jest.spyOn(console, 'log').mockImplementation(() => undefined);
-    h.app = await NestFactory.create(AppModule, { rawBody: true, logger: false });
+    h.app = await NestFactory.create<NestExpressApplication>(AppModule, { rawBody: true, logger: false });
+    configureApp(h.app);
     await h.app.listen(0);
     h.url = (await h.app.getUrl()).replace('[::1]', 'localhost');
     h.orders = h.app.get(OrdersService);
@@ -53,15 +72,51 @@ export class Harness {
     return this.mails.filter((m) => m.to === 'team@example.com' && m.subject.includes(subject));
   }
 
-  async user(name: string, payouts = true): Promise<User> {
+  async user(name: string, payouts = true, extra: Partial<User> = {}): Promise<User> {
     const n = randomUUID().slice(0, 8);
     return this.db.getRepository(User).save({
       name,
       email: `${name.toLowerCase()}_${n}@test.com`,
       password: 'not-a-hash',
       emailVerified: true,
+      ...extra,
       ...(payouts ? { stripeAccountId: `acct_${name}_${n}`, stripePayoutsEnabled: true } : {}),
     });
+  }
+
+  /** A login for this user, as the app would hold it. */
+  token(user: Pick<User, 'id'>, options = {}): string {
+    return this.get(JwtService).sign({ sub: user.id }, options);
+  }
+
+  /**
+   * One request from the outside, as `as`. Whatever is sent, the server must
+   * not break (5xx) or give away a secret, so every call checks that too.
+   */
+  async http(
+    method: string,
+    path: string,
+    { as, token, body, headers = {}, ip = randomIp() }: HttpOptions = {},
+  ): Promise<{ status: number; body: any; headers: any }> {
+    const bearer = token ?? (as && this.token(as));
+    const r = await axios.request({
+      method,
+      url: this.url + path,
+      data: body,
+      headers: {
+        ...(body !== undefined && { 'Content-Type': 'application/json' }),
+        ...(bearer !== undefined && { Authorization: `Bearer ${bearer}` }),
+        'X-Forwarded-For': ip,
+        ...headers,
+      },
+      // Strings are sent as they are, to be able to send broken JSON
+      transformRequest: [(data) => (typeof data === 'string' || data === undefined ? data : JSON.stringify(data))],
+      validateStatus: () => true,
+    });
+    if (r.status >= 500) throw new Error(`${method} ${path} broke the server: ${JSON.stringify(r.data)}`);
+    const leak = JSON.stringify(r.data ?? '').match(SECRETS);
+    if (leak) throw new Error(`${method} ${path} gave away ${leak[0]}`);
+    return { status: r.status, body: r.data, headers: r.headers };
   }
 
   /** What Stripe does: POST the event and look only at the status code. */

@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { NavigationContainer } from '@react-navigation/native';
+import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
 import * as Notifications from 'expo-notifications';
 import LoginScreen from './src/screens/LoginScreen';
@@ -12,7 +12,7 @@ import ChatScreen from './src/screens/ChatScreen';
 import { RootStackParamList } from './src/navigation/types';
 import notificationService from './src/services/notification.service';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { View } from 'react-native';
+import { Alert, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -21,12 +21,16 @@ import { Figtree_600SemiBold } from '@expo-google-fonts/figtree/600SemiBold';
 import { Figtree_800ExtraBold } from '@expo-google-fonts/figtree/800ExtraBold';
 import { Loading } from './src/components/ui';
 import { colors, fonts } from './src/theme';
-import { authApi } from './src/services/api';
+import { authApi, setSessionExpiredHandler } from './src/services/api';
+import { clearSession, forgetPreviousInstall } from './src/services/session';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export default function App() {
-  const navigationRef = useRef<any>(null);
+  const navigationRef = useNavigationContainerRef<RootStackParamList>();
+  // A tapped notification waits here until the app has finished starting
+  const tappedOrder = useRef<string | null>(null);
+  const handledTap = useRef<string | null>(null);
   const notificationListener = useRef<any>(null);
   const responseListener = useRef<any>(null);
   // null while we check whether the user is still signed in
@@ -39,9 +43,29 @@ export default function App() {
     ...Ionicons.font,
   });
 
+  const openTapped = (response: Notifications.NotificationResponse | null) => {
+    const { identifier, content } = response?.notification.request ?? {};
+    if (!identifier || identifier === handledTap.current) return;
+    handledTap.current = identifier;
+    if (typeof content?.data?.orderId !== 'string') return;
+    tappedOrder.current = content.data.orderId;
+    openTappedOrder();
+  };
+
+  const openTappedOrder = () => {
+    const orderId = tappedOrder.current;
+    if (!orderId || !navigationRef.isReady()) return;
+    tappedOrder.current = null;
+    // Not from the sign-in screens: there is nobody to show it to
+    if (navigationRef.getRootState().routes[0].name === 'Home') {
+      navigationRef.navigate('OrderDetail', { orderId });
+    }
+  };
+
   useEffect(() => {
     // Stay signed in between launches while the saved token is still valid
     const restoreSession = async () => {
+      await forgetPreviousInstall();
       const token = await authApi.getToken();
       if (!token) return setInitialRoute('Login');
       try {
@@ -49,8 +73,7 @@ export default function App() {
         await AsyncStorage.setItem('user', JSON.stringify(user));
       } catch (error: any) {
         if (error.response?.status === 401) {
-          await authApi.logout();
-          await AsyncStorage.removeItem('user');
+          await clearSession();
           return setInitialRoute('Login');
         }
         // Offline or server trouble: keep the session, screens show their own errors
@@ -75,16 +98,19 @@ export default function App() {
       notificationService.addNotificationResponseReceivedListener(
         (response) => {
           console.log('Notification tapped:', response);
-
-          // Navigate to order detail if notification contains orderId
-          const data = response.notification.request.content.data;
-          if (data.orderId && navigationRef.current) {
-            navigationRef.current.navigate('OrderDetail', {
-              orderId: data.orderId,
-            });
-          }
+          openTapped(response);
         },
       );
+    // The tap that started the app may have come before the listener
+    openTapped(notificationService.getLastResponse());
+
+    setSessionExpiredHandler(async () => {
+      // At launch, restoreSession decides where to go
+      if (!navigationRef.isReady()) return;
+      await clearSession();
+      navigationRef.reset({ index: 0, routes: [{ name: 'Login' }] });
+      Alert.alert('Please log in again', 'Your login has expired.');
+    });
 
     // Cleanup listeners on unmount
     return () => {
@@ -94,6 +120,7 @@ export default function App() {
       if (responseListener.current) {
         responseListener.current.remove();
       }
+      setSessionExpiredHandler(null);
     };
   }, []);
 
@@ -107,7 +134,7 @@ export default function App() {
   }
 
   return (
-    <NavigationContainer ref={navigationRef}>
+    <NavigationContainer ref={navigationRef} onReady={openTappedOrder}>
       <StatusBar style="dark" />
       <Stack.Navigator
         initialRouteName={initialRoute}

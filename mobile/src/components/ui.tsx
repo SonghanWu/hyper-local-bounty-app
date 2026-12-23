@@ -203,6 +203,9 @@ export function Choices<T extends string | number>({
             <Text
               style={[styles.choiceText, selected && { color: colors.white }]}
               numberOfLines={1}
+              // Several share one row, so they can only grow a little
+              adjustsFontSizeToFit
+              maxFontSizeMultiplier={1.2}
             >
               {option.label}
             </Text>

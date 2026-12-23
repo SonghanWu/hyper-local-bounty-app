@@ -29,6 +29,8 @@ export default function MainTabs() {
         tabBarActiveTintColor: colors.navy,
         tabBarInactiveTintColor: colors.muted,
         tabBarLabelStyle: { fontFamily: fonts.semibold, fontSize: 11 },
+        // The bar has a fixed height, as in iOS's own apps
+        tabBarAllowFontScaling: false,
         tabBarStyle: {
           height: 58 + insets.bottom,
           paddingTop: 4,

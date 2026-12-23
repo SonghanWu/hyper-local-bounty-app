@@ -78,7 +78,10 @@ export class LocationGateway
     if (userId) {
       // Remove user location from Redis when they disconnect
       // (This happens for both logout and backgrounding)
-      await this.redisService.removeUserLocation(userId);
+      // (A failure here has nobody to answer to and would stop the server.)
+      await this.redisService
+        .removeUserLocation(userId)
+        .catch((error) => console.error('Could not remove a location:', error.message));
       console.log(`❌ User ${userId} disconnected from WebSocket`);
     }
   }

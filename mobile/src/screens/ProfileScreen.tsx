@@ -15,7 +15,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import api, { authApi } from '../services/api';
 import { resetToLogin, TabNavigation } from '../navigation/types';
 import websocketService from '../services/websocket.service';
-import locationService from '../services/location.service';
+import { clearSession } from '../services/session';
 import { openLink, PRIVACY_URL, SUPPORT_URL, TERMS_URL } from '../utils/links';
 import { formatDistance } from '../utils/format';
 import { Button, Choices, Field, Loading } from '../components/ui';
@@ -97,6 +97,9 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
       const response = await api.patch('/users/me', updateData);
 
       if (response.data.success) {
+        // A new password ends every older login, including the one saved here
+        if (response.data.token) await authApi.saveToken(response.data.token);
+
         // Update local storage
         const user = response.data.user;
         await AsyncStorage.setItem('user', JSON.stringify(user));
@@ -133,10 +136,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
     }
 
     // Same cleanup as logout
-    locationService.stopTracking();
-    websocketService.disconnect();
-    await AsyncStorage.removeItem('user');
-    await authApi.logout();
+    await clearSession();
 
     Alert.alert('Account deleted', 'Your account and personal data have been deleted.');
     resetToLogin(navigation);
@@ -149,12 +149,9 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
         text: 'Log out',
         style: 'destructive',
         onPress: async () => {
-          locationService.stopTracking();
           // Tells the server to stop push notifications
           await websocketService.logout();
-          websocketService.disconnect();
-          await AsyncStorage.removeItem('user');
-          await authApi.logout();
+          await clearSession();
           resetToLogin(navigation);
         },
       },

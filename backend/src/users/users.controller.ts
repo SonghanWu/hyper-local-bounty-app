@@ -13,6 +13,8 @@ import { UsersService } from './users.service';
 import { User } from './user.entity';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ModerationService } from '../moderation/moderation.service';
+import { RateLimitService } from '../redis/rate-limit.service';
+import { JwtService } from '@nestjs/jwt';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import * as bcrypt from 'bcrypt';
 import { Expo } from 'expo-server-sdk';
@@ -23,6 +25,8 @@ export class UsersController {
   constructor(
     private readonly usersService: UsersService,
     private readonly moderationService: ModerationService,
+    private readonly rateLimit: RateLimitService,
+    private readonly jwtService: JwtService,
   ) {}
 
   /**
@@ -57,6 +61,7 @@ export class UsersController {
       changes.notificationRadius = dto.notificationRadius;
     }
     if (dto.newPassword !== undefined) {
+      await this.rateLimit.countRequest('change-password', userId, 10);
       if (
         !dto.currentPassword ||
         !(await bcrypt.compare(dto.currentPassword, req.user.password))
@@ -64,6 +69,8 @@ export class UsersController {
         throw new BadRequestException('Current password is incorrect');
       }
       changes.password = await bcrypt.hash(dto.newPassword, 10);
+      // Logs out every other phone; this one goes on with the new token below
+      changes.sessionsValidFrom = new Date();
     }
 
     const user = await this.usersService.update(userId, changes);
@@ -72,6 +79,7 @@ export class UsersController {
       success: true,
       message: 'Profile updated successfully',
       user: user.toOwnProfile(),
+      ...(changes.password ? { token: this.jwtService.sign({ sub: userId }) } : {}),
     };
   }
 

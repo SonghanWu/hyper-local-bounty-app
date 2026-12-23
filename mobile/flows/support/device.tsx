@@ -35,6 +35,11 @@ export interface DeviceState {
   modalOnScreen: boolean;
   /** iOS gave up on the app's modals; see the Modal mock below. */
   modalStuck: boolean;
+  notificationsAllowed: boolean;
+  /** The gig of the notification whose tap started the app. */
+  startedFrom: string | null;
+  /** Tap a notification while the app is running. */
+  tapNotification: (orderId: string) => void;
   /** Stripe's id of the newest payment. */
   lastPayment: string;
   /** Stripe's side of a payment. Set by phone.tsx. */
@@ -51,13 +56,16 @@ jest.mock('./device-state', () => ({
     sheetsShown: 0,
     modalOnScreen: false,
     modalStuck: false,
+    notificationsAllowed: true,
+    startedFrom: null,
+    tapNotification: () => undefined,
     lastPayment: '',
     onPaid: () => undefined,
   },
 }));
 
 jest.mock('../../config/api.config', () => {
-  const url = process.env.FLOW_URL;
+  const url = process.env.PHONE_URL;
   if (!url?.startsWith('http://localhost:')) throw new Error('These tests only run against a local backend');
   return { API_BASE_URL: url };
 });
@@ -92,14 +100,26 @@ jest.mock('expo-location', () => {
 });
 
 jest.mock('expo-device', () => ({ isDevice: false }));
-jest.mock('expo-notifications', () => ({
-  setNotificationHandler: () => undefined,
-  getPermissionsAsync: async () => ({ status: 'granted' }),
-  requestPermissionsAsync: async () => ({ status: 'granted' }),
-  scheduleNotificationAsync: async () => 'id',
-  addNotificationReceivedListener: () => ({ remove: () => undefined }),
-  addNotificationResponseReceivedListener: () => ({ remove: () => undefined }),
-}));
+jest.mock('expo-notifications', () => {
+  const { device } = require('./device-state');
+  const permission = async () => ({ status: device.notificationsAllowed ? 'granted' : 'denied' });
+  let taps = 0;
+  const tapOn = (orderId: string) => ({
+    notification: { request: { identifier: `tap-${++taps}`, content: { data: { orderId } } } },
+  });
+  return {
+    setNotificationHandler: () => undefined,
+    getPermissionsAsync: permission,
+    requestPermissionsAsync: permission,
+    scheduleNotificationAsync: async () => 'id',
+    getLastNotificationResponse: () => (device.startedFrom ? tapOn(device.startedFrom) : null),
+    addNotificationReceivedListener: () => ({ remove: () => undefined }),
+    addNotificationResponseReceivedListener: (onTap: (response: unknown) => void) => {
+      device.tapNotification = (orderId: string) => onTap(tapOn(orderId));
+      return { remove: () => undefined };
+    },
+  };
+});
 
 // The native renderer. Animations driven by native scrolling ask it for a view
 jest.mock('react-native/Libraries/ReactNative/RendererProxy', () => ({
