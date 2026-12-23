@@ -29,8 +29,8 @@ export interface PaymentGateway {
     destinationAccountId: string;
     sourceChargeId: string | null;
     orderId: string;
-    /** Changes the idempotency key, to pay again after a reversal. */
-    attempt?: number;
+    /** The reversal this transfer makes up for. Part of the idempotency key, so each one is repaid once. */
+    afterReversalId?: string;
   }): Promise<string>;
   /** Takes a transfer back from the helper's Stripe balance. Idempotent per order. */
   reverseTransfer(transferId: string, orderId: string): Promise<string>;
@@ -111,7 +111,7 @@ export class StripeGateway implements PaymentGateway {
     return r.id;
   }
 
-  async createTransfer({ amountCents, destinationAccountId, sourceChargeId, orderId, attempt = 0 }) {
+  async createTransfer({ amountCents, destinationAccountId, sourceChargeId, orderId, afterReversalId = undefined }) {
     const t = await this.stripe.transfers.create(
       {
         amount: amountCents,
@@ -121,7 +121,7 @@ export class StripeGateway implements PaymentGateway {
         ...(sourceChargeId ? { source_transaction: sourceChargeId } : {}),
         metadata: { orderId },
       },
-      { idempotencyKey: attempt ? `payout-${orderId}-${attempt}` : `payout-${orderId}` },
+      { idempotencyKey: afterReversalId ? `payout-${orderId}-${afterReversalId}` : `payout-${orderId}` },
     );
     return t.id;
   }
@@ -238,8 +238,8 @@ export class FakeStripeGateway implements PaymentGateway {
       return `re_fake_${randomUUID()}`;
     });
   }
-  async createTransfer({ amountCents, destinationAccountId, orderId, attempt = 0 }) {
-    return this.once(attempt ? `payout-${orderId}-${attempt}` : `payout-${orderId}`, () => {
+  async createTransfer({ amountCents, destinationAccountId, orderId, afterReversalId = undefined }) {
+    return this.once(afterReversalId ? `payout-${orderId}-${afterReversalId}` : `payout-${orderId}`, () => {
       this.transfers.push({ amount: amountCents, destination: destinationAccountId, orderId });
       this.balances.set(destinationAccountId, (this.balances.get(destinationAccountId) ?? 0) + amountCents);
       return `tr_fake_${randomUUID()}`;

@@ -71,6 +71,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private sweepTimer?: NodeJS.Timeout;
   /** Month (YYYY-MM) whose helper payouts this server finished without errors. */
   private payoutsDoneFor: string | null = null;
+  /** Month whose payout failures the team was already told about. */
+  private payoutFailuresReportedFor: string | null = null;
   /** Settles disputes automatically when configured (see makeDisputeJudge). */
   disputeJudge: DisputeJudge | null = makeDisputeJudge();
   /** Orders whose failed review the team was already told about. */
@@ -216,10 +218,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     const { paid, failed } = await this.paymentsService.payOutHelpers(now);
     if (failed === 0) this.payoutsDoneFor = month;
     if (paid || failed) this.logger.log(`Monthly payouts ${month}: ${paid} paid, ${failed} failed`);
-    if (failed) {
+    if (failed && this.payoutFailuresReportedFor !== month) {
+      this.payoutFailuresReportedFor = month;
       this.mailTeam(
         'Monthly payouts had errors',
-        `${failed} helper payout(s) failed for ${month}. They are retried on the next sweep today. See the logs for "Monthly payout failed".`,
+        `${failed} helper payout(s) failed for ${month}. They are retried on every sweep today. See the logs for "Monthly payout failed".`,
       );
     }
   }

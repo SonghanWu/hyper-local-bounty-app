@@ -4,6 +4,20 @@
 
 Comprehensive automated tests for all phases of the hyper-local bounty app.
 
+## Which tests are where
+
+| What | Where | Run |
+|---|---|---|
+| Backend units: Stripe requests, webhook signatures, fees, content filter | `backend/src/**/*.spec.ts` | `cd backend && npm test` |
+| Money flows on a real database: payouts, chargebacks, disputes, notifications | `backend/test/*.e2e-spec.ts` | `cd backend && npm run test:e2e` |
+| App: payment sheet and payout setup | `mobile/__tests__` | `cd mobile && npm test` |
+| HTTP and socket tests against a running server | `tests/*.js` (this folder) | see below |
+
+CI runs all of them on every pull request, the last group in both payment modes.
+`npm run test:e2e` needs PostgreSQL and Redis on localhost and recreates its own
+`bounty_e2e_test` database each time. Stripe, Bedrock, email and push are always
+stand-ins, so none of these tests can move real money.
+
 ## Prerequisites
 
 - Backend server running on `http://localhost:3000`
@@ -20,7 +34,16 @@ Comprehensive automated tests for all phases of the hyper-local bounty app.
 bash tests/run-all-tests.sh
 ```
 
-This runs 6 test suites covering Phases 2, 3, and 4.
+This needs a server in the default virtual-credit mode.
+
+### Stripe mode
+`run-all-tests.sh` covers virtual credits. For the Stripe flow, start the server with
+`PAYMENTS_MODE=stripe STRIPE_FAKE=true AI_DISPUTES=fake CANCEL_SWEEP_SECONDS=3 MAIL_DRIVER=log TEST_AUTO_VERIFY_DOMAIN=test.com`, then:
+```bash
+export AI_DISPUTES=fake CANCEL_SWEEP_SECONDS=3
+node tests/test-stripe-payments.js
+node tests/test-security-edge-cases.js
+```
 
 ### Run Individual Tests
 
