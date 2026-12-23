@@ -138,6 +138,16 @@ else
   FAILED=$((FAILED + 1))
 fi
 
+# Test 11: Stripe payments (runs only when the server uses PAYMENTS_MODE=stripe STRIPE_FAKE=true)
+echo -e "${YELLOW}Test 11: Stripe payments (fake gateway)${NC}"
+node tests/test-stripe-payments.js
+if [ $? -eq 0 ]; then
+  echo -e "${GREEN}✅ Test 11 PASSED${NC}\n"
+else
+  echo -e "${RED}❌ Test 11 FAILED${NC}\n"
+  FAILED=$((FAILED + 1))
+fi
+
 # Summary
 echo "=================================="
 if [ $FAILED -eq 0 ]; then
