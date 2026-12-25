@@ -119,3 +119,20 @@ it('App Review accounts can still change their password', async () => {
   expect(r.status).toBe(400); // wrong current password, not a refusal
   expect(r.body.message).toMatch(/Current password/);
 });
+
+it('a shared tester account can’t be taken over through a password reset', async () => {
+  const before = h.mails.length;
+  const asked = await h.http('POST', '/auth/forgot-password', { body: { email: testerB.email } });
+  expect(asked.status).toBe(200);
+  expect(asked.body.devResetCode).toBeUndefined();
+  expect(h.mails.slice(before).filter((m) => m.to === testerB.email)).toHaveLength(0);
+
+  // Even with a code planted in the database, the reset is refused
+  await h.db.getRepository(User).update(testerB.id, { passwordResetCodeHash: 'x', passwordResetSentAt: new Date() });
+  const reset = await h.http('POST', '/auth/reset-password', {
+    body: { email: testerB.email, code: '12345678', newPassword: 'NewPassword123' },
+  });
+  expect(reset.status).toBe(400);
+  const after = await h.db.getRepository(User).findOneByOrFail({ id: testerB.id });
+  expect(after.password).toBe('not-a-hash');
+});
