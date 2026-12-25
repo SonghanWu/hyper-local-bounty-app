@@ -16,6 +16,10 @@ import {
 import { Button, IconName, Loading, Message } from '../components/ui';
 import { colors, fonts, radius, type } from '../theme';
 
+const PAYOUTS_HELP =
+  'Rewards for gigs you complete collect in your Stripe balance. On the 1st of each month ' +
+  'Stripe sends them to your bank once they reach $25; smaller amounts roll over to the next month.';
+
 interface Transaction {
   id: string;
   fromUserId: string | null;
@@ -232,18 +236,23 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
             {realMoney ? (
               /* Helpers get paid to their bank through Stripe */
               <View style={styles.card}>
-                <Text style={styles.cardLabel}>Payouts</Text>
+                <View style={styles.cardHeader}>
+                  <Text style={styles.cardLabel}>Payouts</Text>
+                  <Pressable
+                    onPress={() => Alert.alert('How payouts work', PAYOUTS_HELP)}
+                    hitSlop={12}
+                    accessibilityRole="button"
+                    accessibilityLabel="How payouts work"
+                  >
+                    <Ionicons name="help-circle-outline" size={20} color="#C3D5E4" />
+                  </Pressable>
+                </View>
                 <Text style={styles.cardStatus}>
                   {payouts?.payoutsEnabled
                     ? 'Ready to receive payments'
                     : payouts?.connected
                       ? 'Setup not finished'
                       : 'Not set up yet'}
-                </Text>
-                <Text style={styles.cardBody}>
-                  Rewards for gigs you complete collect in your Stripe balance. On the 1st of each month
-                  Stripe sends them to your bank once they reach $25; smaller amounts roll over to the
-                  next month.
                 </Text>
                 <Button
                   kind={payouts?.payoutsEnabled ? 'secondary' : 'money'}
@@ -334,8 +343,8 @@ const styles = StyleSheet.create({
     borderRadius: radius.sheet,
   },
   cardLabel: { ...type.small, color: '#C3D5E4' },
-  cardStatus: { ...type.heading, fontSize: 22, lineHeight: 28, color: colors.white, marginTop: 2 },
-  cardBody: { ...type.small, color: '#C3D5E4', marginTop: 8, marginBottom: 18 },
+  cardStatus: { ...type.heading, fontSize: 22, lineHeight: 28, color: colors.white, marginTop: 2, marginBottom: 18 },
+  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   balance: { fontFamily: fonts.bold, fontSize: 46, lineHeight: 54, color: colors.gold },
   historyTitle: { paddingHorizontal: 20, marginTop: 28, marginBottom: 12 },
   history: {
