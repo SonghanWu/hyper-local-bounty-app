@@ -115,6 +115,20 @@ it('nobody can lock the others out of a shared tester account', async () => {
   expect((await h.http('PATCH', '/users/me', { as: testerA, body: { name: 'Tester Ann' } })).status).toBe(200);
 });
 
+it('demo wallets show payouts as ready, and setting up real payouts is refused', async () => {
+  for (const who of [reviewA, reviewB, testerA]) {
+    const st = await h.http('GET', '/payments/connect/status', { as: who });
+    expect(st.status).toBe(200);
+    expect(st.body).toMatchObject({ connected: true, payoutsEnabled: true, detailsSubmitted: true, demo: true });
+    const ob = await h.http('POST', '/payments/connect/onboard', { as: who });
+    expect(ob.status).toBe(403);
+    expect(ob.body.message).toMatch(/demo account/);
+  }
+  const st = await h.http('GET', '/payments/connect/status', { as: real });
+  expect(st.status).toBe(200);
+  expect(st.body.demo).toBeUndefined();
+});
+
 it('App Review accounts can still change their password', async () => {
   const r = await h.http('PATCH', '/users/me', { as: reviewA, body: { currentPassword: 'x', newPassword: 'NewPassword123' } });
   expect(r.status).toBe(400); // wrong current password, not a refusal

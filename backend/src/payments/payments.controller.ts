@@ -18,7 +18,12 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PaymentsService } from './payments.service';
 import { DataSource } from 'typeorm';
 import { Order } from '../orders/order.entity';
-import { isTesterDemoEmail } from '../orders/review-demo';
+import { demoGroupOf } from '../orders/review-demo';
+
+// Demo accounts (App Review and shared testers) never earn real money, so they
+// have no Stripe account. Their wallet shows payouts as ready, as a real
+// helper's would, and setting up payouts explains why it isn't possible.
+const DEMO_PAYOUTS = 'This is a demo account, so it isn’t connected to real payouts. Real accounts set up payouts with Stripe.';
 
 @Controller('payments')
 export class PaymentsController {
@@ -55,10 +60,7 @@ export class PaymentsController {
   @HttpCode(200)
   @UseGuards(JwtAuthGuard)
   async onboard(@Request() req) {
-    if (isTesterDemoEmail(req.user.email)) {
-      // Shared test accounts never earn real money.
-      throw new ForbiddenException('Test accounts don’t receive payouts.');
-    }
+    if (demoGroupOf(req.user.email)) throw new ForbiddenException(DEMO_PAYOUTS);
     return { success: true, url: await this.payments.startOnboarding(req.user) };
   }
 
@@ -66,6 +68,9 @@ export class PaymentsController {
   @Get('connect/status')
   @UseGuards(JwtAuthGuard)
   async status(@Request() req) {
+    if (demoGroupOf(req.user.email)) {
+      return { success: true, connected: true, payoutsEnabled: true, detailsSubmitted: true, demo: true };
+    }
     return { success: true, ...(await this.payments.refreshPayoutStatus(req.user)) };
   }
 
