@@ -241,3 +241,28 @@ describe.each(SENDING)('%s', (_, element, fill, button) => {
     expect(calls).toHaveBeenCalledTimes(1);
   });
 });
+
+it('Map ignores a failed search from a place it has since corrected', async () => {
+  const service = jest.requireMock('../src/services/location.service').default;
+  const at = (latitude: number) => ({ latitude, longitude: -73.9, accuracy: 5, timestamp: 0 });
+  let correct = () => {};
+  service.locate.mockImplementationOnce(async (onLocation: (l: unknown) => void) => {
+    onLocation(at(40.1));
+    correct = () => onLocation(at(40.8));
+  });
+  let fail = () => {};
+  const failing = new Promise<void>((resolve) => (fail = resolve));
+  api.defaults.adapter = async (config) => {
+    if (config.params.latitude === 40.8) return works(config);
+    await failing;
+    return broken('Network Error', 'ERR_NETWORK')(config);
+  };
+  render(<MapScreen navigation={navigation} />);
+  await settle();
+  await act(async () => correct());
+  await settle();
+  expect(readable()).toMatch(/1 gig within 2 km/);
+  fail();
+  await settle();
+  expect(readable()).toMatch(/1 gig within 2 km/);
+});

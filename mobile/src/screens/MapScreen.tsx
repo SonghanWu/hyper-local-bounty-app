@@ -75,6 +75,8 @@ export default function MapScreen({ navigation }: Props) {
     if (!location) return;
 
     const searched = radiusRef.current;
+    // Another distance or place was chosen meanwhile, with its own search
+    const isOutdated = () => searched !== radiusRef.current || location !== searchFrom.current;
     setIsFetchingOrders(true);
     try {
       const response = await api.get('/orders/nearby', {
@@ -84,14 +86,14 @@ export default function MapScreen({ navigation }: Props) {
           radius: searched,
         },
       });
-      // Another distance or place was chosen meanwhile, with its own search
-      if (searched !== radiusRef.current || location !== searchFrom.current) return;
+      if (isOutdated()) return;
       setFailed(false);
       setHasLoaded(true);
       if (response.data?.success) {
         setNearbyOrders(response.data.orders ?? []);
       }
     } catch (error: any) {
+      if (isOutdated()) return;
       // No pop-up, since the map keeps asking; the line below the distances says so
       setFailed(true);
       console.error('Failed to fetch nearby orders for map:', error?.message);
