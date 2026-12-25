@@ -247,7 +247,7 @@ it('Map ignores a failed search from a place it has since corrected', async () =
   const at = (latitude: number) => ({ latitude, longitude: -73.9, accuracy: 5, timestamp: 0 });
   let correct = () => {};
   service.locate.mockImplementationOnce(async (onLocation: (l: unknown) => void) => {
-    onLocation(at(40.1));
+    onLocation(at(40.799));
     correct = () => onLocation(at(40.8));
   });
   let fail = () => {};
