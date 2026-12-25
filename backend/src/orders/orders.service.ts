@@ -561,6 +561,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /** Pay the held reward to the helper and close a locked, ACCEPTED order. */
   private async payHelper(manager: EntityManager, order: Order): Promise<void> {
     if (order.isDemo) {
+      // No money moves. Marked paid out only so the demo wallets show the gig
+      // the way a real one would; there is no payment or transfer behind it.
+      order.paymentStatus = OrderPaymentStatus.PAID_OUT;
       console.log(`🧪 Demo order ${order.id} completed; no money moves`);
     } else if (order.paymentStatus === OrderPaymentStatus.PAID) {
       // Real money: transfer reward minus fee to the helper's Stripe account.

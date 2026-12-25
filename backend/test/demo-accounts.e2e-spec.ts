@@ -96,7 +96,8 @@ it('two testers go through a whole gig, chat included, and no money moves', asyn
   expect((await h.http('POST', `/orders/${order.id}/mark-done`, { as: testerB })).status).toBe(201);
   expect((await h.http('POST', `/orders/${order.id}/complete`, { as: testerA })).status).toBe(201);
   const done = await h.order(order.id);
-  expect(done).toMatchObject({ status: 'COMPLETED', paymentStatus: 'NOT_REQUIRED', stripeTransferId: null });
+  // Shown as paid out in the demo wallets, but nothing was charged or sent
+  expect(done).toMatchObject({ status: 'COMPLETED', paymentStatus: 'PAID_OUT', stripeTransferId: null, paymentIntentId: null });
   expect(h.transfersFor(done)).toHaveLength(0);
 });
 
