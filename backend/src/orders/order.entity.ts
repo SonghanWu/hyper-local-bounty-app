@@ -133,6 +133,11 @@ export class Order {
   @Column({ type: 'boolean', default: false })
   isDemo: boolean;
 
+  // Which demo accounts can see it: 'review' (App Review) or 'tester'.
+  // Null for real orders.
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  demoGroup: string | null;
+
   // The helper said no. PinGig settles it by hand (scripts/resolve-dispute).
   @Column({ type: 'timestamp', nullable: true })
   cancelDeclinedAt: Date | null;

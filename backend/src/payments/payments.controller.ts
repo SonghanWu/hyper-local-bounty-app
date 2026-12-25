@@ -4,6 +4,7 @@ import {
   Headers,
   HttpCode,
   NotFoundException,
+  ForbiddenException,
   Param,
   ParseUUIDPipe,
   Post,
@@ -17,6 +18,7 @@ import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { PaymentsService } from './payments.service';
 import { DataSource } from 'typeorm';
 import { Order } from '../orders/order.entity';
+import { isTesterDemoEmail } from '../orders/review-demo';
 
 @Controller('payments')
 export class PaymentsController {
@@ -53,6 +55,10 @@ export class PaymentsController {
   @HttpCode(200)
   @UseGuards(JwtAuthGuard)
   async onboard(@Request() req) {
+    if (isTesterDemoEmail(req.user.email)) {
+      // Shared test accounts never earn real money.
+      throw new ForbiddenException('Test accounts don’t receive payouts.');
+    }
     return { success: true, url: await this.payments.startOnboarding(req.user) };
   }
 

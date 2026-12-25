@@ -1,0 +1,139 @@
+import { randomUUID } from 'crypto';
+import { User } from '../src/users/user.entity';
+import { Harness } from './harness';
+
+/**
+ * Demo accounts move no money and each group sees only its own orders: App
+ * Review accounts, shared tester accounts, and real users are kept apart.
+ */
+let h: Harness;
+beforeAll(async () => {
+  h = await Harness.start();
+});
+afterAll(() => h.stop());
+
+const NYC = { latitude: 40.8075, longitude: -73.9626 };
+const BERLIN = { latitude: 52.52, longitude: 13.405 };
+
+async function account(email: string, name: string): Promise<User> {
+  return h.db.getRepository(User).save({ name, email, password: 'not-a-hash', emailVerified: true });
+}
+const n = () => randomUUID().slice(0, 6);
+
+let reviewA: User;
+let reviewB: User;
+let testerA: User;
+let testerB: User;
+let real: User;
+
+beforeAll(async () => {
+  process.env.REVIEW_DEMO_EMAILS = `review_a_${n()}@test.com,review_b_${n()}@test.com`;
+  const [ra, rb] = process.env.REVIEW_DEMO_EMAILS.split(',');
+  reviewA = await account(ra, 'Review A');
+  reviewB = await account(rb, 'Review B');
+  delete process.env.TESTER_DEMO_EMAILS; // the default pattern
+  const t = Math.floor(Math.random() * 900) + 100;
+  testerA = await account(`team+tester${t}@pin-gig.com`, 'Tester A');
+  testerB = await account(`team+tester${t - 1}@pin-gig.com`, 'Tester B');
+  real = await h.user('Real');
+});
+afterAll(() => {
+  delete process.env.REVIEW_DEMO_EMAILS;
+});
+
+const post = (who: User, where = NYC, title = `Gig ${n()}`) =>
+  h.http('POST', '/orders', { as: who, body: { title, rewardAmount: 15, ...where } });
+const nearby = async (who: User, where = NYC) => {
+  const r = await h.http('GET', `/orders/nearby?latitude=${where.latitude}&longitude=${where.longitude}&radius=2000`, { as: who });
+  return (r.body.orders as Array<{ id: string }>).map((o) => o.id);
+};
+
+it('a tester posts a free order that only other testers see, from anywhere', async () => {
+  const r = await post(testerA, NYC);
+  expect(r.status).toBe(201);
+  const order = r.body.order;
+  expect(order).toMatchObject({ isDemo: true, demoGroup: 'tester', paymentStatus: 'NOT_REQUIRED' });
+
+  expect(await nearby(testerB, BERLIN)).toContain(order.id);
+  expect(await nearby(reviewB)).not.toContain(order.id);
+  expect(await nearby(real)).not.toContain(order.id);
+  expect((await h.http('GET', `/orders/${order.id}`, { as: reviewB })).status).toBe(404);
+  expect((await h.http('GET', `/orders/${order.id}`, { as: real })).status).toBe(404);
+  expect((await h.http('POST', `/orders/${order.id}/accept`, { as: reviewB })).status).toBe(400);
+  expect((await h.http('POST', `/orders/${order.id}/accept`, { as: real })).status).toBe(400);
+});
+
+it('App Review orders stay out of testers’ reach, and keep the distance limit', async () => {
+  const order = (await post(reviewA, NYC)).body.order;
+  expect(order).toMatchObject({ isDemo: true, demoGroup: 'review' });
+  expect(await nearby(reviewB)).toContain(order.id);
+  expect(await nearby(reviewB, BERLIN)).not.toContain(order.id);
+  expect(await nearby(testerB)).not.toContain(order.id);
+  expect((await h.http('GET', `/orders/${order.id}`, { as: testerB })).status).toBe(404);
+  expect((await h.http('POST', `/orders/${order.id}/accept`, { as: testerB })).status).toBe(400);
+});
+
+it('review orders from before groups existed still belong to App Review', async () => {
+  const order = (await post(reviewA)).body.order;
+  await h.set(order.id, { demoGroup: null });
+  expect(await nearby(reviewB)).toContain(order.id);
+  expect(await nearby(testerB)).not.toContain(order.id);
+  expect((await h.http('POST', `/orders/${order.id}/accept`, { as: testerB })).status).toBe(400);
+});
+
+it('testers never see or take real orders', async () => {
+  const order = await h.paidOrder(real);
+  expect(await nearby(testerB, { latitude: 40.8, longitude: -73.9 })).not.toContain(order.id);
+  expect((await h.http('POST', `/orders/${order.id}/accept`, { as: testerB })).status).toBe(400);
+});
+
+it('two testers go through a whole gig, chat included, and no money moves', async () => {
+  const order = (await post(testerA, BERLIN)).body.order;
+  expect((await h.http('POST', `/orders/${order.id}/accept`, { as: testerB })).status).toBe(201);
+  await h.say(await h.order(order.id), testerB, 'On my way');
+  const chat = await h.http('GET', `/chat/${order.id}/messages`, { as: testerA });
+  expect(chat.status).toBe(200);
+  expect((await h.http('POST', `/orders/${order.id}/mark-done`, { as: testerB })).status).toBe(201);
+  expect((await h.http('POST', `/orders/${order.id}/complete`, { as: testerA })).status).toBe(201);
+  const done = await h.order(order.id);
+  // Shown as paid out in the demo wallets, but nothing was charged or sent
+  expect(done).toMatchObject({ status: 'COMPLETED', paymentStatus: 'PAID_OUT', stripeTransferId: null, paymentIntentId: null });
+  expect(h.transfersFor(done)).toHaveLength(0);
+});
+
+it('nobody can lock the others out of a shared tester account', async () => {
+  const pw = await h.http('PATCH', '/users/me', {
+    as: testerA,
+    body: { currentPassword: 'x', newPassword: 'NewPassword123' },
+  });
+  expect(pw.status).toBe(403);
+  expect((await h.http('DELETE', '/users/me', { as: testerA })).status).toBe(403);
+  expect((await h.http('POST', '/payments/connect/onboard', { as: testerA })).status).toBe(403);
+  expect(await h.db.getRepository(User).findOneBy({ id: testerA.id })).toBeTruthy();
+
+  // Changing the display name is still fine
+  expect((await h.http('PATCH', '/users/me', { as: testerA, body: { name: 'Tester Ann' } })).status).toBe(200);
+});
+
+it('App Review accounts can still change their password', async () => {
+  const r = await h.http('PATCH', '/users/me', { as: reviewA, body: { currentPassword: 'x', newPassword: 'NewPassword123' } });
+  expect(r.status).toBe(400); // wrong current password, not a refusal
+  expect(r.body.message).toMatch(/Current password/);
+});
+
+it('a shared tester account can’t be taken over through a password reset', async () => {
+  const before = h.mails.length;
+  const asked = await h.http('POST', '/auth/forgot-password', { body: { email: testerB.email } });
+  expect(asked.status).toBe(200);
+  expect(asked.body.devResetCode).toBeUndefined();
+  expect(h.mails.slice(before).filter((m) => m.to === testerB.email)).toHaveLength(0);
+
+  // Even with a code planted in the database, the reset is refused
+  await h.db.getRepository(User).update(testerB.id, { passwordResetCodeHash: 'x', passwordResetSentAt: new Date() });
+  const reset = await h.http('POST', '/auth/reset-password', {
+    body: { email: testerB.email, code: '12345678', newPassword: 'NewPassword123' },
+  });
+  expect(reset.status).toBe(400);
+  const after = await h.db.getRepository(User).findOneByOrFail({ id: testerB.id });
+  expect(after.password).toBe('not-a-hash');
+});
