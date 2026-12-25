@@ -5,6 +5,7 @@ import { fireEvent, render, type RenderResult } from '@testing-library/react-nat
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import App from '../../App';
 import api from '../../src/services/api';
+import locationService from '../../src/services/location.service';
 import type { Dialog } from './device';
 import { device } from './device-state';
 import { stripeEvent } from './backend';
@@ -95,6 +96,8 @@ export class Phone {
   async closeApp() {
     this.view?.unmount();
     this.view = undefined;
+    // What the app only kept in memory is gone
+    Object.assign(locationService, { latest: null, pendingFix: null });
     device.dialogs.length = 0;
     device.modalOnScreen = device.modalStuck = false;
     await sleep(50);

@@ -7,13 +7,27 @@ export interface UserLocation {
   longitude: number;
   accuracy: number | null;
   timestamp: number;
+  /** Where the phone was a while ago; a fresh fix is on its way. */
+  approximate?: boolean;
 }
+
+/** An older or vaguer position than this is no use for finding gigs nearby. */
+const LAST_KNOWN = { maxAge: 60 * 60 * 1000, requiredAccuracy: 500 };
+
+const toUserLocation = ({ coords, timestamp }: Location.LocationObject): UserLocation => ({
+  latitude: coords.latitude,
+  longitude: coords.longitude,
+  accuracy: coords.accuracy,
+  timestamp,
+});
 
 class LocationService {
   private watchSubscription: Location.LocationSubscription | null = null;
   private lastUpdateTime = 0;
   private updateInterval = 5000; // Update every 5 seconds
   private isTracking = false;
+  private latest: UserLocation | null = null;
+  private pendingFix: Promise<UserLocation | null> | null = null;
 
   /**
    * Request location permissions from user
@@ -36,20 +50,55 @@ class LocationService {
   }
 
   /**
-   * Get current location once
+   * Find the phone without making anyone wait for GPS, which can take many
+   * seconds indoors. Calls back with the last known position, if there is a
+   * recent one, and again with a fresh fix. Resolves with the first of them.
    */
-  async getCurrentLocation(): Promise<UserLocation | null> {
+  async locate(onLocation: (location: UserLocation) => void): Promise<UserLocation | null> {
+    let fixed = false;
+    const fix = this.getCurrentLocation().then((location) => {
+      fixed = !!location;
+      if (location) onLocation(location);
+      return location;
+    });
+    const known = await this.getLastKnownLocation();
+    if (!known || fixed) return fix;
+    onLocation(known);
+    return known;
+  }
+
+  /** The last position found while the app was open, for a screen's first frame. */
+  getLatest(): UserLocation | null {
+    if (!this.latest || Date.now() - this.latest.timestamp > LAST_KNOWN.maxAge) return null;
+    return { ...this.latest, approximate: true };
+  }
+
+  private async getLastKnownLocation(): Promise<UserLocation | null> {
+    const latest = this.getLatest();
+    if (latest) return latest;
+    try {
+      const location = await Location.getLastKnownPositionAsync(LAST_KNOWN);
+      return location && { ...toUserLocation(location), approximate: true };
+    } catch {
+      return null;
+    }
+  }
+
+  /**
+   * Get a fresh location. Screens asking at the same time share one GPS request.
+   */
+  getCurrentLocation(): Promise<UserLocation | null> {
+    this.pendingFix ??= this.requestFix().finally(() => (this.pendingFix = null));
+    return this.pendingFix;
+  }
+
+  private async requestFix(): Promise<UserLocation | null> {
     try {
       const location = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.High,
       });
-
-      return {
-        latitude: location.coords.latitude,
-        longitude: location.coords.longitude,
-        accuracy: location.coords.accuracy,
-        timestamp: location.timestamp,
-      };
+      this.latest = toUserLocation(location);
+      return this.latest;
     } catch (error) {
       console.error('❌ Failed to get current location:', error);
       return null;
@@ -99,6 +148,7 @@ class LocationService {
    */
   private handleLocationUpdate(location: Location.LocationObject) {
     const now = Date.now();
+    this.latest = toUserLocation(location);
 
     // Throttle updates to avoid sending too frequently
     if (now - this.lastUpdateTime < this.updateInterval) {

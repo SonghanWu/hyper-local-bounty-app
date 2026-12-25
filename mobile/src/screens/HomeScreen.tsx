@@ -10,6 +10,7 @@ import api from '../services/api';
 import { getPaymentsConfig, payForOrder, PaymentsConfig } from '../services/payments';
 import { handleEmailNotVerified } from '../utils/verifyEmail';
 import { formatDistance } from '../utils/format';
+import { distanceBetween } from '../utils/distance';
 import { formatRelativeTime } from '../utils/dateFormatter';
 import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
 import { Button, Choices, GigRow, Loading, Message } from '../components/ui';
@@ -32,6 +33,8 @@ interface NearbyGig {
 }
 
 const RADII = [500, 1000, 2000, 5000, 10000];
+/** Moving less than this doesn't change which gigs are near. */
+const SAME_PLACE_METERS = 25;
 const MAX_RADIUS = RADII[RADII.length - 1];
 
 export default function HomeScreen({ navigation }: Props) {
@@ -40,6 +43,8 @@ export default function HomeScreen({ navigation }: Props) {
   const [isTracking, setIsTracking] = useState(false);
   const [currentLocation, setCurrentLocation] = useState<UserLocation | null>(null);
   const locationRef = useRef<UserLocation | null>(null);
+  // Where the list was searched from; stays put while the phone does
+  const [searchFrom, setSearchFrom] = useState<UserLocation | null>(null);
   const starting = useRef(false);
   const [locationDenied, setLocationDenied] = useState(false);
   const [gigs, setGigs] = useState<NearbyGig[] | null>(null);
@@ -73,24 +78,28 @@ export default function HomeScreen({ navigation }: Props) {
   const start = async () => {
     starting.current = true;
     setIsStarting(true);
+    // The list needs no live connection, so neither waits for the other
+    const connecting = websocketService.connect().then(setIsConnected);
     await geofencingService.initialize();
-    const connected = await websocketService.connect();
-    setIsConnected(connected);
-    if (connected) await locate();
+    await Promise.all([connecting, locate()]);
     starting.current = false;
     setIsStarting(false);
   };
 
-  const locate = async () => {
+  const locate = async ({ report = false } = {}) => {
     const hasPermission = await locationService.requestPermissions();
     setLocationDenied(!hasPermission);
     if (!hasPermission) return null;
-    const location = await locationService.getCurrentLocation();
-    if (location) {
+    return locationService.locate((location) => {
       locationRef.current = location;
       setCurrentLocation(location);
-    }
-    return location;
+      setSearchFrom((from) =>
+        from && distanceBetween(from, location) < SAME_PLACE_METERS ? from : location,
+      );
+      if (report && !location.approximate) {
+        websocketService.updateLocation(location.latitude, location.longitude);
+      }
+    });
   };
 
   const loadGigs = useCallback(async (location: UserLocation, radius: number) => {
@@ -118,17 +127,19 @@ export default function HomeScreen({ navigation }: Props) {
   // Search again whenever this tab opens, the location is found or the distance changes
   useFocusEffect(
     useCallback(() => {
-      if (currentLocation) loadGigs(currentLocation, searchRadius);
-    }, [currentLocation, searchRadius, loadGigs]),
+      if (searchFrom) loadGigs(searchFrom, searchRadius);
+    }, [searchFrom, searchRadius, loadGigs]),
   );
+
+  // Back online after a start without internet
+  useEffect(() => {
+    if (isConnected && loadError && searchFrom) loadGigs(searchFrom, searchRadius);
+  }, [isConnected]);
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
-    const location = await locate();
-    if (location) {
-      if (isConnected) await websocketService.updateLocation(location.latitude, location.longitude);
-      await loadGigs(location, searchRadius);
-    }
+    const location = await locate({ report: isConnected });
+    if (location) await loadGigs(location, searchRadius);
     setIsRefreshing(false);
   };
 
@@ -165,17 +176,26 @@ export default function HomeScreen({ navigation }: Props) {
     });
 
   const handlePostGig = async (draft: GigDraft): Promise<boolean> => {
-    if (!currentLocation) {
-      Alert.alert('Location needed', 'Allow location access in Settings, so helpers can find your gig.');
+    setIsPosting(true);
+    // Helpers walk to this spot, so it can't be where the phone was a while ago
+    const location = currentLocation?.approximate
+      ? await locationService.getCurrentLocation()
+      : currentLocation;
+    if (!location) {
+      setIsPosting(false);
+      if (currentLocation) {
+        Alert.alert("Can't find your exact location", 'Move closer to a window or outside, then try again.');
+      } else {
+        Alert.alert('Location needed', 'Allow location access in Settings, so helpers can find your gig.');
+      }
       return false;
     }
 
-    setIsPosting(true);
     try {
       const response = await api.post('/orders', {
         ...draft,
-        latitude: currentLocation.latitude,
-        longitude: currentLocation.longitude,
+        latitude: location.latitude,
+        longitude: location.longitude,
       });
 
       if (response.data.success) {
@@ -281,7 +301,7 @@ export default function HomeScreen({ navigation }: Props) {
     );
   };
 
-  const ready = isConnected && !!currentLocation;
+  const ready = !!currentLocation && (isConnected || !!gigs);
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
