@@ -24,6 +24,10 @@ export interface Dialog {
 export interface DeviceState {
   location: { latitude: number; longitude: number };
   locationAllowed: boolean;
+  /** How long a fresh GPS fix takes. Indoors, often several seconds. */
+  gpsMs: number;
+  /** Where the system last saw this phone, if it remembers. */
+  lastKnown: { latitude: number; longitude: number } | null;
   /** What the person does on Stripe's sheet. */
   card: 'pay' | 'cancel' | 'decline';
   /** Dialogs on screen, newest last. */
@@ -50,6 +54,8 @@ jest.mock('./device-state', () => ({
   device: {
     location: { latitude: 0, longitude: 0 },
     locationAllowed: true,
+    gpsMs: 0,
+    lastKnown: null,
     card: 'pay',
     dialogs: [],
     openedLinks: [],
@@ -86,12 +92,18 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 jest.mock('expo-location', () => {
   const { device } = require('./device-state');
   const position = () => ({ coords: { ...device.location, accuracy: 5 }, timestamp: Date.now() });
+  const fix = async () => {
+    if (device.gpsMs) await new Promise((resolve) => setTimeout(resolve, device.gpsMs));
+    return position();
+  };
   return {
-    Accuracy: { High: 4 },
+    Accuracy: { Balanced: 3, High: 4 },
     requestForegroundPermissionsAsync: async () => ({
       status: device.locationAllowed ? 'granted' : 'denied',
     }),
-    getCurrentPositionAsync: async () => position(),
+    getCurrentPositionAsync: fix,
+    getLastKnownPositionAsync: async () =>
+      device.lastKnown && { coords: { ...device.lastKnown, accuracy: 20 }, timestamp: Date.now() - 60_000 },
     watchPositionAsync: async (_: unknown, onLocation: (p: unknown) => void) => {
       onLocation(position());
       return { remove: () => undefined };

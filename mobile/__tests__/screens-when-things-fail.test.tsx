@@ -60,7 +60,12 @@ jest.mock('../src/services/location.service', () => ({
   __esModule: true,
   default: {
     requestPermissions: jest.fn(async () => true),
-    getCurrentLocation: jest.fn(async () => ({ latitude: 40.8, longitude: -73.9, accuracy: 5, timestamp: 0 })),
+    getLatest: () => null,
+    locate: jest.fn(async (onLocation) => {
+      const location = { latitude: 40.8, longitude: -73.9, accuracy: 5, timestamp: 0 };
+      onLocation(location);
+      return location;
+    }),
     stopTracking: jest.fn(),
   },
 }));

@@ -21,6 +21,7 @@ services. It also fails if the backend logged an error that no screen showed.
 | `full-lifecycle` | Sign up, post, pay, accept, chat, finish, get paid; repeated with roles swapped; closing the payment sheet over and over |
 | `cancel-and-dispute` | Cancelling, dropping out, reported problems, chargebacks, two helpers racing for one gig |
 | `accounts-and-screens` | Tabs and map, late verification, shared phone, editing, deleting, blocking, no location, impatient taps |
+| `slow-gps` | A phone that takes seconds to find itself: nothing waits for it, a wrong last known position gets corrected |
 | `weak-network` | Slow, lossy and broken connections (`support/network.ts`): in the chat, while paying, at the start, for longer than 20 seconds |
 | `interruptions` | App killed while paying or chatting, tapped notifications, refused permissions, expired logins, updating and reinstalling |
 | `random-taps` | Seeded random tapping; no crash, no nonsense text, and the books must be right at the end |

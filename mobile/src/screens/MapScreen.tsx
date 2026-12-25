@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState, useCallback } from 'react';
+import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
 import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -8,6 +8,7 @@ import { TabNavigation } from '../navigation/types';
 import locationService, { UserLocation } from '../services/location.service';
 import api from '../services/api';
 import { formatDistance } from '../utils/format';
+import { distanceBetween } from '../utils/distance';
 import { Choices, GigRow, Loading } from '../components/ui';
 import { colors, fonts, radius } from '../theme';
 
@@ -42,15 +43,20 @@ const FALLBACK_REGION = {
 
 const RADIUS_OPTIONS = [500, 1000, 2000, 5000, 10000];
 const REFRESH_INTERVAL_MS = 10000;
+/** Moving less than this doesn't change which gigs are near. */
+const SAME_PLACE_METERS = 25;
+/** The map follows a corrected location only when it is visibly off. */
+const RECENTER_METERS = 200;
 
 export default function MapScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const mapRef = useRef<MapView | null>(null);
-  const [currentLocation, setCurrentLocation] = useState<UserLocation | null>(null);
+  const [currentLocation, setCurrentLocation] = useState(() => locationService.getLatest());
   const [nearbyOrders, setNearbyOrders] = useState<NearbyOrder[]>([]);
   const [searchRadius, setSearchRadius] = useState(2000); // Default 2km
-  const [isLoadingLocation, setIsLoadingLocation] = useState(true);
+  const [isLoadingLocation, setIsLoadingLocation] = useState(!currentLocation);
+  const [hasLoaded, setHasLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const [isFetchingOrders, setIsFetchingOrders] = useState(false);
 
@@ -59,10 +65,13 @@ export default function MapScreen({ navigation }: Props) {
   const locationRef = useRef<UserLocation | null>(null);
   const radiusRef = useRef(searchRadius);
   locationRef.current = currentLocation;
+  // Where the pins were searched from; stays put while the phone does
+  const searchFrom = useRef(currentLocation);
+  const movedByHand = useRef(false);
   radiusRef.current = searchRadius;
 
   const fetchNearbyOrders = useCallback(async () => {
-    const location = locationRef.current;
+    const location = searchFrom.current;
     if (!location) return;
 
     const searched = radiusRef.current;
@@ -75,9 +84,10 @@ export default function MapScreen({ navigation }: Props) {
           radius: searched,
         },
       });
-      // Another distance was chosen meanwhile, with its own search
-      if (searched !== radiusRef.current) return;
+      // Another distance or place was chosen meanwhile, with its own search
+      if (searched !== radiusRef.current || location !== searchFrom.current) return;
       setFailed(false);
+      setHasLoaded(true);
       if (response.data?.success) {
         setNearbyOrders(response.data.orders ?? []);
       }
@@ -87,6 +97,21 @@ export default function MapScreen({ navigation }: Props) {
       console.error('Failed to fetch nearby orders for map:', error?.message);
     } finally {
       setIsFetchingOrders(false);
+    }
+  }, []);
+
+  const recenter = useCallback(() => {
+    const location = locationRef.current;
+    if (location && mapRef.current) {
+      mapRef.current.animateToRegion(
+        {
+          latitude: location.latitude,
+          longitude: location.longitude,
+          latitudeDelta: 0.02,
+          longitudeDelta: 0.02,
+        },
+        400,
+      );
     }
   }, []);
 
@@ -103,19 +128,24 @@ export default function MapScreen({ navigation }: Props) {
         );
         return;
       }
-      const location = await locationService.getCurrentLocation();
-      if (cancelled) return;
-      if (location) {
-        setCurrentLocation(location);
+      await locationService.locate((location) => {
+        if (cancelled) return;
         locationRef.current = location;
+        setCurrentLocation(location);
+        setIsLoadingLocation(false);
+        const moved = searchFrom.current ? distanceBetween(searchFrom.current, location) : Infinity;
+        if (moved < SAME_PLACE_METERS) return;
+        const isCorrection = !!searchFrom.current;
+        searchFrom.current = location;
         fetchNearbyOrders();
-      }
-      setIsLoadingLocation(false);
+        if (isCorrection && moved > RECENTER_METERS && !movedByHand.current) recenter();
+      });
+      if (!cancelled) setIsLoadingLocation(false);
     })();
     return () => {
       cancelled = true;
     };
-  }, [fetchNearbyOrders]);
+  }, [fetchNearbyOrders, recenter]);
 
   // Poll for nearby orders while the screen is focused.
   useFocusEffect(
@@ -126,20 +156,20 @@ export default function MapScreen({ navigation }: Props) {
     }, [fetchNearbyOrders]),
   );
 
-  const recenter = useCallback(() => {
-    const location = locationRef.current;
-    if (location && mapRef.current) {
-      mapRef.current.animateToRegion(
-        {
-          latitude: location.latitude,
-          longitude: location.longitude,
-          latitudeDelta: 0.02,
-          longitudeDelta: 0.02,
-        },
-        400,
-      );
-    }
-  }, []);
+  // Not again for every poll's spinner: each pin is a native view
+  const pins = useMemo(
+    () =>
+      nearbyOrders.map((order) => (
+        <Marker
+          key={order.id}
+          // The API sends decimals as strings, which the native map can't take
+          coordinate={{ latitude: Number(order.latitude), longitude: Number(order.longitude) }}
+          pinColor={colors.gold}
+          onPress={() => setSelectedId(order.id)}
+        />
+      )),
+    [nearbyOrders],
+  );
 
   if (isLoadingLocation) {
     return (
@@ -170,16 +200,9 @@ export default function MapScreen({ navigation }: Props) {
         showsUserLocation
         showsMyLocationButton={false}
         showsCompass={false}
+        onPanDrag={() => (movedByHand.current = true)}
       >
-        {nearbyOrders.map((order) => (
-          <Marker
-            key={order.id}
-            // The API sends decimals as strings, which the native map can't take
-            coordinate={{ latitude: Number(order.latitude), longitude: Number(order.longitude) }}
-            pinColor={colors.gold}
-            onPress={() => setSelectedId(order.id)}
-          />
-        ))}
+        {pins}
       </MapView>
 
       {/* Distance and result count */}
@@ -200,7 +223,9 @@ export default function MapScreen({ navigation }: Props) {
           <Text style={styles.countText}>
             {failed
               ? "Can't load gigs, trying again"
-              : `${nearbyOrders.length} gig${nearbyOrders.length === 1 ? '' : 's'} within ${formatDistance(searchRadius)}`}
+              : currentLocation && !hasLoaded
+                ? 'Looking for gigs'
+                : `${nearbyOrders.length} gig${nearbyOrders.length === 1 ? '' : 's'} within ${formatDistance(searchRadius)}`}
           </Text>
           {isFetchingOrders && <ActivityIndicator size="small" color={colors.navy} />}
         </View>
