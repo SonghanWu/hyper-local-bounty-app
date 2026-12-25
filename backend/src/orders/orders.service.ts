@@ -26,7 +26,7 @@ import { MailService } from '../mail/mail.service';
 import { PaymentIssue, PaymentsService } from '../payments/payments.service';
 import { ChatMessage } from '../chat/chat-message.entity';
 import { User } from '../users/user.entity';
-import { isReviewDemoEmail } from './review-demo';
+import { DemoGroup, demoGroupOf, demoGroupOfOrder } from './review-demo';
 import {
   BedrockDisputeJudge,
   DisputeCase,
@@ -251,9 +251,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   ): Promise<Order> {
     this.moderationService.assertClean(createOrderDto.title, createOrderDto.description);
 
-    if (await this.isDemoUser(userId)) {
-      // App Review demo account: no payment, no escrow, and no push to real
-      // users nearby. Only other demo accounts can see it.
+    const demoGroup = await this.demoGroupOfUser(userId);
+    if (demoGroup) {
+      // Demo account: no payment, no escrow, and no push to real users
+      // nearby. Only other demo accounts of the same group can see it.
       if (this.paymentsService.enabled) this.paymentsService.assertRewardAllowed(createOrderDto.rewardAmount);
       return this.dataSource.transaction(async (manager) => {
         await this.usersService.lockActiveUser(manager, userId);
@@ -266,6 +267,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             escrowedAmount: 0,
             paymentStatus: OrderPaymentStatus.NOT_REQUIRED,
             isDemo: true,
+            demoGroup,
           }),
         );
       });
@@ -334,13 +336,13 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return savedOrder;
   }
 
-  /** Whether this user is one of the App Review demo accounts. */
-  private async isDemoUser(userId: string, manager?: EntityManager): Promise<boolean> {
+  /** The demo group this user's account belongs to, or null for a real account. */
+  private async demoGroupOfUser(userId: string, manager?: EntityManager): Promise<DemoGroup | null> {
     const user = await (manager ?? this.dataSource.manager).findOne(User, {
       where: { id: userId },
       select: { id: true, email: true },
     });
-    return isReviewDemoEmail(user?.email);
+    return demoGroupOf(user?.email);
   }
 
   async findNearbyOrders(
@@ -348,13 +350,14 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     userId: string,
   ): Promise<Array<Order & { distance: number }>> {
     const { latitude, longitude, radius = 1000 } = nearbyOrdersDto;
-    // Demo accounts see only demo orders, everyone else only real ones.
-    const viewerIsDemo = await this.isDemoUser(userId);
+    // Demo accounts see only demo orders of their own group, everyone else
+    // only real ones.
+    const viewerGroup = await this.demoGroupOfUser(userId);
 
     // Use PostGIS to calculate distance
     // ST_Distance calculates distance in meters when using geography type
     // ST_MakePoint(longitude, latitude) - note the order!
-    const orders = await this.ordersRepository
+    const query = this.ordersRepository
       .createQueryBuilder('order')
       .select([
         'order.id',
@@ -379,15 +382,22 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         visiblePaymentStatuses: [OrderPaymentStatus.NOT_REQUIRED, OrderPaymentStatus.PAID],
       })
       .andWhere('order.requesterId != :userId', { userId })
-      .andWhere('order.isDemo = :viewerIsDemo', { viewerIsDemo })
-      .andWhere(`order.requesterId NOT IN ${BLOCKED_USER_IDS_SQL}`, { blockUserId: userId })
-      .andWhere(
+      .andWhere('order.isDemo = :viewerIsDemo', { viewerIsDemo: viewerGroup !== null })
+      .andWhere(`order.requesterId NOT IN ${BLOCKED_USER_IDS_SQL}`, { blockUserId: userId });
+    if (viewerGroup) {
+      query.andWhere(`COALESCE(order.demoGroup, 'review') = :viewerGroup`, { viewerGroup });
+    }
+    if (viewerGroup !== 'tester') {
+      // Testers are spread around the world, so they see every tester order.
+      query.andWhere(
         `ST_DWithin(
           ST_MakePoint(order.longitude, order.latitude)::geography,
           ST_MakePoint(:longitude, :latitude)::geography,
           :radius
         )`,
-      )
+      );
+    }
+    const orders = await query
       .setParameters({ latitude, longitude, radius })
       .orderBy('distance', 'ASC')
       .limit(MAX_NEARBY_ORDERS)
@@ -428,7 +438,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         order.paymentStatus === OrderPaymentStatus.PAID);
     if (
       !isOpen ||
-      order.isDemo !== (await this.isDemoUser(viewerId)) ||
+      demoGroupOfOrder(order) !== (await this.demoGroupOfUser(viewerId)) ||
       (await this.safetyService.isBlockedEitherWay(order.requesterId, viewerId))
     ) {
       throw new NotFoundException('This order is no longer available');
@@ -472,9 +482,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         throw new BadRequestException('You have already accepted this order');
       }
 
-      if (order.isDemo !== (await this.isDemoUser(helperId, manager))) {
-        // Demo orders are only for demo accounts, and demo accounts can't
-        // take real orders. Neither side normally even sees the other.
+      if (demoGroupOfOrder(order) !== (await this.demoGroupOfUser(helperId, manager))) {
+        // Demo orders are only for demo accounts of the same group, and demo
+        // accounts can't take real orders. Neither side normally even sees the other.
         throw new BadRequestException('You cannot accept this order');
       }
       if (order.isDemo) {
