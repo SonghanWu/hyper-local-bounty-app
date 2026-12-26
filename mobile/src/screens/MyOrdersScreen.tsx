@@ -5,7 +5,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { TabNavigation } from '../navigation/types';
 import api from '../services/api';
-import { formatRelativeTime } from '../utils/dateFormatter';
+import { formatTimestamp } from '../utils/dateFormatter';
 import { Button, Choices, GigRow, Loading, Message } from '../components/ui';
 import { colors, type } from '../theme';
 
@@ -101,11 +101,11 @@ export default function MyOrdersScreen({ navigation }: Props) {
   };
 
   const describe = (order: Order) => {
-    const when = formatRelativeTime(order.createdAt);
-    if (activeTab === 'helping') return `For ${order.requester.name}, posted ${when.toLowerCase()}`;
+    const when = formatTimestamp(order.createdAt);
+    if (activeTab === 'helping') return `For ${order.requester.name}, posted ${when}`;
     return order.helper
       ? `${order.helper.name} is your helper`
-      : `Posted ${when.toLowerCase()}`;
+      : `Posted ${when}`;
   };
 
   return (
