@@ -6,7 +6,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { TabNavigation } from '../navigation/types';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../services/api';
-import { formatRelativeTime } from '../utils/dateFormatter';
+import { formatTimestamp } from '../utils/dateFormatter';
 import {
   getPaymentsConfig,
   getPayoutStatus,
@@ -303,7 +303,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
                           {transaction.description || 'Payment'}
                         </Text>
                         <Text style={type.small}>
-                          {transaction.createdAt ? formatRelativeTime(transaction.createdAt) : ''}
+                          {transaction.createdAt ? formatTimestamp(transaction.createdAt) : ''}
                         </Text>
                         {status !== 'COMPLETED' && (
                           <Text

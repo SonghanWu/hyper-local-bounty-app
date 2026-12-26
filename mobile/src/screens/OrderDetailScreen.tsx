@@ -13,7 +13,7 @@ import { handleEmailNotVerified } from '../utils/verifyEmail';
 import { showSafetyMenu } from '../utils/safety';
 import websocketService from '../services/websocket.service';
 import geofencingService from '../services/geofencing.service';
-import { formatRelativeTime } from '../utils/dateFormatter';
+import { formatTimestamp } from '../utils/dateFormatter';
 import { formatMoney } from '../utils/format';
 import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
 import { Button, Coin, Loading, Message, StatusPill } from '../components/ui';
@@ -536,7 +536,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
                   {i < timeline.length - 1 && <View style={styles.stepLine} />}
                 </View>
                 <Text style={[type.body, styles.fill]}>{step.label}</Text>
-                <Text style={type.small}>{formatRelativeTime(step.at!)}</Text>
+                <Text style={type.small}>{formatTimestamp(step.at!)}</Text>
               </View>
             ))}
           </View>
