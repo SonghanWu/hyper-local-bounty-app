@@ -66,6 +66,8 @@ services. It also fails if the backend logged an error that no screen showed.
 | `reviewer` | A store reviewer on the two demo accounts: refused permissions, links, report, block, filter, the next day's reviewer, money wording, password and deletion |
 | `every-way-back` | Back, swipe, Android back, tabs, notifications, cold starts and ended logins: where each one lands and what is still typed |
 | `old-news` | Buttons tapped late on screens the world has moved past: the refusal is in plain words, says "gig", and the screen then shows the truth |
+| `deploy-midway` | The backend really killed and started again, or replaced by a new one, while a message, Accept, a cancel request, Mark as done or Confirm is half way (`support/deploys.ts`, a backend of the file's own) |
+| `dropped-midway` | Outages, a failed or hanging request and a changed password while two people accept, finish, cancel and chat: each thing happens once, and both screens end up right |
 
 `support/phone.tsx` only does what a person can: tapping something hidden,
 disabled or behind a dialog fails. When a step fails, it prints what was on screen.
