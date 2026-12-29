@@ -1,9 +1,9 @@
-import type { Network } from './network';
 import type { Phone } from './phone';
 
 export type { Phone };
 export { Network } from './network';
-export { mailedCode, sentToHelper, stripeEvent } from './backend';
+export { ServerTrouble } from './server-trouble';
+export { mailedCode, pushedTo, sentToHelper, stripeEvent } from './backend';
 
 const phones: Phone[] = [];
 afterEach(async () => {
@@ -21,7 +21,7 @@ jest.doMock('react', () => {
  * Give someone a phone of their own: a separate copy of the app and its state.
  * It reaches the backend directly, or through a Network that can fail.
  */
-export function phoneFor(owner: string, network?: Network, os: 'ios' | 'android' = 'ios'): Phone {
+export function phoneFor(owner: string, network?: { url: string }, os: 'ios' | 'android' = 'ios'): Phone {
   let phone: Phone;
   process.env.PHONE_URL = network?.url ?? process.env.FLOW_URL;
   handingOut = true;

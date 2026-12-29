@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -15,6 +15,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import api, { authApi } from '../services/api';
 import { resetToLogin, TabNavigation } from '../navigation/types';
+import notificationService from '../services/notification.service';
 import websocketService from '../services/websocket.service';
 import { clearSession } from '../services/session';
 import { openLink, PRIVACY_URL, SUPPORT_URL, TERMS_URL } from '../utils/links';
@@ -41,11 +42,8 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [changingPassword, setChangingPassword] = useState(false);
+  const isLoaded = useRef(false);
   const [blocked, setBlocked] = useState<BlockedPerson[]>([]);
-
-  useEffect(() => {
-    loadUserProfile();
-  }, []);
 
   const loadBlocked = useCallback(async () => {
     try {
@@ -60,6 +58,8 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
   // People are blocked on other screens
   useFocusEffect(
     useCallback(() => {
+      // Until it worked once: later it would undo what is being typed
+      if (!isLoaded.current) loadUserProfile();
       loadBlocked();
     }, [loadBlocked]),
   );
@@ -86,6 +86,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
       const response = await api.get('/users/me');
       if (response.data.success) {
         const user = response.data.user;
+        isLoaded.current = true;
         setName(user.name);
         setEmail(user.email ?? '');
         setNotificationRadius(user.notificationRadius || 2000);
@@ -128,7 +129,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
     try {
       const updateData: any = {
         name: name.trim(),
-        notificationRadius,
+        ...(isLoaded.current && { notificationRadius }),
       };
 
       if (currentPassword && newPassword) {
@@ -144,6 +145,8 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
           await authApi.saveToken(response.data.token);
           // The server hung up on the old login
           websocketService.connect();
+          // and forgot where to send notifications
+          notificationService.registerForPushNotifications();
         }
 
         // Update local storage
@@ -298,6 +301,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
                   <Button
                     kind="link"
                     label="Unblock"
+                    accessibilityLabel={`Unblock ${person.name}`}
                     onPress={() => handleUnblock(person)}
                   />
                 </View>

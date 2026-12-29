@@ -1,4 +1,6 @@
+import { execFileSync } from 'child_process';
 import fs from 'fs';
+import path from 'path';
 
 /** What Stripe does: POST an event to our webhook. */
 export async function stripeEvent(type: string, object: Record<string, unknown>) {
@@ -31,4 +33,23 @@ export async function mailedCode(email: string, digits = 6): Promise<string> {
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
   throw new Error(`No code was mailed to ${email}`);
+}
+
+/**
+ * Whose notifications go to this push address right now, read from the test
+ * database: the server would call Expo itself to send one, so none are sent.
+ */
+export function pushedTo(token: string): string[] {
+  const query = `
+    const { Client } = require('pg');
+    const client = new Client({ host: process.env.DB_HOST, port: Number(process.env.DB_PORT || 5432),
+      user: process.env.DB_USERNAME, password: process.env.DB_PASSWORD, database: process.env.DB_DATABASE });
+    client.connect()
+      .then(() => client.query(
+        'SELECT name FROM users WHERE "expoPushToken" = $1 AND "pushNotificationsEnabled"', [process.argv[1]]))
+      .then(({ rows }) => process.stdout.write(JSON.stringify(rows.map((row) => row.name))))
+      .finally(() => client.end());
+  `;
+  const cwd = path.resolve(__dirname, '../../../backend');
+  return JSON.parse(execFileSync('node', ['-e', query, token], { cwd, encoding: 'utf8' }));
 }

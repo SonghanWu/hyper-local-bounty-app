@@ -192,12 +192,16 @@ export class PaymentsService implements OnModuleInit {
     };
   }
 
+  /** Stripe may have paid the helper although its answer never reached us. */
+  async helperWasPaid(order: Order): Promise<boolean> {
+    return order.paymentStatus === OrderPaymentStatus.PAID && !!(await this.gw.findTransfer(order.id));
+  }
+
   /** Refund (or void) the requester's payment inside an order transaction. */
   async refundOrder(manager: EntityManager, order: Order): Promise<void> {
     if (order.paymentStatus === OrderPaymentStatus.PAID) {
       if (order.chargebackAt) throw new BadRequestException(CHARGEBACK_HOLD);
-      // Stripe may have paid the helper although its answer never reached us
-      if (order.helperId && (await this.gw.findTransfer(order.id))) {
+      if (await this.helperWasPaid(order)) {
         throw new BadRequestException('The helper was already paid for this order. Contact team@pin-gig.com.');
       }
       order.stripeRefundId = await this.gw.refundPaymentIntent(order.paymentIntentId, order.id);
@@ -352,6 +356,8 @@ export class PaymentsService implements OnModuleInit {
         paid += 1;
         this.logger.log(`Monthly payout of $${(available / 100).toFixed(2)} to helper ${helper.id}`);
       } catch (error) {
+        // Paid earlier today, and earned more since: that waits for next month
+        if (error?.type === 'StripeIdempotencyError') continue;
         failed += 1;
         this.logger.error(`Monthly payout failed for helper ${helper.id}: ${error.message}`);
       }

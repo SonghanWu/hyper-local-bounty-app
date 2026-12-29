@@ -117,6 +117,7 @@ export class PasswordResetService {
         password: await bcrypt.hash(newPassword, 10),
         passwordResetCodeHash: null,
         sessionsValidFrom: User.nextSession(),
+        expoPushToken: null,
         // The code proves they own the address
         emailVerified: true,
         emailVerificationCodeHash: null,

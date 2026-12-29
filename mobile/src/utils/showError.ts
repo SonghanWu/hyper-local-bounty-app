@@ -6,5 +6,8 @@ export const isLoginExpired = (error: any): boolean =>
 
 /** Say what went wrong, in the server's words if it answered. */
 export function showError(title: string, error: any, fallback = 'Please try again.') {
-  if (!isLoginExpired(error)) Alert.alert(title, error?.response?.data?.message || fallback);
+  if (isLoginExpired(error)) return;
+  const { status, data } = error?.response ?? {};
+  // A crashed server only says "Internal server error"
+  Alert.alert(title, (status !== 500 && data?.message) || fallback);
 }

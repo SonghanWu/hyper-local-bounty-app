@@ -9,6 +9,7 @@ import { API_BASE_URL } from '../../config/api.config';
 import api from '../services/api';
 import { socketAuth } from '../services/websocket.service';
 import { ChatOutbox } from '../services/chat-outbox';
+import { isLoginExpired } from '../utils/showError';
 import { showSafetyMenu } from '../utils/safety';
 import { Button, Loading, Message } from '../components/ui';
 import { colors, fonts, radius } from '../theme';
@@ -142,6 +143,15 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
           if (message.senderId !== currentUser.id) {
             setOtherUser({ id: message.senderId, name: message.senderName });
           }
+        });
+        chatSocket.on('disconnect', (reason) => {
+          // The server hung up, most likely because this login has ended, which
+          // any request finds out. Otherwise connect again: it isn't automatic here.
+          if (reason !== 'io server disconnect') return;
+          api
+            .get('/users/me')
+            .then(() => !closed && chatSocket?.connect())
+            .catch((error) => !closed && !isLoginExpired(error) && chatSocket?.connect());
         });
         chatSocket.on('connect_error', (error) => {
           console.error('Chat connection error:', error.message);

@@ -36,6 +36,12 @@ services. It also fails if the backend logged an error that no screen showed.
 | `android` | Android phones: a whole gig, three-button dialogs, the back button on every screen, sheet and dialog |
 | `notification-taps` | Old notifications (gig cancelled, taken, another account's), and a tap while a sheet is open |
 | `moving-around` | Location off, refused for good or allowed late, going across town, distance alerts for gigs that ended |
+| `editing-and-reopening` | Odd rewards and titles, rewording a gig before and after paying, testers editing and reopening free gigs |
+| `long-histories` | Seventy messages, 26 finished gigs against the wallet, a crowded list, tabs switched faster than a slow network |
+| `blocking` | Blocking and reporting from a gig, the chat and the wallet, on iPhone and Android, then unblocking |
+| `server-trouble` | Restarts, 500, 502 pages, 429 and late answers (`support/server-trouble.ts`): nothing done twice, no programmer's words |
+| `two-phones` | One account on two phones, two accounts on one phone: who gets the notifications, logins that ended elsewhere |
+| `screen-reader` | Every screen and sheet read aloud (`support/walker.ts`): labels, roles, no two alike, busy states |
 
 `support/phone.tsx` only does what a person can: tapping something hidden,
 disabled or behind a dialog fails. When a step fails, it prints what was on screen.

@@ -42,9 +42,14 @@ const MAX_CHARS = 500;
 
 export function renderCase(c: DisputeCase): string {
   const when = (d: Date | null) => (d ? new Date(d).toISOString() : 'never');
-  const clip = (s: string) => s.replace(/\s+/g, ' ').slice(0, MAX_CHARS);
+  // Without angle brackets, so nobody can end the <chat> block
+  const clip = (s: string) => s.replace(/[\s<>]+/g, ' ').slice(0, MAX_CHARS);
+  // The latest of each side, so neither can push the other's account out
+  const latest = (['requester', 'helper'] as const).flatMap((side) =>
+    c.messages.filter((m) => m.from === side).slice(-MAX_MESSAGES / 2),
+  );
   const lines = c.messages
-    .slice(-MAX_MESSAGES)
+    .filter((m) => latest.includes(m))
     .map((m) => `[${when(m.at)}] ${m.from}: ${clip(m.text)}`);
   const what =
     c.kind === 'problem_reported'
@@ -79,7 +84,7 @@ export function parseRuling(text: string): DisputeRuling {
     const confidence = Number(raw.confidence);
     return {
       decision,
-      confidence: Number.isFinite(confidence) ? Math.min(1, Math.max(0, confidence)) : 0,
+      confidence: confidence >= 0 && confidence <= 1 ? confidence : 0,
       reason: String(raw.reason ?? '').slice(0, 400),
     };
   } catch {

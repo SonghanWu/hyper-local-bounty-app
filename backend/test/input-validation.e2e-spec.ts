@@ -139,9 +139,22 @@ describe('Posting a gig', () => {
     )('%s: %s', (_, __, value, stored) => post(field, value, stored, Number));
   });
 
+  it('posting again with the same id gives the same gig, and never touches someone else’s', async () => {
+    const post = (as: User, id: string, title = 'Carry boxes') =>
+      h.http('POST', '/orders', { as, body: { ...ORDER, id, title } });
+    const ben = await h.user('Ben');
+    const id = randomUUID();
+    expect((await post(ann, id)).body.order.id).toBe(id);
+    expect((await post(ann, id)).body.order.id).toBe(id);
+    const before = await h.order(id);
+    expect((await post(ben, id, 'Mine now')).status).toBe(400);
+    expect(await h.order(id)).toEqual(before);
+    for (const bad of ['abc', '', null, 1]) expect((await post(ann, bad as string)).status).toBe(400);
+    expect((await h.http('PUT', `/orders/${id}`, { as: ann, body: { id: randomUUID() } })).status).toBe(400);
+  });
+
   // Anything that decides money, ownership or progress is up to the server
   it.each([
-    ['id', randomUUID()],
     ['status', 'COMPLETED'],
     ['paymentStatus', 'PAID'],
     ['escrowedAmount', 1000],

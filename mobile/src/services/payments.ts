@@ -85,7 +85,8 @@ export async function payForOrder(orderId: string): Promise<PayResult> {
     Alert.alert('Payment failed', error.message);
     return 'failed';
   } catch (e: any) {
-    Alert.alert('Payment failed', e.response?.data?.message || e.message || 'Please try again.');
+    // Stripe's own words are meant for people, those of a failed request aren't
+    showError('Payment failed', e, e.isAxiosError ? undefined : e.message);
     return 'failed';
   }
 }

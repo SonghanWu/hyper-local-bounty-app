@@ -1,4 +1,4 @@
-import { IsNumber, IsOptional, Min, Max } from 'class-validator';
+import { IsNumber, IsOptional, IsUUID, Min, Max, ValidateIf } from 'class-validator';
 import { CleanText } from '../../common/clean-text.decorator';
 
 export const TITLE_MAX = 100;
@@ -6,6 +6,11 @@ export const DESCRIPTION_MAX = 1000;
 export const REWARD_MAX_USD = 10000;
 
 export class CreateOrderDto {
+  // Picked by the app, so trying again doesn't post a second gig
+  @ValidateIf((_, value) => value !== undefined)
+  @IsUUID()
+  id?: string;
+
   @CleanText({ min: 1, max: TITLE_MAX })
   title: string;
 

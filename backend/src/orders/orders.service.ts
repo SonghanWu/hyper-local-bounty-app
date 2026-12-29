@@ -8,7 +8,7 @@ import {
   OnModuleDestroy,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, EntityManager, IsNull, LessThanOrEqual } from 'typeorm';
+import { Repository, DataSource, EntityManager, IsNull, LessThanOrEqual, Not } from 'typeorm';
 import { Order, OrderPaymentStatus, OrderStatus } from './order.entity';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
@@ -148,6 +148,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       try {
         await this.settleDispute(order);
       } catch (error) {
+        if (await this.isSettled(order.id)) continue;
         // Let a later sweep try again.
         await this.ordersRepository.update(order.id, { aiReviewedAt: null });
         this.logger.error(`AI dispute review failed for order ${order.id}: ${error.message}`);
@@ -160,6 +161,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         }
       }
     }
+  }
+
+  /** The two of them can end a gig while the judge is thinking. */
+  private async isSettled(orderId: string): Promise<boolean> {
+    return !(await this.ordersRepository.existsBy({ id: orderId, status: OrderStatus.ACCEPTED }));
   }
 
   private async settleDispute(order: Order): Promise<void> {
@@ -188,12 +194,17 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       })),
     };
     const ruling: DisputeRuling = await this.disputeJudge.judge(input);
+    if (await this.isSettled(order.id)) return;
+    const [winner, loser] =
+      ruling.decision === 'refund' ? [order.requesterId, order.helperId] : [order.helperId, order.requesterId];
+    // Whoever is blocked can't explain themselves in the chat
+    const silenced = await this.safetyService.hasBlocked(winner, loser);
     const confident =
-      ruling.decision !== 'needs_human' && ruling.confidence >= AI_DISPUTE_MIN_CONFIDENCE;
+      ruling.decision !== 'needs_human' && ruling.confidence >= AI_DISPUTE_MIN_CONFIDENCE && !silenced;
     this.logger.warn(
       `AI_DISPUTE order=${order.id} decision=${ruling.decision} confidence=${ruling.confidence} applied=${confident}`,
     );
-    const summary = `Order: ${order.id} ("${order.title}", $${order.rewardAmount})\nDecision: ${ruling.decision} (confidence ${ruling.confidence})\nReason: ${ruling.reason}`;
+    const summary = `Order: ${order.id} ("${order.title}", $${order.rewardAmount})\nDecision: ${ruling.decision} (confidence ${ruling.confidence})\nReason: ${ruling.reason}${silenced ? '\nNot applied: the winner blocked the other person, who could not explain in the chat.' : ''}`;
     if (!confident) {
       this.mailTeam(
         'Dispute needs a person',
@@ -249,6 +260,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       if (this.paymentsService.enabled) this.paymentsService.assertRewardAllowed(createOrderDto.rewardAmount);
       return this.dataSource.transaction(async (manager) => {
         await this.usersService.lockActiveUser(manager, userId);
+        const earlier = await this.findEarlierTry(manager, userId, createOrderDto.id);
+        if (earlier) return earlier;
         return manager.save(
           Order,
           manager.create(Order, {
@@ -270,6 +283,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       this.paymentsService.assertRewardAllowed(createOrderDto.rewardAmount);
       return this.dataSource.transaction(async (manager) => {
         await this.usersService.lockActiveUser(manager, userId);
+        const earlier = await this.findEarlierTry(manager, userId, createOrderDto.id);
+        if (earlier) return earlier;
         return manager.save(
           Order,
           manager.create(Order, {
@@ -285,8 +300,14 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
     // Create the order and hold its reward in escrow atomically, so a
     // requester can never post more rewards than they can actually pay.
+    let isNew = true;
     const savedOrder = await this.dataSource.transaction(async (manager) => {
       await this.usersService.lockActiveUser(manager, userId);
+      const earlier = await this.findEarlierTry(manager, userId, createOrderDto.id);
+      if (earlier) {
+        isNew = false;
+        return earlier;
+      }
       const order = await manager.save(
         Order,
         manager.create(Order, {
@@ -317,6 +338,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       return manager.save(Order, order);
     });
 
+    if (!isNew) return savedOrder;
     // Send push notifications to nearby users (async, non-blocking)
     this.notifyNearbyHelpers(savedOrder)
       .catch((error) => {
@@ -325,6 +347,17 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       });
 
     return savedOrder;
+  }
+
+  /**
+   * The app picks a new gig's id and keeps it when it tries again, so an answer
+   * that got lost doesn't leave two gigs.
+   */
+  private async findEarlierTry(manager: EntityManager, userId: string, id?: string): Promise<Order | null> {
+    if (!id) return null;
+    const order = await manager.findOneBy(Order, { id });
+    if (order && order.requesterId !== userId) throw new BadRequestException('Could not post this gig');
+    return order;
   }
 
   /** The demo group this user's account belongs to, or null for a real account. */
@@ -420,6 +453,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
    */
   async findOrderForViewer(orderId: string, viewerId: string): Promise<Order> {
     const order = await this.findOrderById(orderId);
+    if (order.requesterId === viewerId && !order.helperId) {
+      return Object.assign(order, { lastHelper: await this.findLastHelper(order) });
+    }
     if (order.requesterId === viewerId || order.helperId === viewerId) return order;
 
     const isOpen =
@@ -436,6 +472,16 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return order;
   }
 
+  /** Who wrote to the requester and then dropped out, so they can still be blocked. */
+  private async findLastHelper(order: Order): Promise<{ id: string; name: string } | null> {
+    const last = await this.dataSource.getRepository(ChatMessage).findOne({
+      where: { orderId: order.id, senderId: Not(order.requesterId) },
+      relations: ['sender'],
+      order: { createdAt: 'DESC' },
+    });
+    return last?.sender ? { id: last.sender.id, name: last.sender.name } : null;
+  }
+
   async findOrdersByUser(userId: string): Promise<Order[]> {
     return await this.ordersRepository.find({
       where: [{ requesterId: userId }, { helperId: userId }],
@@ -445,9 +491,16 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   async acceptOrder(orderId: string, helperId: string): Promise<Order> {
+    let isNew = true;
     await this.dataSource.transaction(async (manager) => {
       // Locks the row, so of several helpers only the first gets it
       const order = await this.lockOrder(manager, orderId);
+
+      if (order.status === OrderStatus.ACCEPTED && order.helperId === helperId) {
+        // They try again because the first answer never reached them
+        isNew = false;
+        return;
+      }
 
       // Validate order status
       if (order.status !== OrderStatus.PENDING) {
@@ -468,11 +521,6 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
 
       await this.usersService.lockActiveUser(manager, helperId);
-
-      // Check if user already has the order
-      if (order.helperId === helperId) {
-        throw new BadRequestException('You have already accepted this order');
-      }
 
       if (demoGroupOfOrder(order) !== (await this.demoGroupOfUser(helperId, manager))) {
         // Demo orders are only for demo accounts of the same group, and demo
@@ -502,6 +550,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
     // Load relations for response
     const updatedOrder = await this.findOrderById(orderId);
+    if (!isNew) return updatedOrder;
 
     this.notifyOrderUpdate({
       to: updatedOrder.requesterId,
@@ -736,6 +785,13 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       if (!order) return;
       found = order;
       const open = order.status === OrderStatus.PENDING || order.status === OrderStatus.ACCEPTED;
+      const lostAnswer =
+        kind === 'chargeback_opened' &&
+        order.status === OrderStatus.ACCEPTED &&
+        !order.chargebackAt &&
+        (await this.paymentsService.helperWasPaid(order));
+      // The requester confirmed, but Stripe's answer never arrived: finish that first
+      if (lostAnswer) await this.payHelper(manager, order);
       const held = order.paymentStatus === OrderPaymentStatus.PAID;
       const tell = (to: string | null, status: string, message: string) => {
         if (to) updates.push({ to, payload: { orderId: order.id, title: order.title, status, message } });
@@ -762,7 +818,14 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         case 'chargeback_opened':
           if (order.chargebackAt) return;
           order.chargebackAt = new Date();
-          if (order.status === OrderStatus.PENDING) order.status = OrderStatus.CANCELLED;
+          if (order.status === OrderStatus.PENDING) {
+            order.status = OrderStatus.CANCELLED;
+            tell(
+              order.requesterId,
+              'CANCELLED',
+              `"${order.title}" was taken down because your bank is reviewing the payment. Questions: team@pin-gig.com.`,
+            );
+          }
           if (order.status === OrderStatus.ACCEPTED) {
             tell(
               order.helperId,
@@ -782,6 +845,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
               `Your payment for "${order.title}" is on hold because the requester's bank is reviewing it. You get it back if the bank decides for us. Questions: team@pin-gig.com.`,
             );
             mail = "The bank opened a chargeback after the order was completed. The helper's share was taken back from their Stripe balance until the bank decides. Answer it in the Stripe dashboard before its deadline.";
+          } else if (order.paymentStatus !== OrderPaymentStatus.PAID_OUT) {
+            mail = 'The bank opened a chargeback on a payment that is no longer held. If it was refunded, answer it in the Stripe dashboard with the refund as evidence.';
           } else {
             mail = "The bank opened a chargeback after the helper's money had already left Stripe. Answer it in the Stripe dashboard before its deadline.";
           }
@@ -876,8 +941,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
       const wasCancelled = order.status === OrderStatus.CANCELLED;
 
-      if (order.paymentStatus !== OrderPaymentStatus.NOT_REQUIRED || order.isDemo) {
-        // A card payment is fixed (and a demo order holds no escrow to adjust): the reward can't change and a cancelled
+      if (order.paymentStatus !== OrderPaymentStatus.NOT_REQUIRED) {
+        // A card payment is fixed: the reward can't change and a cancelled
         // (refunded) order can't be reopened. Post a new order instead.
         if (wasCancelled) {
           throw new BadRequestException('A cancelled paid order cannot be reopened. Post a new order instead.');
@@ -900,12 +965,14 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       if (toCents(newReward) <= 0) {
         throw new BadRequestException('Reward amount must be greater than 0');
       }
+      if (order.isDemo && this.paymentsService.enabled) this.paymentsService.assertRewardAllowed(newReward);
 
       // Keep the escrow equal to the reward. A cancelled order has been
       // refunded, so reactivating it holds the full reward again.
       // Legacy PENDING orders (escrow 0) start being escrowed here too.
       const heldCents = wasCancelled ? 0 : toCents(order.escrowedAmount ?? 0);
-      const diffCents = toCents(newReward) - heldCents;
+      // No money is held for demo orders
+      const diffCents = order.isDemo ? 0 : toCents(newReward) - heldCents;
 
       if (diffCents > 0) {
         await this.walletService.holdEscrow(manager, userId, diffCents / 100, order.id);
@@ -927,6 +994,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         order.cancelDeclinedAt = null;
         order.doneAt = null;
         order.disputedAt = null;
+        order.aiReviewedAt = null;
       }
       if (updateOrderDto.title !== undefined) {
         order.title = updateOrderDto.title;
@@ -935,7 +1003,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         order.description = updateOrderDto.description;
       }
       order.rewardAmount = newReward;
-      order.escrowedAmount = newReward;
+      order.escrowedAmount = order.isDemo ? 0 : newReward;
 
       await manager.save(Order, order);
     });
@@ -1016,6 +1084,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         // Helper cancel: return to PENDING (escrow stays held)
         if (order.status === OrderStatus.PENDING) {
           throw new BadRequestException('Order is not accepted yet');
+        }
+        if (await this.paymentsService.helperWasPaid(order)) {
+          throw new BadRequestException('The requester already paid you for this gig. Questions: team@pin-gig.com.');
         }
 
         order.status = OrderStatus.PENDING;

@@ -55,11 +55,10 @@ export default function MyOrdersScreen({ navigation }: Props) {
       const response = await api.get('/orders/my-orders');
       const orders: Order[] = response.data.orders;
       setMyOrders(orders);
-      // Gigs may have ended, or gone to someone else, while the phone was offline
+      if (userId) orders.forEach((gig) => followGig(gig, userId));
+      // Gigs may have gone to someone else while the phone was offline
       for (const id of geofencingService.getMonitoredOrders()) {
-        const gig = orders.find((order) => order.id === id);
-        if (gig && userId) followGig(gig, userId);
-        else geofencingService.stopMonitoring(id);
+        if (!orders.some((gig) => gig.id === id)) geofencingService.stopMonitoring(id);
       }
       setFailed(false);
     } catch (error) {

@@ -116,8 +116,8 @@ test('the helper who walks away from an unfinished gig is told, also after reope
   ben.device.notified.length = 0;
   ben.device.location = spot;
   await ben.openApp();
-  await openMyGig(ben, 'Fix the gate', 'Helping');
-  await ben.back();
+  await ben.tap('My gigs');
+  await ben.sees(/^Helping \(1/);
   await walkAwaySharing(ben, spot);
   expect(farAlerts(ben)).toHaveLength(1);
 });

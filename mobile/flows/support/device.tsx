@@ -57,6 +57,8 @@ export interface DeviceState {
   /** iOS gave up on the app's modals; see the Modal mock below. */
   modalStuck: boolean;
   notificationsAllowed: boolean;
+  /** Where pushes reach this phone. Null is a simulator, which gets none. */
+  pushToken: string | null;
   /** The gig of the notification whose tap started the app. */
   startedFrom: string | null;
   /** Tap a notification while the app is running. */
@@ -88,6 +90,7 @@ jest.mock('./device-state', () => ({
     modalOnScreen: false,
     modalStuck: false,
     notificationsAllowed: true,
+    pushToken: null,
     startedFrom: null,
     tapNotification: () => undefined,
     lastPayment: '',
@@ -144,7 +147,14 @@ jest.mock('expo-location', () => {
   };
 });
 
-jest.mock('expo-device', () => ({ isDevice: false }));
+jest.mock('expo-device', () => {
+  const { device } = require('./device-state');
+  return {
+    get isDevice() {
+      return !!device.pushToken;
+    },
+  };
+});
 jest.mock('expo-notifications', () => {
   const { device } = require('./device-state');
   const permission = async () => ({ status: device.notificationsAllowed ? 'granted' : 'denied' });
@@ -156,6 +166,7 @@ jest.mock('expo-notifications', () => {
     setNotificationHandler: () => undefined,
     getPermissionsAsync: permission,
     requestPermissionsAsync: permission,
+    getExpoPushTokenAsync: async () => ({ data: device.pushToken }),
     scheduleNotificationAsync: async ({ content }: any) => (device.notified.push(content), 'id'),
     AndroidImportance: { MAX: 5 },
     setNotificationChannelAsync: async (id: string) => void device.channels.push(id),
@@ -260,6 +271,8 @@ jest.mock('react-native/Libraries/Modal/Modal', () => {
       }
       wasVisible.current = visible;
     }, [visible]);
+    // Leaving the screen takes an open modal with it
+    React.useEffect(() => () => void (wasVisible.current && (device.modalOnScreen = false)), []);
     return visible && !device.modalStuck ? <View testID="modal">{children}</View> : null;
   };
   return { __esModule: true, default: Modal };

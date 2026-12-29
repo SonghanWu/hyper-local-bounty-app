@@ -88,6 +88,10 @@ export class SafetyService {
     return rows;
   }
 
+  async hasBlocked(blockerId: string, blockedId: string): Promise<boolean> {
+    return this.blocksRepository.existsBy({ blockerId, blockedId });
+  }
+
   /** True if either user has blocked the other. */
   async isBlockedEitherWay(
     a: string,

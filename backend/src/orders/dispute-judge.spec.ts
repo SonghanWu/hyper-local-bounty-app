@@ -22,10 +22,10 @@ describe('parseRuling', () => {
     });
   });
 
-  it('finds the JSON inside extra text and clamps confidence', () => {
+  it('finds the JSON inside extra text and does not trust a confidence off the scale', () => {
     const r = parseRuling('Sure! {"decision":"refund","confidence":7,"reason":"No show."} Hope that helps');
     expect(r.decision).toBe('refund');
-    expect(r.confidence).toBe(1);
+    expect(r.confidence).toBe(0);
   });
 
   it('falls back to a person for anything unexpected', () => {
