@@ -60,7 +60,7 @@ export class PaymentsService implements OnModuleInit {
   /** Hooks the orders module registers (avoids a circular import). */
   onOrderPaid?: (order: Order) => Promise<void>;
   onPaymentIssue?: (issue: PaymentIssue) => Promise<void>;
-  onPayoutReturned?: (stripeAccountId: string, cents: number) => Promise<void>;
+  onPayoutReturned?: (stripeAccountId: string, payout: { id: string; amount: number }) => Promise<void>;
 
   constructor(
     private readonly config: ConfigService,
@@ -161,7 +161,7 @@ export class PaymentsService implements OnModuleInit {
   /** Creates (or re-fetches) the PaymentIntent for an unpaid order. */
   async preparePayment(order: Order, requester: User) {
     if (order.paymentStatus !== OrderPaymentStatus.REQUIRES_PAYMENT) {
-      throw new BadRequestException('This order does not need a payment');
+      throw new BadRequestException('This gig is already paid, or was cancelled. Nothing was charged.');
     }
     const customerId = await this.ensureCustomer(requester);
     // Reuse the stored PaymentIntent: Stripe forgets idempotency keys after
@@ -338,8 +338,8 @@ export class PaymentsService implements OnModuleInit {
 
   /**
    * Monthly payout to helpers' banks. Safe to run repeatedly and from several
-   * servers: a payout empties the balance and carries a per-month idempotency
-   * key. Returns how many helpers were paid and how many failed.
+   * servers: a payout empties the balance, and Stripe is asked first whether
+   * there was one this month. Returns how many helpers were paid and how many failed.
    */
   async payOutHelpers(now = new Date()): Promise<{ paid: number; failed: number }> {
     if (!this.enabled) return { paid: 0, failed: 0 };
@@ -358,12 +358,14 @@ export class PaymentsService implements OnModuleInit {
         const available = await this.gw.getAvailableBalanceCents(helper.stripeAccountId);
         // Someone who deleted their account can't earn the rest of the minimum
         if (available < (helper.deletedAt ? 1 : this.minPayoutCents)) continue;
-        await this.gw.createPayout(helper.stripeAccountId, available, `monthly-${helper.stripeAccountId}-${month}`);
+        const key = `monthly-${helper.stripeAccountId}-${month}`;
+        // Paid earlier today, and earned more since: that waits for next month
+        if (await this.gw.hasPayout(helper.stripeAccountId, key)) continue;
+        // Stripe repeats its first answer to a key, a refusal too, so a later try needs a new one
+        await this.gw.createPayout(helper.stripeAccountId, available, `${key}-${now.getUTCHours()}-${available}`);
         paid += 1;
         this.logger.log(`Monthly payout of $${(available / 100).toFixed(2)} to helper ${helper.id}`);
       } catch (error) {
-        // Paid earlier today, and earned more since: that waits for next month
-        if (error?.type === 'StripeIdempotencyError') continue;
         failed += 1;
         this.logger.error(`Monthly payout failed for helper ${helper.id}: ${error.message}`);
       }
@@ -435,7 +437,7 @@ export class PaymentsService implements OnModuleInit {
         break;
       case 'payout.failed':
         // Without an account it is PinGig's own payout
-        if (event.account) await this.onPayoutReturned?.(event.account, (event.data.object as any).amount);
+        if (event.account) await this.onPayoutReturned?.(event.account, event.data.object as any);
         break;
       default:
         break;

@@ -67,7 +67,7 @@ test('a clumsy sign-up: each mistake is explained, then autofill with spaces wor
   await phone.sees('Enter your name, email and a password.');
   await fillInAccount(phone, 'bo@gmail,com');
   await phone.tap('Create account');
-  await phone.sees(/must be an email|valid email/i);
+  await phone.sees(/^Check your email address/);
 
   await phone.type('Email', emailFor('Bo', 'example.com'));
   await phone.type('Password', 'sunnyday');

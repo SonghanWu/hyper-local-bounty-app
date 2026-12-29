@@ -10,6 +10,7 @@ import {
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
+import { admitSocket } from '../auth/socket-login';
 import { isUUID } from 'class-validator';
 import { ChatService } from './chat.service';
 import { UsersService } from '../users/users.service';
@@ -55,44 +56,15 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
   ) {}
 
   afterInit() {
-    this.usersService.sessionsEnded.subscribe((userId) =>
-      this.server.in(`user:${userId}`).disconnectSockets(),
-    );
+    this.usersService.sessionsEnded.subscribe((userId) => {
+      this.server.in(`user:${userId}`).disconnectSockets();
+      // The line above needs Redis, also for people on this server
+      this.server.local.in(`user:${userId}`).disconnectSockets();
+    });
   }
 
   async handleConnection(client: Socket) {
-    try {
-      // Extract JWT token from handshake
-      const token =
-        client.handshake.auth?.token ||
-        client.handshake.headers?.authorization?.split(' ')[1];
-
-      if (!token) {
-        console.log('❌ Chat connection rejected: No token provided');
-        client.disconnect();
-        return;
-      }
-
-      // Verify JWT
-      const payload = this.jwtService.verify(token);
-      const userId = payload.sub;
-
-      // Store userId in socket data
-      client.data.userId = userId;
-      client.join(`user:${userId}`);
-
-      console.log(`✅ User ${userId} connected to chat namespace`);
-
-      // The token outlives a deleted account. Checked after userId is set, so
-      // events the client sends right after connecting aren't refused.
-      const user = await this.usersService.findById(userId);
-      if (!user?.acceptsTokenFrom(payload.iat)) {
-        client.disconnect();
-      }
-    } catch (error) {
-      console.error('Chat WebSocket authentication failed:', error.message);
-      client.disconnect();
-    }
+    await admitSocket(client, this.jwtService, this.usersService, (userId) => `user:${userId}`);
   }
 
   async handleDisconnect(client: Socket) {

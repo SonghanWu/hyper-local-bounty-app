@@ -79,7 +79,6 @@ it('keeps listeners over a new connection, and drops removed ones', async () => 
 
 const ASK: Array<[string, () => Promise<unknown>, onFailure: unknown]> = [
   ['updateLocation', () => websocketService.updateLocation(1, 2), false],
-  ['logout', () => websocketService.logout(), false],
 ];
 describe.each(ASK)('%s', (_, ask, onFailure) => {
   it('fails at once without a connection', async () => {

@@ -158,6 +158,16 @@ else
   FAILED=$((FAILED + 1))
 fi
 
+# Test 13: Website
+echo -e "${YELLOW}Test 13: Website (links, and promises that match the app)${NC}"
+node tests/test-website.js
+if [ $? -eq 0 ]; then
+  echo -e "${GREEN}✅ Test 13 PASSED${NC}\n"
+else
+  echo -e "${RED}❌ Test 13 FAILED${NC}\n"
+  FAILED=$((FAILED + 1))
+fi
+
 # Summary
 echo "=================================="
 if [ $FAILED -eq 0 ]; then

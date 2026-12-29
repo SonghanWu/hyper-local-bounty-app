@@ -34,8 +34,8 @@ services. It also fails if the backend logged an error that no screen showed.
 | `demo-accounts` | What an app reviewer does, testers sharing one account, far-away tester gigs, blocking |
 | `dispute-two-sides` | A verdict arriving while each person is somewhere else, and what each reads about the money |
 | `random-taps` | Seeded random tapping; no crash, no nonsense text, and the books must be right at the end |
-| `model-days` | Three people, one of them on two phones, live seeded random days with lost answers, 502s and cut connections, days and months going by and late, repeated or out-of-order news from Stripe; a small model checks the server, the money and every screen (`support/model`) |
-| `model-days-found` | What `model-days` and its model turned up, each as a short fixed story |
+| `model-days` | Three people, one of them on two phones, live seeded random days: gigs posted, edited, taken, done and cancelled; long and odd chat messages; blocking and reporting; new names and passwords, logging out, deleted accounts; lost answers, 502s, cut connections and the app killed midway; days and months going by and late, repeated or out-of-order news from Stripe. A small model checks the server, the money, every chat and every screen (`support/model`) |
+| `model-days-found` | What building `model-days` and its model turned up, each as a short fixed story |
 | `android` | Android phones: a whole gig, three-button dialogs, the back button on every screen, sheet and dialog |
 | `notification-taps` | Old notifications (gig cancelled, taken, another account's), and a tap while a sheet is open |
 | `moving-around` | Location off, refused for good or allowed late, going across town, distance alerts for gigs that ended |
@@ -57,6 +57,9 @@ services. It also fails if the backend logged an error that no screen showed.
 | `all-day` | Hundreds of page changes and lost connections: nothing piles up; the location watch and the map's polling stop |
 | `news-on-screen` | News arriving at a list, a chat being typed in, an open question or a gig page |
 | `links-and-verify` | Links, mail addresses and stated rules against the website and server; verifying the email late |
+| `forms` | Every form filled in badly (one-character and over-long names, mistyped mail, huge rewards, pasted codes), then well; refusals read aloud |
+| `changed-under-you` | A gig reworded, taken or cancelled, an account deleted or a second phone saving, while someone is in a form or dialog |
+| `long-session` | Eight gigs between two people with every ending, lists and wallets checked each time, then the phone changes hands |
 
 `support/phone.tsx` only does what a person can: tapping something hidden,
 disabled or behind a dialog fails. When a step fails, it prints what was on screen.

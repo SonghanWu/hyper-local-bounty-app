@@ -8,6 +8,7 @@ const FEE = 0.15;
 
 export interface Gig {
   title: string;
+  details: string;
   by: Name;
   reward: number;
   status: 'PENDING' | 'ACCEPTED' | 'COMPLETED' | 'CANCELLED';
@@ -26,6 +27,8 @@ export interface Gig {
 }
 
 export interface World {
+  /** What people call themselves now, when not their first name. */
+  names: Partial<Record<Name, string>>;
   gigs: Gig[];
   /** "Ann>Bo": Ann blocked Bo. */
   blocks: string[];
@@ -46,6 +49,31 @@ export interface Hidden {
 }
 
 const CLOCKS = ['done', 'asked', 'declined', 'disputed'] as const;
+
+/**
+ * The name others see. Someone who deleted their account stays on old gigs, as
+ * "Gone1", "Gone2" and so on, next to whoever signs up on their phone.
+ */
+export const called = (w: World, who: string) =>
+  who.startsWith('Gone') ? 'Deleted user' : (w.names[who as Name] ?? who);
+
+/** Gigs that keep this person's account from being deleted. */
+export const holdsAccount = (w: World, who: Name) =>
+  w.gigs.some(
+    (g) => (g.by === who && (g.status === 'PENDING' || g.status === 'ACCEPTED')) || (g.helper === who && g.status === 'ACCEPTED'),
+  );
+
+/** The account is deleted: the history stays, under no name. Their own blocks no longer show. */
+export function leaveAs(w: World, who: Name, ghost: string) {
+  const swap = <T,>(name: T) => (name === who ? (ghost as T) : name);
+  delete w.names[who];
+  for (const g of w.gigs) {
+    g.by = swap(g.by);
+    g.helper = swap(g.helper);
+    for (const m of g.chat) m.from = swap(m.from);
+  }
+  w.blocks = w.blocks.filter((b) => !b.startsWith(`${who}>`)).map((b) => b.replace(`>${who}`, `>${ghost}`));
+}
 
 /** A gig keeps its number when it is renamed. */
 export const keyOf = (g: { title: string }) => g.title.split(',')[0];
@@ -77,7 +105,7 @@ export function otherOn(g: Gig, who: Name): Name | null {
 }
 
 /** Every button this person should find on this gig, besides the map. */
-export function buttonsFor(g: Gig, who: Name): string[] {
+export function buttonsFor(w: World, g: Gig, who: Name): string[] {
   const buttons: string[] = [];
   const mine = who === g.by;
   const helping = who === g.helper;
@@ -89,12 +117,12 @@ export function buttonsFor(g: Gig, who: Name): string[] {
   }
   if (!mine && !helping && g.status === 'PENDING') buttons.push(`Accept for ${price(g.reward)}`);
   if (running && mine) {
-    buttons.push("Confirm it's done", `Chat with ${g.helper}`);
+    buttons.push("Confirm it's done", `Chat with ${called(w, g.helper!)}`);
     if (!cancelPending(g) && !g.declined && !g.done && !g.disputed) buttons.push('Cancel gig');
     if (g.done && !g.disputed) buttons.push('Report a problem');
   }
   if (running && helping) {
-    buttons.push(`Chat with ${g.by}`);
+    buttons.push(`Chat with ${called(w, g.by)}`);
     if (!g.done && !g.asked) buttons.push('Mark as done');
     if (cancelPending(g)) buttons.push('Agree to cancel', 'Decline');
     else buttons.push('Cancel gig');

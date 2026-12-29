@@ -111,9 +111,12 @@ test('backing out of payment, rewording, a declined card, then paying: one gig, 
   await ann.type(TITLE, 'Wash both cars');
   await ann.tap('Save changes');
   await ann.sees('Wash both cars');
-  // Ben still has the old page up, and takes it
-  await accept(ben);
+  // Ben still has the old page up: he is told, reads it again, and takes it
+  await ben.tap(/^Accept for/);
+  await ben.answer('Accept this gig?', 'Accept');
+  await ben.answer('Could not accept this gig');
   await ben.sees('Wash both cars');
+  await accept(ben);
   await ann.answer('Gig updated');
   await ann.goBack();
   await ann.tap('Wallet');

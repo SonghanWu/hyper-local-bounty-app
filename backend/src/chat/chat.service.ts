@@ -1,9 +1,10 @@
 import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
+import { IsNull, Not, Repository } from 'typeorm';
 import { isUUID } from 'class-validator';
 import { ChatMessage } from './chat-message.entity';
 import { Order } from '../orders/order.entity';
+import { User } from '../users/user.entity';
 import { ModerationService } from '../moderation/moderation.service';
 import { SafetyService } from '../safety/safety.service';
 
@@ -49,6 +50,10 @@ export class ChatService {
     }
     if (await this.safetyService.isBlockedEitherWay(senderId, otherUserId)) {
       throw new ForbiddenException('You cannot message this user');
+    }
+    const { manager } = this.ordersRepository;
+    if (await manager.existsBy(User, { id: otherUserId, deletedAt: Not(IsNull()) })) {
+      throw new BadRequestException("They deleted their account, so they can't get messages any more.");
     }
 
     this.moderationService.assertClean(message);

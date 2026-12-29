@@ -37,7 +37,7 @@ async function liveMove(days: Days, move: Move, number: number) {
   sorted(after);
   days.setActing(who);
   days.faulty =
-    FAULTS && move.breakable && !days.roll(5) ? days.pick(['lost', '502', '502 late', 'cut'] as const) : null;
+    FAULTS && move.breakable && !days.roll(5) ? days.pick(['lost', '502', '502 late', 'cut', 'killed', 'killed early'] as const) : null;
   const watching = days.faulty ? undefined : watcher;
   // Ann's other phone shows the gig all along, and the same button gets tapped there too
   const stale = who === 'Ann' && !days.faulty && move.again && gig && !days.roll(3) ? days.spare.phone : null;
@@ -47,6 +47,7 @@ async function liveMove(days: Days, move: Move, number: number) {
   );
 
   for (const name of NAMES) await days.home(name);
+  const hits = days.links[who].hits;
   if (stale) await days.openGig(who, gig!, stale);
   if (watching) await days.openGig(watching, gig!);
   // Posting sends from inside prepare, so its trouble is arranged first
@@ -56,10 +57,12 @@ async function liveMove(days: Days, move: Move, number: number) {
   await move.commit();
 
   if (days.faulty) {
-    await days.recover(who);
+    const killed = days.faulty.startsWith('killed');
+    if (killed) await days.kill(who, hits);
+    else await days.recover(who);
     const told = days.drain(who);
     // They try the same button again if the sheet is still there
-    const retry = move.posts && phone.hasButton('Continue to payment') && days.roll(2) === 0;
+    const retry = !killed && move.posts && phone.hasButton('Continue to payment') && days.roll(2) === 0;
     if (retry) {
       days.log.push(`    ${who} presses the button again`);
       await phone.tap('Continue to payment');

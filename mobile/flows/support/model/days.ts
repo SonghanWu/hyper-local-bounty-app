@@ -2,13 +2,14 @@
 import type { ReactTestInstance } from 'react-test-renderer';
 import { database, phoneFor, type Phone } from '..';
 import { Faulty, type Fault } from '../faults';
-import { emailFor, logIn, newcomer, openMyGig, somewhere } from '../people';
+import { PASSWORD, emailFor, logIn, newcomer, openMyGig, somewhere } from '../people';
 import { setUpPayouts } from '../seed';
 import { checkBooks } from './books';
 import {
   NAMES,
   NOTICES,
   buttonsFor,
+  called,
   keyOf,
   net,
   noticesFor,
@@ -75,16 +76,21 @@ export const sorted = (world: World): World => {
 };
 
 export class Days {
-  world: World = { gigs: [], blocks: [] };
+  world: World = { names: {}, gigs: [], blocks: [] };
   readonly hidden = new Map<string, Hidden>();
   readonly log: string[] = [];
   /** The phone each person holds right now. */
   readonly phones = {} as Record<Name, Phone>;
-  private readonly links = {} as Record<Name, Faulty>;
+  readonly links = {} as Record<Name, Faulty>;
   /** Ann's other phone, signed in to the same account. */
   spare!: { phone: Phone; link: Faulty };
   readonly emails = {} as Record<Name, string>;
   readonly ids = {} as Record<Name, string>;
+  readonly passwords = {} as Record<Name, string>;
+  /** Deleted accounts: their id, and what the model calls them. */
+  readonly gone = new Map<string, string>();
+  /** The chat of each gig as last seen; nobody can ask once both accounts are deleted. */
+  private readonly chats = new Map<string, Gig['chat']>();
   /** Payments the sheet took, by Stripe's id of the payment. */
   private readonly charges = new Map<string, number>();
   /** Payments taken that Stripe has not told the server about yet. */
@@ -92,10 +98,10 @@ export class Days {
   /** Stripe's news that has been sent, to be sent again. */
   readonly sent: Array<{ type: string; object: Record<string, unknown> }> = [];
   /** What each helper's Stripe balance should hold, in cents. */
-  readonly balance: Record<Name, number> = { Ann: 0, Bo: 0, Cy: 0 };
+  readonly balance: Record<string, number> = { Ann: 0, Bo: 0, Cy: 0 };
   private readonly late = new Set<Phone>();
   /** The trouble arranged for the move being made. */
-  faulty: Fault | 'cut' | null = null;
+  faulty: Fault | 'cut' | 'killed' | 'killed early' | null = null;
   private acting: Name = 'Ann';
   serial = 0;
   readonly roll: (sides: number) => number;
@@ -142,6 +148,7 @@ export class Days {
       this.phones[name] = phone;
       this.links[name] = link;
       this.emails[name] = emailFor(name);
+      this.passwords[name] = PASSWORD;
       await newcomer(phone, location, this.emails[name]);
       this.ids[name] = (await phone.call('get', '/users/me')).user.id;
     }
@@ -207,7 +214,26 @@ export class Days {
   arm() {
     const link = this.links[this.acting];
     if (this.faulty === 'cut') link.cut();
+    // The app dies after the server did it, or before it heard of it
+    else if (this.faulty === 'killed') link.next = 'lost';
+    else if (this.faulty === 'killed early') link.next = '502';
     else if (this.faulty) link.next = this.faulty;
+  }
+
+  /** The app is swiped away while it waits for the answer, and opened again. */
+  async kill(who: Name, hits: number) {
+    const link = this.links[who];
+    const phone = this.phones[who];
+    await this.until(
+      () => link.hits > hits,
+      () => `${who}'s app never sent anything to be killed over`,
+    );
+    await phone.closeApp();
+    // What the dead app would still have said, nobody hears
+    await this.quiet(who, 900);
+    phone.device.dialogs.length = 0;
+    await phone.openApp();
+    await phone.sees('Gigs near you');
   }
 
   /** After trouble: wait for the app to give up, then give the connection back. */
@@ -291,8 +317,11 @@ export class Days {
   }
 
   async checkGigPage(who: Name, g: Gig, phone = this.phones[who]) {
+    const people = [g.by, ...(g.helper ? [g.helper] : [])].map((name) => called(this.world, name));
     const state = () => ({
       title: phone.reads(g.title),
+      details: phone.reads(g.details),
+      people: people.filter((name) => !phone.reads(name)),
       price: phone.reads(price(g.reward)),
       status: phone.reads(pill(g)),
       notices: NOTICES.filter((notice) => phone.reads(notice)),
@@ -301,45 +330,74 @@ export class Days {
     await this.shows(
       phone,
       state,
-      { title: true, price: true, status: true, notices: noticesFor(g, who), buttons: buttonsFor(g, who) },
+      {
+        title: true,
+        details: true,
+        people: [],
+        price: true,
+        status: true,
+        notices: noticesFor(g, who),
+        buttons: buttonsFor(this.world, g, who),
+      },
       `the page of "${g.title}"`,
     );
   }
 
-  // ── Chat ─────────────────────────────────────────────────────────────
-
-  /** Every note this person is meant to have in the chat of a gig, this one among them. */
-  async reads(phone: Phone, g: Gig, who: Name, text: string) {
-    const seen = [...g.chat.filter((m) => m.mine || who === g.by).map((m) => m.text), text].sort();
-    for (const line of seen) await phone.sees(line);
-    const read = () => phone.lines().filter((line) => /^Note \d+ from /.test(line)).sort();
-    await this.shows(phone, read, seen, `the chat of "${g.title}"`);
+  /** This person's account is gone, and they are someone new from now on. */
+  forget(who: Name) {
+    const ghost = `Gone${this.gone.size + 1}`;
+    this.gone.set(this.ids[who], ghost);
+    for (const chat of this.chats.values()) for (const m of chat) if (m.from === who) m.from = ghost as Name;
+    this.balance[ghost] = this.balance[who];
+    this.balance[who] = 0;
+    return ghost;
   }
 
-  async openSpareChat(g: Gig, peer: Name) {
-    const { phone } = this.spare;
-    await this.openGig('Ann', g, phone);
-    await phone.tap(`Chat with ${peer}`);
+  // ── Chat ─────────────────────────────────────────────────────────────
+
+  /** The chat shows this person every note meant for them, once each, newest first. */
+  async reads(phone: Phone, g: Gig, who: Name, texts: string[]) {
+    const seen = [...g.chat.filter((m) => m.mine || who === g.by).map((m) => m.text), ...texts].reverse();
+    await phone.sees(texts[texts.length - 1]);
+    const notes = /^Note \d+ from /;
+    // A link splits its text in two: leave out the piece that repeats the start of the line before
+    const whole = (lines: string[]) => lines.filter((line, i) => !(i && lines[i - 1] !== line && lines[i - 1].startsWith(line)));
+    // A long chat only keeps what is near the screen, so it is scrolled through
+    if (seen.length > 8) expect(whole(await phone.readThrough(notes))).toEqual(seen);
+    else await this.shows(phone, () => whole(phone.lines().filter((line) => notes.test(line))), seen, `the chat of "${g.title}"`);
+  }
+
+  async openChat(who: Name, g: Gig, peer: Name, phone = this.phones[who]) {
+    await this.openGig(who, g, phone);
+    await phone.tap(`Chat with ${called(this.world, peer)}`);
     // Waits for the field, which only appears once the chat has its size
     await phone.type('Type a message', '');
   }
 
-  /** Tap send, with the connection in the state named. */
-  async send(who: Name, g: Gig, text: string, trouble: 'deaf' | 'blink' | 'down' | null) {
-    const phone = this.phones[who];
-    const link = this.links[who];
+  async connected(who: Name) {
     await this.until(
-      () => link.listening,
+      () => this.links[who].listening,
       () => `${who}'s live connection is not up`,
     );
+  }
+
+  /** Type each text and tap send, with the connection in the state named. */
+  async send(who: Name, g: Gig, texts: string[], trouble: 'deaf' | 'blink' | 'down' | null) {
+    const phone = this.phones[who];
+    const link = this.links[who];
+    await this.connected(who);
     // The chat has a connection of its own, which needs a moment
     await this.quiet(who, 300);
     if (trouble === 'deaf') link.deafen();
     if (trouble === 'blink' || trouble === 'down') link.cut();
-    await phone.tap('send');
+    for (const text of texts) {
+      await phone.type('Type a message', text);
+      await phone.tap('send');
+    }
+    const sent = texts.map((text) => text.trim());
     if (trouble === 'deaf') {
-      // It gets there, but the phone never hears so
-      await this.stored(g, text);
+      // They get there, but the phone never hears so
+      for (const text of sent) await this.stored(g, text);
       link.cut();
       link.restore();
     }
@@ -348,17 +406,14 @@ export class Days {
       await phone.sees('Message not sent');
       this.drain(who);
       link.restore();
-      await this.until(
-        () => link.listening,
-        () => `${who}'s live connection never came back`,
-      );
+      await this.connected(who);
       // The words are back in the field, ready to go again
-      await phone.sees(text);
+      await phone.sees(sent[0]);
       await phone.tap('send');
     }
     if (trouble === 'blink' || trouble === 'down') {
       // The chat may need longer than the app waits for it, and then it says so
-      for (let i = 0; i < 300 && (await this.count(g, text)) === 0; i++) {
+      for (let i = 0; i < 300 && (await this.count(g, sent[0])) === 0; i++) {
         if (phone.device.dialogs.length) {
           this.drain(who);
           await phone.tap('send');
@@ -367,7 +422,7 @@ export class Days {
       }
     }
     if (trouble) {
-      await this.stored(g, text);
+      for (const text of sent) await this.stored(g, text);
       await this.quiet(who, 900);
     }
   }
@@ -390,20 +445,38 @@ export class Days {
     for (const who of NAMES) {
       for (const o of await this.phones[who].myGigs()) found.set(o.id, o);
     }
+    // Gigs that only deleted accounts were on are looked up in the database
+    const lost = [...this.orderIds.values()].filter((id) => !found.has(id));
+    if (lost.length) {
+      for (const o of database('SELECT * FROM orders WHERE id = ANY($1::uuid[])', [lost])) found.set(o.id, o);
+    }
     return [...found.values()];
   }
 
   async server({ books = true } = {}): Promise<World> {
-    const name = (id: string | null) => NAMES.find((n) => this.ids[n] === id) ?? null;
+    const name = (id: string | null) => NAMES.find((n) => this.ids[n] === id) ?? (this.gone.get(id!) as Name) ?? null;
     const orders = await this.orders();
     const gigs: Gig[] = [];
     for (const o of orders) {
       const by = name(o.requesterId)!;
-      this.orderIds.set(keyOf(o as { title: string }), o.id);
-      if (o.paymentIntentId) this.paymentOf.set(keyOf(o as { title: string }), o.paymentIntentId);
-      const { messages } = await this.phones[by].call('get', `/chat/${o.id}/messages`);
+      const key = keyOf(o as { title: string });
+      this.orderIds.set(key, o.id);
+      if (o.paymentIntentId) this.paymentOf.set(key, o.paymentIntentId);
+      const asker = NAMES.find((n) => n === by) ?? NAMES.find((n) => n === name(o.helperId));
+      if (asker && by === asker) {
+        const { messages } = await this.phones[by].call('get', `/chat/${o.id}/messages`);
+        this.chats.set(
+          key,
+          messages.map((m: any) => ({
+            from: name(m.senderId)!,
+            text: m.message,
+            mine: !!o.helperId && new Date(m.createdAt) >= new Date(o.acceptedAt),
+          })),
+        );
+      }
       gigs.push({
         title: o.title,
+        details: o.description,
         by,
         reward: Number(o.rewardAmount),
         status: o.status,
@@ -415,21 +488,20 @@ export class Days {
         declined: !!o.cancelDeclinedAt,
         onHold: !!o.chargebackAt,
         takenBack: !!o.stripeTransferReversalId,
-        chat: messages.map((m: any) => ({
-          from: name(m.senderId)!,
-          text: m.message,
-          mine: !!o.helperId && new Date(m.createdAt) >= new Date(o.acceptedAt),
-        })),
+        chat: (this.chats.get(key) ?? []).map((m) => ({ ...m })),
       });
     }
+    const names: World['names'] = {};
     const blocks: string[] = [];
     for (const who of NAMES) {
+      const { user } = await this.phones[who].call('get', '/users/me');
+      if (user.name !== who) names[who] = user.name;
       for (const b of (await this.phones[who].call('get', '/users/me/blocks')).blocks) {
         blocks.push(`${who}>${name(b.id)}`);
       }
     }
     if (books) await checkBooks(orders, this.charges, this.unheard);
-    return sorted({ gigs, blocks });
+    return sorted({ names, gigs, blocks });
   }
 
   // ── Every screen ─────────────────────────────────────────────────────

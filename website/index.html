@@ -331,7 +331,7 @@
     /* ── FEATURES ── */
     .features-grid {
       display: grid;
-      grid-template-columns: repeat(auto-fit, minmax(300px, 1fr));
+      grid-template-columns: repeat(auto-fit, minmax(min(300px, 100%), 1fr));
       gap: 16px;
       margin-top: 52px;
     }
@@ -408,8 +408,14 @@
     }
     .phase-content { padding: 22px 24px; flex: 1; }
     .phase-title { font-size: 15px; font-weight: 700; margin-bottom: 4px; }
-    .phase-desc { font-size: 13px; color: var(--muted); }
+    .phase-desc { overflow-wrap: anywhere; font-size: 13px; color: var(--muted); }
     .phase-status { padding: 22px 24px; display: flex; align-items: center; }
+    @media (max-width: 600px) {
+      .phase-row { flex-wrap: wrap; }
+      .phase-num { min-width: 0; width: 100%; padding-bottom: 0; border-right: none; }
+      .phase-content { flex-basis: 100%; padding-bottom: 10px; }
+      .phase-status { padding-top: 0; }
+    }
     .status-done {
       background: rgba(34,197,94,0.12); color: var(--green);
       font-size: 11px; font-weight: 700;
@@ -459,7 +465,7 @@
       .nav-links { display: none; }
       .roles-wrap { grid-template-columns: 1fr; }
       footer { flex-direction: column; text-align: center; padding: 24px; }
-      .footer-links { justify-content: center; }
+      .footer-links { flex-wrap: wrap; justify-content: center; }
     }
   </style>
 </head>
@@ -521,9 +527,9 @@
         </div>
         <div class="map-area">
           <div class="map-grid"></div>
-          <div class="map-pin p1"><div class="pin-dot"></div><div class="pin-label">$8</div></div>
+          <div class="map-pin p1"><div class="pin-dot"></div><div class="pin-label">$10</div></div>
           <div class="map-pin p2"><div class="pin-dot"></div><div class="pin-label">$15</div></div>
-          <div class="map-pin p3"><div class="pin-dot"></div><div class="pin-label">$5</div></div>
+          <div class="map-pin p3"><div class="pin-dot"></div><div class="pin-label">$20</div></div>
           <div class="map-pin p4"><div class="pin-dot"></div><div class="pin-label">$12</div></div>
           <div class="user-loc"><div class="user-loc-dot"></div></div>
         </div>
@@ -534,7 +540,7 @@
               <div class="order-mini-title">Borrow a charger</div>
               <div class="order-mini-dist">120m · Library</div>
             </div>
-            <div class="order-mini-reward">$8</div>
+            <div class="order-mini-reward">$10</div>
           </div>
           <div class="order-mini">
             <div class="order-mini-icon">📦</div>
@@ -610,8 +616,8 @@
         <div class="role-step">
           <div class="role-step-num num-requester">3</div>
           <div class="role-step-body">
-            <h4>Confirm & pay</h4>
-            <p>Mark it done. Payment transfers automatically — no cash, no IOUs.</p>
+            <h4>Confirm it's done</h4>
+            <p>You paid when you posted, and PinGig held it. Now your helper gets it — no cash, no IOUs.</p>
           </div>
         </div>
       </div>
@@ -811,6 +817,10 @@ function copyEmail() {
     <a href="https://github.com/SonghanWu/hyper-local-bounty-app" target="_blank">GitHub</a>
     <a href="#how">How it works</a>
     <a href="#roadmap">Roadmap</a>
+    <a href="/support">Support</a>
+    <a href="/terms">Terms</a>
+    <a href="/privacy">Privacy</a>
+    <a href="/delete-account">Delete your account</a>
   </div>
 </footer>
 

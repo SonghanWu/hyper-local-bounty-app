@@ -74,6 +74,11 @@ export class User {
   @Column({ default: false })
   stripePayoutsEnabled: boolean;
 
+  // The last payout their bank sent back that we told them about
+  @Column({ type: 'varchar', nullable: true, select: false })
+  @Exclude()
+  returnedPayoutId?: string | null;
+
   @Column({ type: 'varchar', length: 64, nullable: true })
   @Exclude()
   emailVerificationCodeHash: string | null;

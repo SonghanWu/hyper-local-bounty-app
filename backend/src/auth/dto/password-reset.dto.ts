@@ -4,7 +4,7 @@ import { StrongPassword } from './register.dto';
 
 export class ForgotPasswordDto {
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
-  @IsEmail()
+  @IsEmail({}, { message: 'Check your email address, for example name@example.com.' })
   email: string;
 }
 

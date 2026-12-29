@@ -12,6 +12,7 @@ import { Repository, DataSource, EntityManager, IsNull, LessThanOrEqual, Not } f
 import { Order, OrderPaymentStatus, OrderStatus } from './order.entity';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
+import { AcceptOrderDto } from './dto/accept-order.dto';
 import { NearbyOrdersDto } from './dto/nearby-orders.dto';
 import { LocationGateway } from '../location/location.gateway';
 import {
@@ -106,7 +107,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     // so that is when nearby helpers get notified.
     this.paymentsService.onOrderPaid = (order) => this.notifyNearbyHelpers(order);
     this.paymentsService.onPaymentIssue = (issue) => this.handlePaymentIssue(issue);
-    this.paymentsService.onPayoutReturned = (account, cents) => this.handlePayoutReturned(account, cents);
+    this.paymentsService.onPayoutReturned = (account, payout) => this.handlePayoutReturned(account, payout);
   }
 
   onApplicationBootstrap() {
@@ -503,7 +504,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     });
   }
 
-  async acceptOrder(orderId: string, helperId: string): Promise<Order> {
+  async acceptOrder(orderId: string, helperId: string, seen: AcceptOrderDto = {}): Promise<Order> {
     let isNew = true;
     await this.dataSource.transaction(async (manager) => {
       // Locks the row, so of several helpers only the first gets it
@@ -527,6 +528,15 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       // Validate user is not accepting their own order
       if (order.requesterId === helperId) {
         throw new BadRequestException('You cannot accept your own order');
+      }
+
+      // Older apps don't say what was on the screen
+      if (
+        (seen.title !== undefined && seen.title !== order.title) ||
+        (seen.description !== undefined && seen.description !== (order.description ?? '')) ||
+        (seen.rewardAmount !== undefined && toCents(seen.rewardAmount) !== toCents(order.rewardAmount))
+      ) {
+        throw new BadRequestException('This gig was just changed. Read it again before you accept.');
       }
 
       if (await this.safetyService.isBlockedEitherWay(order.requesterId, helperId, manager)) {
@@ -959,9 +969,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /** The bank sent a helper's withdrawal back, most likely because the account is closed. */
-  private async handlePayoutReturned(stripeAccountId: string, cents: number): Promise<void> {
+  private async handlePayoutReturned(stripeAccountId: string, { id, amount: cents }: { id: string; amount: number }): Promise<void> {
     const helper = await this.usersService.findByStripeAccount(stripeAccountId);
-    if (!helper) return;
+    if (!helper || !(await this.usersService.noteReturnedPayout(helper.id, id))) return;
     this.logger.warn(`PAYOUT_RETURNED helper=${helper.id} cents=${cents}`);
     const message =
       `Your bank returned your payout of $${(cents / 100).toFixed(2)}. The money is safe in your PinGig balance. ` +
@@ -1016,7 +1026,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         // A card payment is fixed: the reward can't change and a cancelled
         // (refunded) order can't be reopened. Post a new order instead.
         if (wasCancelled) {
-          throw new BadRequestException('A cancelled paid order cannot be reopened. Post a new order instead.');
+          throw new BadRequestException('A cancelled gig that was paid by card cannot be opened again. Post a new gig instead.');
         }
         if (
           updateOrderDto.rewardAmount !== undefined &&

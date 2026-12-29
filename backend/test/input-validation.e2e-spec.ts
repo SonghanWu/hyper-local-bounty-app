@@ -214,7 +214,7 @@ describe('Signing up', () => {
     check({ method: 'POST', path: '/auth/register', body: { email: email(), password: PASSWORD, name: 'Eve', ...body } }, stored, read);
 
   describe('name', () => {
-    it.each(table(textCases({ min: 2, max: 50, required: true, nullable: false })))('%s: %s', (_, __, name, stored) =>
+    it.each(table(textCases({ min: 1, max: 50, required: true, nullable: false })))('%s: %s', (_, __, name, stored) =>
       register({ name }, stored, (b) => b.user.name),
     );
   });
@@ -321,7 +321,7 @@ describe('Signing up', () => {
 });
 
 describe('Profile', () => {
-  it.each(table(textCases({ min: 2, max: 50, required: false, nullable: false })))('name %s: %s', (_, __, name, stored) =>
+  it.each(table(textCases({ min: 1, max: 50, required: false, nullable: false })))('name %s: %s', (_, __, name, stored) =>
     check({ method: 'PATCH', path: '/users/me', as: ann, body: { name } }, stored, (b) => b.user.name),
   );
 

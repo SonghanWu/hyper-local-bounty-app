@@ -2,7 +2,9 @@
 import { accept, fillInGig, logIn, logOut } from '../people';
 import { setUpPayouts } from '../seed';
 import type { Days, Move, Weighted } from './days';
-import { NAMES, type Gig, type Name, blocked, cancelPending, openTo, otherOn, toRefund, keyOf, type World } from './world';
+import { accountMoves, reportMove } from './accounts';
+import { chatMove } from './chat';
+import { NAMES, type Gig, type Name, called, cancelPending, openTo, otherOn, toRefund, keyOf, type World } from './world';
 
 export function peopleMoves(days: Days, who: Name): Weighted[] {
   const w = days.world;
@@ -60,6 +62,7 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
         after: (world) =>
           void world.gigs.push({
             title,
+            details: `Please help with: ${title}`,
             by: who,
             reward,
             status: 'PENDING',
@@ -135,35 +138,7 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
       });
     }
     if (mine && g.status === 'PENDING') {
-      add(2, () => {
-        const title = `${g.title.split(',')[0]}, reworded ${++days.serial}`;
-        return {
-          who,
-          say: `renames "${g.title}" to "${title}"`,
-          gig: g,
-          after: change(g.title, (x) => (x.title = title)),
-          prepare: async () => {
-            await days.openGig(who, g);
-            await phone.tap('Edit gig');
-            await phone.type('What do you need done?', title);
-          },
-          commit: () => phone.tap('Save changes'),
-          again: async (stale) => {
-            await stale.tap('Edit gig');
-            await stale.type('What do you need done?', title);
-            await stale.tap('Save changes');
-          },
-          shows: async () => {
-            await phone.sees(title);
-            await days.until(
-              () => !phone.hasButton('Save changes'),
-              () => `the edit sheet of ${who} stays open`,
-            );
-          },
-          dialogs: [],
-          breakable: true,
-        };
-      });
+      add(3, () => editMove(days, who, g));
       add(2, () =>
         onPage('cancels', g, 'Cancel gig', ['Cancel this gig?', 'Cancel gig'], toRefund, {
           shows: () => phone.sees('Gig cancelled'),
@@ -349,27 +324,41 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
       );
     }
     const other = otherOn(g, who);
+    // Only gigs this person can get to
+    if (other && (mine || helping || openTo(w, who).includes(g))) add(1, () => reportMove(days, who, g, other));
     if ((mine || helping) && other && !w.blocks.includes(`${who}>${other}`)) {
-      add(1, () => ({
-        who,
-        say: `blocks ${other} from "${g.title}"`,
-        gig: g,
-        after: (world) => void world.blocks.push(`${who}>${other}`),
-        prepare: async () => {
-          await days.openGig(who, g);
-          await phone.tap('Report or block');
-          await phone.answer('Options', 'Block user');
-        },
-        commit: () => phone.answer(`Block ${other}?`, 'Block').then(() => undefined),
-        shows: () => phone.sees('Blocked'),
-        dialogs: ['Blocked'],
-        breakable: true,
-      }));
+      add(1, () => {
+        const name = called(w, other);
+        const inChat = running && days.roll(2) === 0;
+        return {
+          who,
+          say: `blocks ${other} from ${inChat ? 'the chat of ' : ''}"${g.title}"`,
+          gig: g,
+          after: (world) => void world.blocks.push(`${who}>${other}`),
+          prepare: async () => {
+            if (inChat) await days.openChat(who, g, other);
+            else await days.openGig(who, g);
+            await phone.tap('Report or block');
+            await phone.answer('Options', 'Block user');
+          },
+          commit: () => phone.answer(`Block ${name}?`, 'Block').then(() => undefined),
+          shows: async () => {
+            await phone.sees('Blocked');
+            // The chat closes behind them
+            if (inChat) await phone.sees('Requester');
+          },
+          dialogs: ['Blocked'],
+          breakable: true,
+        };
+      });
     }
   }
 
   for (const block of w.blocks.filter((b) => b.startsWith(`${who}>`))) {
     const other = block.split('>')[1];
+    const name = called(w, other);
+    // Two deleted accounts can't be told apart in the list
+    if (w.blocks.filter((b) => b.startsWith(`${who}>`) && called(w, b.split('>')[1]) === name).length > 1) continue;
     add(5, () => ({
       who,
       say: `unblocks ${other}`,
@@ -377,12 +366,12 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
       prepare: async () => {
         await days.home(who);
         await phone.tap('Profile');
-        await phone.tap(`Unblock ${other}`);
+        await phone.tap(`Unblock ${name}`);
       },
-      commit: () => phone.answer(`Unblock ${other}?`, 'Unblock').then(() => undefined),
+      commit: () => phone.answer(`Unblock ${name}?`, 'Unblock').then(() => undefined),
       shows: async () => {
         await days.until(
-          () => !phone.hasButton(`Unblock ${other}`),
+          () => !phone.hasButton(`Unblock ${name}`),
           () => `${other} stays in ${who}'s blocked list`,
         );
       },
@@ -422,45 +411,58 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
     lifecycle('logs out and in again', async () => {
       await days.home(who);
       await logOut(phone);
-      await logIn(phone, days.emails[who]);
+      await logIn(phone, days.emails[who], days.passwords[who]);
       await phone.sees('Gigs near you');
     })(),
   );
-  return moves;
+  return [...moves, ...accountMoves(days, who)];
 }
 
-/** A message, sometimes with a word for the judge, sometimes over a bad connection. */
-function chatMove(days: Days, who: Name, g: Gig, peer: Name): Move {
+
+/** A new title, new details, or words the app won't have. */
+function editMove(days: Days, who: Name, g: Gig): Move {
   const phone = days.phones[who];
-  const marker = days.roll(3) ? '' : who === g.by ? ' [fake:refund]' : ' [fake:payout]';
-  const text = `Note ${++days.serial} from ${who}${marker}`;
-  const refused = blocked(days.world, who, peer);
-  const trouble = refused || !days.faultsOn || days.roll(4) ? null : days.pick(['deaf', 'blink', 'down'] as const);
+  const kind = days.pick(['title', 'title', 'details', 'banned'] as const);
+  const number = ++days.serial;
+  const odd = days.pick(['', '', ' 🐶', ' 花园帮忙', ' "quoted" & <tagged>', ` ${'very '.repeat(20)}long`]);
+  const title = `${keyOf(g)}, reworded ${number}${odd}`.slice(0, 100).trim();
+  const details = `Now it is ${number}${odd}\nand a second line`;
+  const field = kind === 'details' ? 'Details (optional)' : 'What do you need done?';
+  const text = kind === 'details' ? details : kind === 'banned' ? `${keyOf(g)}, cocaine` : title;
+  const fill = async (on: typeof phone) => {
+    await on.tap('Edit gig');
+    await on.type(field, text);
+  };
+  const refused = kind === 'banned';
   return {
     who,
-    say: `writes "${text}" about "${g.title}"${refused ? ' (blocked)' : ''}${trouble ? ` [connection: ${trouble}]` : ''}`,
+    say: `edits "${g.title}": ${kind} "${text}"`,
     gig: g,
     after: (world) => {
-      if (!refused) world.gigs.find((x) => x.title === g.title)!.chat.push({ from: who, text, mine: true });
+      const gig = world.gigs.find((x) => x.title === g.title)!;
+      if (kind === 'title') gig.title = title;
+      if (kind === 'details') gig.details = details;
     },
     prepare: async () => {
-      // The other phone of the same person, with the chat open
-      if (who === 'Ann' || peer === 'Ann') await days.openSpareChat(g, peer === 'Ann' ? who : peer);
       await days.openGig(who, g);
-      await phone.tap(`Chat with ${peer}`);
-      await phone.type('Type a message', text);
+      await fill(phone);
     },
-    commit: () => days.send(who, g, text, trouble),
+    commit: () => phone.tap('Save changes'),
+    again: refused
+      ? undefined
+      : async (stale) => {
+          await fill(stale);
+          await stale.tap('Save changes');
+        },
     shows: async () => {
-      if (refused) return phone.sees('Message not sent');
-      await days.reads(phone, g, who, text);
-      // The other one reads it, with everything meant for them
-      await days.openGig(peer, g);
-      await days.phones[peer].tap(`Chat with ${who}`);
-      await days.reads(days.phones[peer], g, peer, text);
-      await days.home(peer);
-      if (who === 'Ann' || peer === 'Ann') await days.reads(days.spare.phone, g, 'Ann', text);
+      if (refused) return phone.sees('Could not save your changes');
+      await phone.sees(text);
+      await days.until(
+        () => !phone.hasButton('Save changes'),
+        () => `the edit sheet of ${who} stays open`,
+      );
     },
-    dialogs: refused ? ['Message not sent'] : [],
+    dialogs: refused ? ['Could not save your changes'] : [],
+    breakable: true,
   };
 }
