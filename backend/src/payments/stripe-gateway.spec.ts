@@ -69,6 +69,16 @@ describe('Requests sent to Stripe', () => {
     expect(calls[0].headers['idempotency-key']).toBe('pi-o1');
   });
 
+  it('knows a payment that went back to the card in full from one that did not', async () => {
+    for (const refunded of [true, false]) {
+      reply = () => ({ json: { id: 'pi_1', latest_charge: { id: 'ch_1', refunded } } });
+      expect(await gateway.isRefunded('pi_1')).toBe(refunded);
+    }
+    reply = () => ({ json: { id: 'pi_1', latest_charge: null } });
+    expect(await gateway.isRefunded('pi_1')).toBe(false);
+    expect(calls[0]).toMatchObject({ method: 'GET', path: '/v1/payment_intents/pi_1' });
+  });
+
   it('pays the helper out of the charge of that order', async () => {
     const args = { amountCents: 1700, destinationAccountId: 'acct_1', sourceChargeId: 'ch_1', orderId: 'o1' };
     await gateway.createTransfer(args);

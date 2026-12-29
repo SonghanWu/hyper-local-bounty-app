@@ -209,9 +209,9 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
         id,
       );
 
-      const participants = (await this.chatService.getParticipants(orderId, userId)) ?? [];
+      const readers = await this.chatService.getReaders(savedMessage);
       const sender = await this.usersService.findById(userId);
-      this.emitToParticipants(orderId, participants, 'new_message', {
+      this.emitToParticipants(orderId, readers, 'new_message', {
         id: savedMessage.id,
         orderId: savedMessage.orderId,
         senderId: savedMessage.senderId,

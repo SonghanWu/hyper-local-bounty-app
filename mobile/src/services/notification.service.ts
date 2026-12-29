@@ -67,7 +67,7 @@ class NotificationService {
     const token = await AsyncStorage.getItem(LOGGED_OUT);
     if (!token) return;
     try {
-      await api.post('/auth/forget-phone', { expoPushToken: token });
+      await api.post('/auth/forget-phone', { expoPushToken: token }, { forAnyone: true });
     } catch (error: any) {
       if (!error.response || error.response.status >= 500) {
         this.retry = setTimeout(() => this.finishForgetting(), RETRY_MS);

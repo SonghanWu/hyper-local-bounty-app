@@ -9,6 +9,8 @@ interface Fault {
   afterDoingIt?: boolean;
   /** Answer properly, this much later. */
   delayMs?: number;
+  /** Answer properly, but not before this: the request is under way until then. */
+  until?: Promise<void>;
   times: number;
 }
 
@@ -42,6 +44,13 @@ export class ServerTrouble {
   /** The next request (or `times` requests) to this route goes wrong. */
   on(route: RegExp, fault: Partial<Omit<Fault, 'route'>>) {
     this.faults.push({ route, times: 1, ...fault });
+  }
+
+  /** Do what the next request to this route asks, and keep the answer until release(). */
+  hold(route: RegExp) {
+    let release!: () => void;
+    this.on(route, { until: new Promise<void>((resolve) => (release = resolve)) });
+    return () => release();
   }
 
   /** A new version is being rolled out: every connection drops, then only 502s for a while. */
@@ -88,7 +97,8 @@ export class ServerTrouble {
         answer.resume();
         return void answer.on('end', () => fail(fault.status!));
       }
-      setTimeout(() => {
+      setTimeout(async () => {
+        await fault?.until;
         if (response.destroyed) return void answer.resume();
         response.writeHead(answer.statusCode!, answer.headers);
         answer.pipe(response);

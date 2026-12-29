@@ -65,6 +65,8 @@ interface OrderDetail {
   lastHelper?: { id: string; name: string } | null;
 }
 
+const RETRY_MS = 5000;
+
 export default function OrderDetailScreen({ navigation, route }: Props) {
   const { orderId } = route.params;
   const insets = useSafeAreaInsets();
@@ -76,8 +78,13 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
 
   const [showEditForm, setShowEditForm] = useState(false);
   const shownId = useRef(orderId);
+  /** The gig that can be read on screen already. */
+  const loadedId = useRef('');
+  const onScreen = useRef(true);
+  const retry = useRef<ReturnType<typeof setTimeout>>(undefined);
 
   const loadOrderDetail = async ({ mayBeGone = false, quietly = false } = {}) => {
+    clearTimeout(retry.current);
     setIsLoading(true);
     try {
       const response = await api.get(`/orders/${orderId}`);
@@ -88,6 +95,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         const userId = user ? JSON.parse(user).id : '';
         setCurrentUserId(userId);
         setOrder(response.data.order);
+        loadedId.current = orderId;
         // It may have been ended by the other person, or by the 48-hour timeout
         followGig(response.data.order, userId);
       }
@@ -96,7 +104,11 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       const gone = error.response?.status === 404;
       // Said once, even if the gig was being loaded twice
       if (gone) shownId.current = '';
-      if (quietly && !gone) return setIsLoading(false);
+      if (!gone && !isLoginExpired(error) && (quietly || loadedId.current === orderId)) {
+        // What is on screen may be out of date, so keep trying
+        if (onScreen.current) retry.current = setTimeout(() => loadOrderDetail({ quietly: true }), RETRY_MS);
+        return setIsLoading(false);
+      }
       if (gone && quietly && !mayBeGone) {
         Alert.alert('No longer available', 'This gig was taken by someone else or cancelled.');
       } else if (!gone || !mayBeGone) {
@@ -109,6 +121,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
 
   useEffect(() => {
     shownId.current = orderId;
+    loadedId.current = '';
     setOrder(null);
     setShowEditForm(false);
     loadOrderDetail();
@@ -123,10 +136,20 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       }
     };
 
+    // Whatever happened while there was no connection was not announced here
+    const handleConnect = () => {
+      if (loadedId.current === orderId) loadOrderDetail({ quietly: true });
+    };
+
+    onScreen.current = true;
     websocketService.on('order_accepted', handleOrderUpdate);
+    websocketService.on('connect', handleConnect);
 
     return () => {
+      onScreen.current = false;
+      clearTimeout(retry.current);
       websocketService.off('order_accepted', handleOrderUpdate);
+      websocketService.off('connect', handleConnect);
     };
   }, [orderId]);
 

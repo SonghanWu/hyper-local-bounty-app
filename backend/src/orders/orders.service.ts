@@ -455,6 +455,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     const orders = await query
       .setParameters({ latitude, longitude, radius })
       .orderBy('distance', 'ASC')
+      // Gigs at one address keep their places from one search to the next
+      .addOrderBy('order.createdAt', 'DESC')
+      .addOrderBy('order.id')
       .limit(MAX_NEARBY_ORDERS)
       .getRawAndEntities();
 
@@ -944,18 +947,33 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         case 'chargeback_lost':
           if (!order.chargebackAt) return;
           order.chargebackAt = null;
+          // The money is back now, also if an earlier refund failed
+          order.refundFailedAt = null;
           mail = held
             ? 'The chargeback was lost, so the requester has the money back and the order is cancelled. Decide whether to pay the helper for work already done.'
             : order.stripeTransferReversalId
               ? "The chargeback was lost. The helper's share had been taken back, so PinGig loses only its fee and Stripe's dispute fee. Decide whether to pay the helper for work already done."
               : 'The chargeback was lost after the helper was paid. PinGig bears the loss.';
           if (held) close(`"${order.title}" was cancelled because the bank returned the payment`);
+          if (order.paymentStatus === OrderPaymentStatus.PAID_OUT) {
+            order.returnedAt = new Date();
+            if (order.stripeTransferReversalId) {
+              tell(
+                order.helperId,
+                'PAYMENT_LOST',
+                `The bank decided for the requester, so your payment for "${order.title}" was not returned to your balance. Questions: team@pin-gig.com.`,
+              );
+            }
+          }
           break;
         case 'refunded':
+          // Tried again after one that failed
+          order.refundFailedAt = null;
           // Not heard of the payment yet: Stripe may still tell us it succeeded
           if (held || order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT) {
             close(`"${order.title}" has been cancelled and the reward refunded`);
           } else if (order.paymentStatus === OrderPaymentStatus.PAID_OUT) {
+            order.returnedAt = new Date();
             mail = 'The payment was refunded in Stripe although the helper was already paid.';
           }
           break;
@@ -963,6 +981,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           mail = 'Part of the payment was refunded in Stripe. The app still uses the full reward for this order.';
           break;
         case 'refund_failed':
+          order.refundFailedAt = new Date();
+          order.returnedAt = null;
           mail = "The refund did not reach the requester's card. Arrange another way to return the money.";
           tell(
             order.requesterId,

@@ -5,11 +5,13 @@ import websocketService from './websocket.service';
 import notificationService from './notification.service';
 import { authApi } from './api';
 import { chatDrafts } from './chat-drafts';
+import { loginChanged } from './login';
 
 const INSTALLED = 'installed';
 
 /** Forget the signed-in user: nothing of theirs keeps running or stays on the phone. */
 export async function clearSession() {
+  loginChanged();
   await locationService.stopTracking();
   geofencingService.stopAllMonitoring();
   websocketService.disconnect();

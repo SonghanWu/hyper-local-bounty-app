@@ -65,6 +65,14 @@ export class Order {
   @Column({ type: 'varchar', nullable: true })
   stripeRefundId: string | null;
 
+  // The refund did not reach the requester's card.
+  @Column({ type: 'timestamp', nullable: true })
+  refundFailedAt: Date | null;
+
+  // The requester got the money back although the helper had been paid.
+  @Column({ type: 'timestamp', nullable: true })
+  returnedAt: Date | null;
+
   @Column({
     type: 'enum',
     enum: OrderStatus,

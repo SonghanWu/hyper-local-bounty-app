@@ -121,10 +121,10 @@ test('map journey: pins match the list, same spot, a gig vanishing under its car
 
   await ben.tap('Map');
   await ben.sees('2 gigs within 2 km');
-  expect(pinCount(ben)).toBe(2);
+  // At one doorway, two pins would cover each other: one opens both
+  expect(pinCount(ben)).toBe(1);
   await tapPinFor(ben, 'Sofa upstairs');
-  await tapPinFor(ben, 'Same doorway');
-  await ben.doesNotSee('Sofa upstairs');
+  await ben.sees('Same doorway');
 
   // Map, gig, back, Nearby, gig, back, Map, and Nearby again
   await ben.tap('Same doorway');

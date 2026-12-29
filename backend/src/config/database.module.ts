@@ -18,7 +18,8 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
         synchronize: configService.get<string>('NODE_ENV') === 'development',
         logging: configService.get<string>('NODE_ENV') === 'development',
         // Fail a request that can't get a connection instead of leaving it waiting forever
-        extra: { connectionTimeoutMillis: 10_000 },
+        // and keep times in UTC, as the columns have no time zone, whatever the database is set to
+        extra: { connectionTimeoutMillis: 10_000, options: '-c TimeZone=UTC' },
         ssl: configService.get<string>('NODE_ENV') === 'production'
           ? { rejectUnauthorized: false }
           : false,
