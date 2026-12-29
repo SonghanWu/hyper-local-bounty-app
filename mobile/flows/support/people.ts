@@ -145,7 +145,7 @@ export async function doOneGig(requester: Phone, helper: Phone, title: string) {
   await helper.answer('Gig updated');
   await helper.sees('Completed');
   for (const phone of [requester, helper]) {
-    for (const gone of [/^Chat with/, 'Mark as done', "Confirm it's done", 'Cancel gig', 'Edit gig']) {
+    for (const gone of ['Mark as done', "Confirm it's done", 'Cancel gig', 'Edit gig']) {
       expect(phone.hasButton(gone)).toBe(false);
     }
   }

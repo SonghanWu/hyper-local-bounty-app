@@ -8,6 +8,7 @@ import { io, Socket } from 'socket.io-client';
 import { API_BASE_URL } from '../../config/api.config';
 import api from '../services/api';
 import { socketAuth } from '../services/websocket.service';
+import { chatDrafts } from '../services/chat-drafts';
 import { ChatOutbox } from '../services/chat-outbox';
 import { isLoginExpired } from '../utils/showError';
 import { showSafetyMenu } from '../utils/safety';
@@ -43,7 +44,16 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
-  const [draft, setDraft] = useState('');
+  const [draft, setDraft] = useState(chatDrafts.get(orderId) ?? '');
+  /** The chat component empties its field once, when it first appears. */
+  const appearing = useRef(true);
+  const keepDraft = (text: string) => {
+    const first = appearing.current;
+    appearing.current = false;
+    if (first && !text) return;
+    chatDrafts.set(orderId, text);
+    setDraft(text);
+  };
   const unanswered = useRef(0);
   const leaveWhenSent = useRef<(() => void) | null>(null);
 
@@ -103,6 +113,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     const initialize = async () => {
       setLoading(true);
       setFailed(false);
+      appearing.current = true;
+      setDraft(chatDrafts.get(orderId) ?? '');
       try {
         const userResponse = await api.get('/users/me');
         const currentUser = userResponse.data.user;
@@ -200,6 +212,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         return;
       }
       // The field is already empty: put the text back unless there is a new one
+      if (!chatDrafts.get(orderId)) chatDrafts.set(orderId, text);
       setDraft((current) => current || text);
       // Refused, e.g. by a block or the content filter: say so, or it looks sent
       Alert.alert(
@@ -247,7 +260,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
           placeholder: 'Type a message',
           placeholderTextColor: colors.muted,
           maxLength: 2000,
-          onChangeText: setDraft,
+          onChangeText: keepDraft,
           style: styles.input,
         }}
         keyboardAvoidingViewProps={{ keyboardVerticalOffset: headerHeight }}

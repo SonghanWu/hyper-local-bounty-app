@@ -7,7 +7,7 @@ import * as bcrypt from 'bcrypt';
 import { User } from '../users/user.entity';
 import { UsersService } from '../users/users.service';
 import { MailService } from '../mail/mail.service';
-import { isTesterDemoEmail } from '../orders/review-demo';
+import { demoGroupOf } from '../orders/review-demo';
 
 const CODE_TTL_MS = 15 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 60 * 1000;
@@ -48,8 +48,8 @@ export class PasswordResetService {
 
   async sendCode(email: string): Promise<{ devCode?: string }> {
     const user = await this.findUser(email);
-    // A shared tester account's password stays as it is (see review-demo.ts).
-    if (!user || isTesterDemoEmail(user.email)) return {};
+    // A shared demo account's password stays as it is (see review-demo.ts).
+    if (!user || demoGroupOf(user.email)) return {};
 
     const code = randomInt(0, 100_000_000).toString().padStart(8, '0');
     const now = Date.now();
@@ -88,7 +88,7 @@ export class PasswordResetService {
     const user = await this.findUser(email);
     if (
       !user?.passwordResetCodeHash ||
-      isTesterDemoEmail(user.email) ||
+      demoGroupOf(user.email) ||
       Date.now() - new Date(user.passwordResetSentAt).getTime() > CODE_TTL_MS
     ) {
       throw new BadRequestException(WRONG_CODE);

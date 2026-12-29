@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useHeaderHeight } from '@react-navigation/elements';
@@ -6,6 +6,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../navigation/types';
 import api from '../services/api';
+import { isAnswerLost } from '../utils/showError';
 import { Button, Field, FormError } from '../components/ui';
 import { colors, type } from '../theme';
 
@@ -21,6 +22,8 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  /** A new password was sent, but the answer never came. */
+  const mayBeChanged = useRef(false);
   const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
 
@@ -57,7 +60,17 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
       return;
     }
     run(async () => {
-      await api.post('/auth/reset-password', { email: email.trim(), code, newPassword: password });
+      try {
+        await api.post('/auth/reset-password', { email: email.trim(), code, newPassword: password });
+      } catch (error: any) {
+        if (isAnswerLost(error)) mayBeChanged.current = true;
+        // A code works once, so this one may have done its work already
+        else if (mayBeChanged.current && error.response.status === 400) {
+          setError('Your password may already be changed. Try to log in with the new one first.');
+          return;
+        }
+        throw error;
+      }
       Alert.alert('Password changed', 'Log in with your new password.');
       navigation.goBack();
     });

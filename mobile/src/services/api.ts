@@ -75,6 +75,9 @@ api.interceptors.response.use(
   }
 );
 
+/** Asks without the reactions above, when a 401 is an answer and not the end of the login. */
+const quietly = axios.create({ baseURL: API_URL, timeout: 15000 });
+
 export const authApi = {
   register: async (data: RegisterRequest): Promise<AuthResponse> => {
     const response = await api.post<AuthResponse>('/auth/register', data);
@@ -93,6 +96,26 @@ export const authApi = {
   getProfile: async (): Promise<User> => {
     const response = await api.get<User>('/auth/me');
     return response.data;
+  },
+
+  /** Whether the server has ended the login saved here, e.g. because the account is gone. */
+  hasEnded: async (): Promise<boolean> => {
+    const token = await SecureStore.getItemAsync('token');
+    return quietly
+      .get('/users/me', { headers: { Authorization: `Bearer ${token}` } })
+      .then(() => false)
+      .catch((error) => error.response?.status === 401);
+  },
+
+  /** Logs in again if this password is right. */
+  accepts: async (data: LoginRequest): Promise<boolean> => {
+    try {
+      const { data: answer } = await quietly.post<AuthResponse>('/auth/login', data);
+      await SecureStore.setItemAsync('token', answer.token);
+      return true;
+    } catch {
+      return false;
+    }
   },
 
   /** A new login for this phone, e.g. after changing the password. */

@@ -26,7 +26,7 @@ async function postFree(phone: Phone, title: string) {
   await phone.tap('Post a gig');
   await phone.type('What do you need done?', title);
   await phone.type('Reward in dollars', '20');
-  await phone.tap('Continue to payment');
+  await phone.tap('Post gig');
   await phone.answer('Gig posted');
   expect(phone.device.sheetsShown).toBe(0);
 }
@@ -74,11 +74,9 @@ test('an app reviewer goes through everything with the two demo accounts', async
 
   await sam.goBack();
   await sam.tap('Wallet');
-  await sam.sees('Ready to receive payments');
+  await sam.sees('Practice account: no real money is charged or paid');
   await sam.sees('Earned: Review errand');
-  await sam.tap('Update payout details');
-  const refusal = await sam.answer('Could not open payout setup');
-  expect(refusal.message).toMatch(/demo account/);
+  expect(sam.hasButton('Update payout details')).toBe(false);
 
   await sam.tap('Profile');
   await sam.type('Name', 'Sam Reviewer');

@@ -268,7 +268,9 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
                   </Pressable>
                 </View>
                 <Text style={styles.cardStatus}>
-                  {!payouts
+                  {payouts?.demo
+                    ? 'Practice account: no real money is charged or paid'
+                    : !payouts
                     ? "Couldn't check your payout setup"
                     : payouts.payoutsEnabled
                     ? 'Ready to receive payments'
@@ -276,11 +278,13 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
                       ? 'Setup not finished'
                       : 'Not set up yet'}
                 </Text>
-                <Button
-                  kind={payouts?.payoutsEnabled ? 'secondary' : 'money'}
-                  label={!payouts || payouts.payoutsEnabled ? 'Update payout details' : 'Set up payouts'}
-                  onPress={startPayoutOnboarding}
-                />
+                {!payouts?.demo && (
+                  <Button
+                    kind={payouts?.payoutsEnabled ? 'secondary' : 'money'}
+                    label={!payouts || payouts.payoutsEnabled ? 'Update payout details' : 'Set up payouts'}
+                    onPress={startPayoutOnboarding}
+                  />
+                )}
               </View>
             ) : (
               <View style={styles.card}>

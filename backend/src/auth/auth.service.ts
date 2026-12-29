@@ -13,6 +13,11 @@ import * as bcrypt from 'bcrypt';
 import { ModerationService } from '../moderation/moderation.service';
 import { RateLimitService } from '../redis/rate-limit.service';
 import { EmailVerificationService } from './email-verification.service';
+import { demoGroupOf } from '../orders/review-demo';
+import { atMost } from '../common/at-most';
+
+/** How long a repeated sign-up counts as the same one */
+const SAME_SIGN_UP_MS = 15 * 60 * 1000;
 
 @Injectable()
 export class AuthService {
@@ -36,6 +41,8 @@ export class AuthService {
     // Check if user already exists
     if (email) {
       if (await this.usersService.isEmailTaken(email)) {
+        const earlier = await this.sameSignUp(email, password);
+        if (earlier) return { user: this.publicUser(earlier), token: this.jwtService.sign(earlier.tokenPayload()) };
         throw new ConflictException('Email already registered');
       }
     }
@@ -61,8 +68,14 @@ export class AuthService {
         throw error;
       });
 
-    // Send the verification code (never blocks sign-up)
-    const { devCode } = await this.emailVerification.onRegistered(user);
+    // Send the verification code. The app gives up after 15 seconds, so slow mail goes on without it.
+    let devCode: string | undefined;
+    await atMost(
+      3000,
+      this.emailVerification.onRegistered(user).then((sent) => {
+        devCode = sent.devCode;
+      }),
+    );
 
     // Generate JWT token
     const token = this.jwtService.sign(user.tokenPayload());
@@ -72,6 +85,13 @@ export class AuthService {
       token,
       ...(devCode ? { devVerificationCode: devCode } : {}),
     };
+  }
+
+  /** The account they made a moment ago, when the answer to that never reached their phone. */
+  private async sameSignUp(email: string, password: string): Promise<User | null> {
+    const [account] = await this.usersService.findAllByEmail(email);
+    if (!account || account.emailVerified || Date.now() - account.createdAt.getTime() > SAME_SIGN_UP_MS) return null;
+    return (await bcrypt.compare(password, account.password)) ? account : null;
   }
 
   async login(loginDto: LoginDto, ip: string) {
@@ -113,6 +133,7 @@ export class AuthService {
       avatar: user.avatar,
       rating: user.rating,
       emailVerified: !!user.emailVerified,
+      demo: demoGroupOf(user.email) !== null,
     };
   }
 

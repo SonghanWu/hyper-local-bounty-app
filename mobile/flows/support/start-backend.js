@@ -48,6 +48,10 @@ module.exports = async () => {
     CANCEL_SWEEP_SECONDS: '1',
     // A test writes a date here to bring the monthly payouts on (month-end.js)
     FLOW_MONTH_FILE: path.join(os.tmpdir(), `pingig-flow-month-${PORT}`),
+    // The two real demo accounts, and spare ones so test files can't take each other's
+    REVIEW_DEMO_EMAILS: ['appreview', 'appreview2', ...Array.from({ length: 20 }, (_, i) => `review_flow${i}`)]
+      .map((name) => `team+${name}@pin-gig.com`)
+      .join(','),
   };
   fs.rmSync(env.FLOW_MONTH_FILE, { force: true });
   Object.assign(process.env, env);

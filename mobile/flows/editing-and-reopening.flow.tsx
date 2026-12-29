@@ -18,7 +18,7 @@ async function postFree(phone: Phone, title: string) {
   await phone.tap('Post a gig');
   await phone.type(TITLE, title);
   await phone.type(REWARD, '20');
-  await phone.tap('Continue to payment');
+  await phone.tap('Post gig');
   await phone.answer('Gig posted');
 }
 

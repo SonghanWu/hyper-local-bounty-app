@@ -12,6 +12,8 @@ import { User } from '../users/user.entity';
 import { Order, OrderPaymentStatus } from '../orders/order.entity';
 import { FakeStripeGateway, PaymentGateway, StripeGateway } from './stripe-gateway';
 import { toCents } from '../wallet/wallet.service';
+import { atMost } from '../common/at-most';
+import { Turnstile } from '../common/turnstile';
 
 /** Something Stripe told us about a payment after it was made. */
 export type PaymentIssue = {
@@ -54,6 +56,8 @@ export class PaymentsService implements OnModuleInit {
   readonly minPayoutCents: number;
   readonly publishableKey: string | undefined;
   private gateway: PaymentGateway | null = null;
+  /** Less than half of the database connections (10), so everyone else gets theirs */
+  private readonly moneyPlaces = new Turnstile(4);
   private readonly onboardingReturnUrl: string;
   private readonly onboardingRefreshUrl: string;
 
@@ -146,7 +150,7 @@ export class PaymentsService implements OnModuleInit {
     column: 'stripeCustomerId' | 'stripeAccountId',
     create: () => Promise<string>,
   ): Promise<string> {
-    return this.dataSource.transaction(async (manager) => {
+    return this.moneyTransaction(async (manager) => {
       const user = await manager.findOne(User, {
         where: { id: userId },
         lock: { mode: 'pessimistic_write' },
@@ -181,7 +185,7 @@ export class PaymentsService implements OnModuleInit {
     if (pi.status === 'succeeded') {
       // Paid already, but the webhook is late or got lost: catch up now.
       await this.markPaid(order.id, pi.id, pi.chargeId);
-      throw new BadRequestException('This order is already paid. Reopen it to see the update.');
+      throw new BadRequestException('This gig is already paid. Reopen it to see the update.');
     }
     if (order.paymentIntentId !== pi.id) {
       await this.dataSource.getRepository(Order).update(order.id, { paymentIntentId: pi.id });
@@ -195,6 +199,11 @@ export class PaymentsService implements OnModuleInit {
     };
   }
 
+  /** A transaction that may have to wait for Stripe. */
+  moneyTransaction<T>(work: (manager: EntityManager) => Promise<T>): Promise<T> {
+    return this.moneyPlaces.run(() => this.dataSource.transaction(work));
+  }
+
   /** Stripe may have paid the helper although its answer never reached us. */
   async helperWasPaid(order: Order): Promise<boolean> {
     return order.paymentStatus === OrderPaymentStatus.PAID && !!(await this.gw.findTransfer(order.id));
@@ -205,7 +214,7 @@ export class PaymentsService implements OnModuleInit {
     if (order.paymentStatus === OrderPaymentStatus.PAID) {
       if (order.chargebackAt) throw new BadRequestException(CHARGEBACK_HOLD);
       if (await this.helperWasPaid(order)) {
-        throw new BadRequestException('The helper was already paid for this order. Contact team@pin-gig.com.');
+        throw new BadRequestException('The helper was already paid for this gig. Contact team@pin-gig.com.');
       }
       order.stripeRefundId = await this.gw.refundPaymentIntent(order.paymentIntentId, order.id);
       order.paymentStatus = OrderPaymentStatus.REFUNDED;
@@ -241,24 +250,26 @@ export class PaymentsService implements OnModuleInit {
 
   // ── Helper side ─────────────────────────────────────────────────────
 
-  async assertCanReceivePayouts(helperId: string, manager?: EntityManager) {
-    const repo = (manager ?? this.dataSource.manager).getRepository(User);
+  /**
+   * account.updated events for connected accounts need a separate Connect
+   * webhook destination; ask Stripe directly so onboarding works without it.
+   */
+  async refreshPayoutsEnabled(helperId: string): Promise<void> {
+    if (!this.enabled) return;
+    const repo = this.dataSource.getRepository(User);
     const helper = await repo.findOne({ where: { id: helperId } });
-    if (helper?.stripeAccountId && !helper.stripePayoutsEnabled) {
-      // account.updated events for connected accounts need a separate
-      // Connect webhook destination; ask Stripe directly so onboarding
-      // works without it.
-      const status = await this.gw.getAccountStatus(helper.stripeAccountId);
-      if (status.payoutsEnabled) {
-        await repo.update(helper.id, { stripePayoutsEnabled: true });
-        helper.stripePayoutsEnabled = true;
-      }
-    }
+    if (!helper?.stripeAccountId || helper.stripePayoutsEnabled) return;
+    const status = await this.gw.getAccountStatus(helper.stripeAccountId);
+    if (status.payoutsEnabled) await repo.update(helper.id, { stripePayoutsEnabled: true });
+  }
+
+  async assertCanReceivePayouts(helperId: string, manager: EntityManager) {
+    const helper = await manager.getRepository(User).findOne({ where: { id: helperId } });
     if (!helper?.stripeAccountId || !helper.stripePayoutsEnabled) {
       throw new ForbiddenException({
         statusCode: 403,
         error: 'PAYOUTS_NOT_SET_UP',
-        message: 'Set up payouts in your Wallet before accepting paid tasks',
+        message: 'Set up payouts in your Wallet before accepting paid gigs',
       });
     }
   }
@@ -266,7 +277,7 @@ export class PaymentsService implements OnModuleInit {
   /** Pay the helper inside the completion transaction. Idempotent per order. */
   async payoutOrder(manager: EntityManager, order: Order): Promise<{ netCents: number; feeCents: number }> {
     if (order.paymentStatus !== OrderPaymentStatus.PAID) {
-      throw new BadRequestException('This order has not been paid');
+      throw new BadRequestException('This gig has not been paid');
     }
     if (order.chargebackAt) throw new BadRequestException(CHARGEBACK_HOLD);
     const helper = await manager.getRepository(User).findOne({ where: { id: order.helperId } });
@@ -479,9 +490,9 @@ export class PaymentsService implements OnModuleInit {
     });
     if (refundLateCancel) this.logger.warn(`Refunded late payment for cancelled order ${orderId}`);
     if (paidOrder && this.onOrderPaid) {
-      await this.onOrderPaid(paidOrder).catch((e) =>
-        this.logger.error(`onOrderPaid failed for ${orderId}: ${e.message}`),
-      );
+      // Pushes to people nearby; Stripe doesn't have to wait for them
+      const log = (e: Error) => this.logger.error(`onOrderPaid failed for ${orderId}: ${e.message}`);
+      await atMost(2000, this.onOrderPaid(paidOrder), log).catch(log);
     }
   }
 }

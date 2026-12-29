@@ -169,7 +169,7 @@ class LocationService {
     console.log(`📍 Location update: (${latitude.toFixed(6)}, ${longitude.toFixed(6)}), accuracy: ${accuracy?.toFixed(1)}m`);
 
     // Check geofencing for monitored orders
-    geofencingService.checkLocation({ latitude, longitude });
+    geofencingService.checkLocation({ latitude, longitude, accuracy });
 
     // Send location to backend via WebSocket
     websocketService.updateLocation(latitude, longitude)

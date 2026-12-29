@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, FlatList, Linking, Platform, RefreshControl, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, AppState, FlatList, Linking, Platform, RefreshControl, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { TabNavigation } from '../navigation/types';
@@ -7,6 +7,7 @@ import websocketService from '../services/websocket.service';
 import locationService, { UserLocation } from '../services/location.service';
 import geofencingService from '../services/geofencing.service';
 import api from '../services/api';
+import { isDemoAccount } from '../utils/demo';
 import { getPaymentsConfig, payForOrder, PaymentsConfig } from '../services/payments';
 import { handleEmailNotVerified } from '../utils/verifyEmail';
 import { formatDistance } from '../utils/format';
@@ -38,6 +39,8 @@ interface NearbyGig {
 const RADII = [500, 1000, 2000, 5000, 10000];
 /** Moving less than this doesn't change which gigs are near. */
 const SAME_PLACE_METERS = 25;
+/** With only approximate location allowed, phones are off by a mile or more. */
+const ROUGH_METERS = 500;
 const MAX_RADIUS = RADII[RADII.length - 1];
 
 export default function HomeScreen({ navigation }: Props) {
@@ -57,6 +60,9 @@ export default function HomeScreen({ navigation }: Props) {
   const [showPostForm, setShowPostForm] = useState(false);
   const [isPosting, setIsPosting] = useState(false);
   const [payments, setPayments] = useState<PaymentsConfig | null>(null);
+  const [isDemo, setIsDemo] = useState(false);
+  /** Counts up when the form is closed, so a gig still looking for its place isn't posted. */
+  const formClosed = useRef(0);
   const sheetDismissed = useRef<(() => void) | null>(null);
   // Only the newest search may update the list
   const latestSearch = useRef(0);
@@ -70,9 +76,14 @@ export default function HomeScreen({ navigation }: Props) {
       if (!starting.current && !locationRef.current) locate();
     };
     websocketService.on('connect', handleConnect);
+    // They may be somewhere else by now, or have allowed location in Settings
+    const appState = AppState.addEventListener('change', async (state) => {
+      if (state === 'active' && !starting.current && (await locationService.isAllowed())) locate();
+    });
 
     return () => {
       websocketService.off('connect', handleConnect);
+      appState.remove();
       // Cleanup on unmount
       locationService.stopTracking();
       websocketService.disconnect();
@@ -125,6 +136,7 @@ export default function HomeScreen({ navigation }: Props) {
   useFocusEffect(
     useCallback(() => {
       getPaymentsConfig().then(setPayments).catch(() => {});
+      isDemoAccount().then(setIsDemo);
     }, []),
   );
 
@@ -182,7 +194,12 @@ export default function HomeScreen({ navigation }: Props) {
   const handlePostGig = async (draft: GigDraft): Promise<boolean> => {
     setIsPosting(true);
     // Helpers walk to this spot, so it can't be where the phone was a while ago
+    const attempt = formClosed.current;
     const location = await locationService.getCurrentLocation();
+    if (attempt !== formClosed.current) {
+      setIsPosting(false);
+      return false;
+    }
     if (!location) {
       setIsPosting(false);
       if (currentLocation) {
@@ -307,6 +324,9 @@ export default function HomeScreen({ navigation }: Props) {
     );
   };
 
+  const takesPayment = !!payments?.enabled && !isDemo;
+  const isRough = (currentLocation?.accuracy ?? 0) > ROUGH_METERS;
+
   const ready = !!currentLocation && (isConnected || !!gigs);
 
   return (
@@ -373,20 +393,29 @@ export default function HomeScreen({ navigation }: Props) {
       <GigFormSheet
         visible={showPostForm}
         heading="Post a gig"
-        submitLabel={payments?.enabled ? 'Continue to payment' : 'Post gig'}
+        submitLabel={takesPayment ? 'Continue to payment' : 'Post gig'}
         busy={isPosting}
         rewardPlaceholder={String(payments?.enabled ? Math.max(payments.minRewardUsd, 15) : 5)}
         rewardHint={
-          payments?.enabled
+          isDemo
+            ? 'This is a practice account: no card is charged and no real money is paid.'
+            : payments?.enabled
             ? `$${payments.minRewardUsd}–$${payments.maxRewardUsd ?? 200}. You pay the reward now and it is held until the gig is done. The helper receives it minus PinGig's ${payments.platformFeePercentage}% fee.`
             : undefined
         }
-        note={currentLocation ? 'Your gig will be placed at your current location.' : undefined}
+        note={
+          !currentLocation
+            ? undefined
+            : isRough
+            ? 'PinGig only knows your approximate location, so the pin may be a mile or more off. Turn on Precise Location for PinGig in Settings, or write in the details where to meet.'
+            : 'Your gig will be placed at your current location.'
+        }
         onSubmit={handlePostGig}
         onClose={() => {
           // The next time they fill in the form it is a new gig, unless this
           // one is still on its way and may have to be sent again
           if (!isPosting) posting.current = null;
+          formClosed.current += 1;
           setShowPostForm(false);
         }}
         onDismiss={() => sheetDismissed.current?.()}

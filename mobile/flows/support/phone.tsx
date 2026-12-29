@@ -235,7 +235,8 @@ export class Phone {
 
   /** Do nothing for a moment. */
   async rest() {
-    await sleep(100);
+    await sleep(80);
+    await this.settle();
     this.checkForCrash('while waiting');
   }
 

@@ -29,6 +29,8 @@ import { PaymentIssue, PaymentsService } from '../payments/payments.service';
 import { ChatMessage } from '../chat/chat-message.entity';
 import { User } from '../users/user.entity';
 import { DemoGroup, demoGroupOf, demoGroupOfOrder } from './review-demo';
+import { MonthlyPayout } from './monthly-payout.entity';
+import { atMost } from '../common/at-most';
 import {
   BedrockDisputeJudge,
   DisputeCase,
@@ -46,6 +48,8 @@ export const DONE_RESPONSE_MS = 72 * 60 * 60 * 1000;
 /** Far longer than a review takes. */
 const AI_CLAIM_MS = 30 * 60 * 1000;
 /** Between two pieces of news in unsentTeamMail. */
+/** How long Stripe waits for push and mail before it gets its answer */
+const NEWS_WAIT_MS = 2000;
 const NEXT_NEWS = '\n\n=====\n\n';
 const CANCEL_SWEEP_MS = Number(process.env.CANCEL_SWEEP_SECONDS ?? 600) * 1000;
 /** How long both sides get to explain in the chat before the automatic review. */
@@ -231,18 +235,31 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     this.mailTeam('Dispute settled automatically', summary);
   }
 
-  /** Helpers are paid out to their bank on the 1st of each month (UTC). */
+  /**
+   * Helpers are paid out to their bank on the 1st of each month (UTC). If no
+   * server got through that day without errors, there is one more try on the
+   * first day that one runs.
+   */
   private async monthlyHelperPayouts(now = new Date()): Promise<void> {
     const month = now.toISOString().slice(0, 7);
-    if (now.getUTCDate() !== 1 || this.payoutsDoneFor === month) return;
+    if (this.payoutsDoneFor === month) return;
+    const months = this.dataSource.getRepository(MonthlyPayout);
+    const late = now.getUTCDate() !== 1;
+    if (late && (await months.existsBy({ month }))) {
+      this.payoutsDoneFor = month;
+      return;
+    }
     const { paid, failed } = await this.paymentsService.payOutHelpers(now);
-    if (failed === 0) this.payoutsDoneFor = month;
+    if (failed === 0 || late) {
+      await months.upsert({ month }, ['month']);
+      this.payoutsDoneFor = month;
+    }
     if (paid || failed) this.logger.log(`Monthly payouts ${month}: ${paid} paid, ${failed} failed`);
     if (failed && this.payoutFailuresReportedFor !== month) {
       this.payoutFailuresReportedFor = month;
       this.mailTeam(
         'Monthly payouts had errors',
-        `${failed} helper payout(s) failed for ${month}. They are retried on every sweep today. See the logs for "Monthly payout failed".`,
+        `${failed} helper payout(s) failed for ${month}. ${late ? 'Their money stays in their balance until next month.' : 'They are retried on every sweep today and once more tomorrow.'} See the logs for "Monthly payout failed".`,
       );
     }
   }
@@ -342,7 +359,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       } catch (error) {
         if (error instanceof BadRequestException && /Insufficient balance/.test(error.message)) {
           throw new BadRequestException(
-            `Insufficient balance to post this order. ${error.message.replace('Insufficient balance. ', '')}`,
+            `Insufficient balance to post this gig. ${error.message.replace('Insufficient balance. ', '')}`,
           );
         }
         throw error;
@@ -481,7 +498,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       demoGroupOfOrder(order) !== (await this.demoGroupOfUser(viewerId)) ||
       (await this.safetyService.isBlockedEitherWay(order.requesterId, viewerId))
     ) {
-      throw new NotFoundException('This order is no longer available');
+      throw new NotFoundException('This gig is no longer available');
     }
     return order;
   }
@@ -506,6 +523,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
   async acceptOrder(orderId: string, helperId: string, seen: AcceptOrderDto = {}): Promise<Order> {
     let isNew = true;
+    // Asks Stripe, so not while the gig is locked, and only if the gig is paid that way
+    if (await this.ordersRepository.existsBy({ id: orderId, paymentStatus: OrderPaymentStatus.PAID })) {
+      await this.paymentsService.refreshPayoutsEnabled(helperId);
+    }
     await this.dataSource.transaction(async (manager) => {
       // Locks the row, so of several helpers only the first gets it
       const order = await this.lockOrder(manager, orderId);
@@ -527,7 +548,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
       // Validate user is not accepting their own order
       if (order.requesterId === helperId) {
-        throw new BadRequestException('You cannot accept your own order');
+        throw new BadRequestException('You cannot accept your own gig');
       }
 
       // Older apps don't say what was on the screen
@@ -540,7 +561,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
 
       if (await this.safetyService.isBlockedEitherWay(order.requesterId, helperId, manager)) {
-        throw new BadRequestException('You cannot accept this order');
+        throw new BadRequestException('You cannot accept this gig');
       }
 
       await this.usersService.lockActiveUser(manager, helperId);
@@ -548,14 +569,14 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       if (demoGroupOfOrder(order) !== (await this.demoGroupOfUser(helperId, manager))) {
         // Demo orders are only for demo accounts of the same group, and demo
         // accounts can't take real orders. Neither side normally even sees the other.
-        throw new BadRequestException('You cannot accept this order');
+        throw new BadRequestException('You cannot accept this gig');
       }
       if (order.isDemo) {
         // No money moves for demo orders, so no payout account is needed.
       } else if (order.paymentStatus === OrderPaymentStatus.PAID) {
         await this.paymentsService.assertCanReceivePayouts(helperId, manager);
       } else if (order.paymentStatus !== OrderPaymentStatus.NOT_REQUIRED) {
-        throw new BadRequestException('This order has not been paid yet');
+        throw new BadRequestException('This gig has not been paid yet');
       }
 
       // Update order status
@@ -606,12 +627,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     // Lock the order row so two concurrent "complete" requests cannot both
     // pay the helper, and do the payment and the status change in ONE DB
     // transaction so money never moves without the order being COMPLETED.
-    await this.dataSource.transaction(async (manager) => {
+    await this.paymentsService.moneyTransaction(async (manager) => {
       const order = await this.lockOrder(manager, orderId);
 
       // Only requester can mark order as completed
       if (order.requesterId !== userId) {
-        throw new BadRequestException('Only the requester can mark this order as completed');
+        throw new BadRequestException('Only the requester can mark this gig as completed');
       }
 
       // Order must be ACCEPTED to be completed
@@ -667,7 +688,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       );
     } catch (error) {
       throw new BadRequestException(
-        `Payment failed: ${error.message}. Order cannot be completed.`,
+        `Payment failed: ${error.message}. The gig cannot be completed.`,
       );
     }
 
@@ -683,10 +704,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     await this.dataSource.transaction(async (manager) => {
       const order = await this.lockOrder(manager, orderId);
       if (order.helperId !== helperId) {
-        throw new BadRequestException('Only the helper can mark this order as done');
+        throw new BadRequestException('Only the helper can mark this gig as done');
       }
       if (order.status !== OrderStatus.ACCEPTED) {
-        throw new BadRequestException('Only an accepted order can be marked as done');
+        throw new BadRequestException('Only an accepted gig can be marked as done');
       }
       if (order.cancelDeclinedAt) {
         throw new BadRequestException('This cancellation is being settled. Contact team@pin-gig.com.');
@@ -695,7 +716,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         throw new BadRequestException('Answer the cancellation request first');
       }
       if (order.doneAt) {
-        throw new BadRequestException('You already marked this order as done');
+        throw new BadRequestException('You already marked this gig as done');
       }
       order.doneAt = new Date();
       await manager.save(Order, order);
@@ -719,7 +740,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     await this.dataSource.transaction(async (manager) => {
       const order = await this.lockOrder(manager, orderId);
       if (order.requesterId !== requesterId) {
-        throw new BadRequestException('Only the requester can report a problem with this order');
+        throw new BadRequestException('Only the requester can report a problem with this gig');
       }
       if (order.status !== OrderStatus.ACCEPTED || !order.doneAt || order.disputedAt) {
         throw new BadRequestException('There is no finished work waiting for your answer');
@@ -740,7 +761,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           orderId: order.id,
           title: order.title,
           status: 'DISPUTED',
-          message: `The requester reported a problem with "${order.title}", so payment is on hold. Explain what happened in the order chat within 24 hours; PinGig then reviews both sides and decides.`,
+          message: `The requester reported a problem with "${order.title}", so payment is on hold. Explain what happened in the chat within 24 hours; PinGig then reviews both sides and decides.`,
         },
       };
     });
@@ -780,7 +801,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             orderId: order.id,
             title: order.title,
             status: 'COMPLETED',
-            message: `Order "${order.title}" was completed automatically and the helper was paid`,
+            message: `"${order.title}" was completed automatically and the helper was paid`,
           };
           updates.push({ to: order.helperId, payload }, { to: order.requesterId, payload });
         });
@@ -882,7 +903,30 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           if (!order.chargebackAt) break;
           order.chargebackAt = null;
           if (order.status === OrderStatus.ACCEPTED) {
-            tell(order.helperId, 'ACCEPTED', `Payment for "${order.title}" is no longer on hold. You can go on with the work.`);
+            // Neither could act while the money was frozen, so the one who has to answer gets the full time again
+            const confirming = !!order.doneAt && !order.disputedAt;
+            const cancelling = !!order.cancelRequestedAt && !order.cancelDeclinedAt;
+            if (confirming) order.doneAt = new Date();
+            if (cancelling) order.cancelRequestedAt = new Date();
+            tell(
+              order.helperId,
+              cancelling ? 'CANCEL_REQUESTED' : 'ACCEPTED',
+              `Payment for "${order.title}" is no longer on hold. ` +
+                (cancelling
+                  ? "The requester still wants to cancel. If you don't respond within 48 hours, it will be cancelled and refunded."
+                  : confirming
+                    ? 'The requester has 72 hours to confirm your work.'
+                    : order.disputedAt || order.cancelDeclinedAt
+                      ? 'PinGig still has to settle this gig.'
+                      : 'You can go on with the work.'),
+            );
+            if (confirming) {
+              tell(
+                order.requesterId,
+                'DONE',
+                `Your bank finished its review of "${order.title}". Confirm the work or report a problem within 72 hours, or the helper is paid automatically.`,
+              );
+            }
           }
           if (order.stripeTransferReversalId) {
             // An error here fails the webhook, so Stripe retries it.
@@ -905,12 +949,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             : order.stripeTransferReversalId
               ? "The chargeback was lost. The helper's share had been taken back, so PinGig loses only its fee and Stripe's dispute fee. Decide whether to pay the helper for work already done."
               : 'The chargeback was lost after the helper was paid. PinGig bears the loss.';
-          if (held) close(`Order "${order.title}" was cancelled because the bank returned the payment`);
+          if (held) close(`"${order.title}" was cancelled because the bank returned the payment`);
           break;
         case 'refunded':
           // Not heard of the payment yet: Stripe may still tell us it succeeded
           if (held || order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT) {
-            close(`Order "${order.title}" has been cancelled and the reward refunded`);
+            close(`"${order.title}" has been cancelled and the reward refunded`);
           } else if (order.paymentStatus === OrderPaymentStatus.PAID_OUT) {
             mail = 'The payment was refunded in Stripe although the helper was already paid.';
           }
@@ -940,26 +984,32 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     updates.forEach((update) => this.notifyOrderUpdate(update, { email: true }));
     if (mail) {
       this.logger.warn(`PAYMENT_ISSUE ${kind} order=${found.id}`);
-      await this.sendUnsentTeamMail(found.id);
+      const { id } = found;
+      await atMost(NEWS_WAIT_MS, this.sendUnsentTeamMail(id), (e) => this.logger.error(`Team mail for ${id} failed: ${e.message}`));
     }
   }
 
   /** A repeated Stripe event changes nothing, so news that could not be mailed waits for the sweep. */
   private async sendUnsentTeamMail(id: string): Promise<void> {
-    // Locked, so that two servers don't both send it
+    // Two servers must not both send it, but the gig itself stays usable: mail can be slow
     await this.dataSource.transaction(async (manager) => {
-      const order = await this.lockOrder(manager, id);
-      const news = order.unsentTeamMail?.split(NEXT_NEWS) ?? [];
+      const [{ mine }] = await manager.query(`SELECT pg_try_advisory_xact_lock(hashtext('team-mail'), hashtext($1)) AS mine`, [id]);
+      if (!mine) return;
+      const orders = this.ordersRepository;
       try {
-        while (news.length) {
-          await this.tellTeam(news[0].split('\n')[0], news[0]);
-          news.shift();
+        for (;;) {
+          const news = (await orders.findOneBy({ id }))?.unsentTeamMail?.split(NEXT_NEWS)[0];
+          if (!news) return;
+          await this.tellTeam(news.split('\n')[0], news);
+          // More may have been added meanwhile, so only this piece goes
+          await orders.query(`UPDATE orders SET "unsentTeamMail" = NULLIF(SUBSTR("unsentTeamMail", $2::int), '') WHERE id = $1`, [
+            id,
+            [...news, ...NEXT_NEWS].length + 1,
+          ]);
         }
       } catch (error) {
         this.logger.error(`Could not mail the team about order ${id}: ${error.message}`);
       }
-      order.unsentTeamMail = news.join(NEXT_NEWS) || null;
-      await manager.save(Order, order);
     });
   }
 
@@ -976,7 +1026,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     const message =
       `Your bank returned your payout of $${(cents / 100).toFixed(2)}. The money is safe in your PinGig balance. ` +
       'Open Wallet and check your bank details; we pay it out again on the 1st of next month.';
-    await Promise.all([
+    await atMost(NEWS_WAIT_MS, Promise.all([
       this.notificationsService
         .sendToUser(helper.id, 'Payout returned', message, { type: 'PAYOUT_RETURNED' })
         .catch((error) => this.logger.error(`Payout push failed: ${error.message}`)),
@@ -984,7 +1034,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         this.mailService
           .send(helper.email, 'Your PinGig payout was returned', `Hi ${helper.name},\n\n${message}`)
           .catch((error) => this.logger.error(`Payout email failed: ${error.message}`)),
-    ]);
+    ]));
   }
 
   private tellTeam(subject: string, text: string): Promise<void> {
@@ -1008,7 +1058,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
       // Only requester can edit order
       if (order.requesterId !== userId) {
-        throw new BadRequestException('Only the requester can edit this order');
+        throw new BadRequestException('Only the requester can edit this gig');
       }
 
       // Only PENDING or CANCELLED orders can be edited
@@ -1032,7 +1082,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           updateOrderDto.rewardAmount !== undefined &&
           toCents(updateOrderDto.rewardAmount) !== toCents(order.rewardAmount)
         ) {
-          throw new BadRequestException('The reward of a paid order cannot be changed');
+          throw new BadRequestException('The reward of a paid gig cannot be changed');
         }
         if (updateOrderDto.title !== undefined) order.title = updateOrderDto.title;
         if (updateOrderDto.description !== undefined) order.description = updateOrderDto.description;
@@ -1096,22 +1146,22 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   async cancelOrder(orderId: string, userId: string): Promise<Order> {
     let notify: OrderUpdate | null = null;
 
-    await this.dataSource.transaction(async (manager) => {
+    await this.paymentsService.moneyTransaction(async (manager) => {
       const order = await this.lockOrder(manager, orderId);
 
       // Both requester and helper can cancel
       if (order.requesterId !== userId && order.helperId !== userId) {
-        throw new BadRequestException('Only the requester or helper can cancel this order');
+        throw new BadRequestException('Only the requester or helper can cancel this gig');
       }
 
       // Cannot cancel completed orders
       if (order.status === OrderStatus.COMPLETED) {
-        throw new BadRequestException('Cannot cancel a completed order');
+        throw new BadRequestException('Cannot cancel a completed gig');
       }
 
       // Already cancelled by requester
       if (order.status === OrderStatus.CANCELLED) {
-        throw new BadRequestException('Order is already cancelled');
+        throw new BadRequestException('This gig is already cancelled');
       }
 
       const isRequester = order.requesterId === userId;
@@ -1120,7 +1170,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         if (order.doneAt) {
           throw new BadRequestException(
             order.disputedAt
-              ? 'This order is being settled. Contact team@pin-gig.com.'
+              ? 'This gig is being settled. Contact team@pin-gig.com.'
               : 'Your helper says the work is done. Confirm it or report a problem instead.',
           );
         }
@@ -1165,7 +1215,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       } else {
         // Helper cancel: return to PENDING (escrow stays held)
         if (order.status === OrderStatus.PENDING) {
-          throw new BadRequestException('Order is not accepted yet');
+          throw new BadRequestException('Nobody has accepted this gig yet');
         }
         if (await this.paymentsService.helperWasPaid(order)) {
           throw new BadRequestException('The requester already paid you for this gig. Questions: team@pin-gig.com.');
@@ -1185,7 +1235,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             orderId: order.id,
             title: order.title,
             status: 'PENDING',
-            message: `Helper has withdrawn from order "${order.title}". Order is now available again.`,
+            message: `Your helper dropped out of "${order.title}". Other people can take it again.`,
           },
         };
       }
@@ -1199,7 +1249,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /** The helper's answer to a pending cancellation request. */
   async answerCancelRequest(orderId: string, helperId: string, answer: CancelAnswer): Promise<Order> {
     let notify: OrderUpdate | null = null;
-    await this.dataSource.transaction(async (manager) => {
+    await this.paymentsService.moneyTransaction(async (manager) => {
       const order = await this.lockOrder(manager, orderId);
       if (order.helperId !== helperId) {
         throw new BadRequestException('Only the helper can answer a cancellation request');
@@ -1230,7 +1280,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           orderId: order.id,
           title: order.title,
           status: 'CANCEL_DECLINED',
-          message: `Your helper declined to cancel "${order.title}". Explain what happened in the order chat within 24 hours; PinGig then reviews both sides and decides.`,
+          message: `Your helper declined to cancel "${order.title}". Explain what happened in the chat within 24 hours; PinGig then reviews both sides and decides.`,
         },
       };
     });
@@ -1245,7 +1295,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   async resolveDispute(orderId: string, outcome: 'refund' | 'payout', reason = ''): Promise<Order> {
     const order = await this.findOrderById(orderId);
     if (order.status !== OrderStatus.ACCEPTED || !(order.cancelDeclinedAt || order.disputedAt)) {
-      throw new BadRequestException('This order has no open dispute');
+      throw new BadRequestException('This gig has no open dispute');
     }
     if (outcome === 'payout') {
       await this.confirmAndPay(orderId, order.requesterId);
@@ -1253,7 +1303,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       await this.dataSource.transaction(async (manager) => {
         const locked = await this.lockOrder(manager, orderId);
         if (locked.status !== OrderStatus.ACCEPTED || !(locked.cancelDeclinedAt || locked.disputedAt)) {
-          throw new BadRequestException('This order was settled in the meantime');
+          throw new BadRequestException('This gig was settled in the meantime');
         }
         await this.refundAndCancel(manager, locked, null);
       });
@@ -1344,7 +1394,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         orderId: order.id,
         title: order.title,
         status: 'CANCELLED',
-        message: `Order "${order.title}" has been cancelled and the reward refunded`,
+        message: `"${order.title}" has been cancelled and the reward refunded`,
       },
     };
   }
@@ -1357,7 +1407,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     if (!update) return;
     this.locationGateway.sendOrderAcceptedNotification(update.to, update.payload);
     const push = this.notificationsService
-      .sendToUser(update.to, 'Order update', update.payload.message, {
+      .sendToUser(update.to, 'Gig update', update.payload.message, {
         type: 'ORDER_UPDATE',
         orderId: update.payload.orderId,
       })

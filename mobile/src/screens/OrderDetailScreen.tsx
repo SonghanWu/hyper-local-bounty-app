@@ -49,6 +49,7 @@ interface OrderDetail {
   doneAt?: string | null;
   disputedAt?: string | null;
   chargebackAt?: string | null;
+  isDemo?: boolean;
   completedAt?: string;
   requester: {
     id: string;
@@ -141,6 +142,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     return () => appState.remove();
   }, [orderId, tappedAt]);
 
+  /** Added wherever a real gig would move money. */
+  const practice = order?.isDemo ? ' This is a practice gig, so no real money moves.' : '';
+
   const handleAcceptOrder = async () => {
     if (!order) return;
 
@@ -198,7 +202,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
 
     Alert.alert(
       'Is the work done?',
-      'This releases the reward to your helper.',
+      `This releases the reward to your helper.${practice}`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -211,7 +215,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
                 // Stop geofencing monitoring
                 geofencingService.stopMonitoring(orderId);
 
-                Alert.alert('Gig completed', 'Your helper gets the reward.');
+                Alert.alert('Gig completed', `Your helper gets the reward.${practice}`);
                 await loadOrderDetail();
               }
             } catch (error: any) {
@@ -241,7 +245,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       : asksHelper
       ? 'Your helper may already be working on this, so they need to agree. If they don\'t respond within 48 hours, the gig is cancelled and you are refunded.'
       : 'This gig will be closed.';
-    Alert.alert(dropsOut ? 'Drop out of this gig?' : 'Cancel this gig?', question, [
+    Alert.alert(dropsOut ? 'Drop out of this gig?' : 'Cancel this gig?', question + practice, [
       { text: 'Keep it', style: 'cancel' },
       {
         text: dropsOut ? 'Drop out' : 'Cancel gig',
@@ -287,7 +291,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             await api.post(`/orders/${orderId}/${path}`);
           } catch (error: any) {
             failed = true;
-            showError('Error', error);
+            showError(path === 'dispute' ? 'Could not report the problem' : 'Could not mark this gig as done', error);
           }
           await loadOrderDetail({ quietly: failed });
           setIsProcessing(false);
@@ -300,7 +304,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     confirmAndPost(
       'mark-done',
       'Work finished?',
-      'We ask the requester to confirm. If they don\'t respond within 72 hours, you are paid automatically.',
+      `We ask the requester to confirm. If they don't respond within 72 hours, you are paid automatically.${practice}`,
       'Mark as done',
     );
 
@@ -317,7 +321,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     Alert.alert(
       approve ? 'Agree to cancel?' : 'Decline cancellation?',
       approve
-        ? 'The requester is refunded and you will not be paid for this gig.'
+        ? `The requester is refunded and you will not be paid for this gig.${practice}`
         : 'The gig stays open. If you can\'t agree with the requester, PinGig will settle it.',
       [
         { text: 'Back', style: 'cancel' },
@@ -332,7 +336,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
               if (approve) geofencingService.stopMonitoring(orderId);
             } catch (error: any) {
               failed = true;
-              showError('Error', error);
+              showError(approve ? 'Could not cancel this gig' : 'Could not decline', error);
             }
             await loadOrderDetail({ quietly: failed });
             setIsProcessing(false);
@@ -400,7 +404,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const canEdit =
     isRequester &&
     (order.status === 'PENDING' || (order.status === 'CANCELLED' && !isPaidOrder));
-  const canChat = (isRequester || isHelper) && order.status === 'ACCEPTED';
+  // Also afterwards: someone may have left something behind
+  const canChat =
+    (isRequester || isHelper) && !!order.helper && ['ACCEPTED', 'COMPLETED'].includes(order.status);
 
   // Convert latitude/longitude to numbers (PostgreSQL decimal returns as string)
   const latitude = typeof order.latitude === 'string' ? parseFloat(order.latitude) : order.latitude;
@@ -511,7 +517,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         {notices.map((notice) => (
           <View key={notice.title} style={[styles.notice, notice.urgent && styles.noticeUrgent]}>
             <Text style={[type.strong, notice.urgent && { color: colors.red }]}>{notice.title}</Text>
-            <Text style={[type.small, styles.noticeBody]}>{notice.body}</Text>
+            <Text style={[type.small, styles.noticeBody]}>{notice.body + practice}</Text>
           </View>
         ))}
 

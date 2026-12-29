@@ -4,6 +4,9 @@ import { Alert } from 'react-native';
 export const isLoginExpired = (error: any): boolean =>
   error?.response?.status === 401 && !!error.config?.headers?.Authorization;
 
+/** The server may have done what was asked, although its answer never came. */
+export const isAnswerLost = (error: any): boolean => !error?.response || error.response.status >= 502;
+
 /** Say what went wrong, in the server's words if it answered. */
 export function showError(title: string, error: any, fallback = 'Please try again.') {
   if (isLoginExpired(error)) return;

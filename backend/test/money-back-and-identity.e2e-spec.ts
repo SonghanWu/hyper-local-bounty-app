@@ -139,8 +139,20 @@ describe('One email address, one account', () => {
     const email = `mia.${randomUUID().slice(0, 8)}@example.org`;
     const typed = `  ${email.toUpperCase()} `;
     expect((await register({ email: typed })).status).toBe(201);
-    expect((await register({ email })).status).toBe(409);
+    expect((await register({ email, password: 'S0meoneElse' })).status).toBe(409);
     expect((await login(typed)).status).toBe(201);
+  });
+
+  it('a sign-up sent again right away is the same account; later, or once verified, the address is taken', async () => {
+    const email = `ivy.${randomUUID().slice(0, 8)}@example.org`;
+    const first = await register({ email });
+    const again = await register({ email });
+    expect([again.status, again.body.user.id]).toEqual([201, first.body.user.id]);
+    const users = h.db.getRepository(User);
+    await users.update(first.body.user.id, { createdAt: new Date(Date.now() - 16 * 60_000) });
+    expect((await register({ email })).status).toBe(409);
+    await users.update(first.body.user.id, { createdAt: new Date(), emailVerified: true });
+    expect((await register({ email })).status).toBe(409);
   });
 
   it('an older account saved with capitals can log in after a password reset', async () => {
