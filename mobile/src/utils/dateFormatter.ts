@@ -1,45 +1,10 @@
-/**
- * Shared date formatting utilities to ensure consistent timezone display across the app
- */
-
-/**
- * Format a date string consistently across the app
- * All dates are displayed in UTC to avoid timezone inconsistencies
- */
+/** The day in the phone's own time zone, e.g. "Dec 25, 2026". */
 export const formatDate = (dateString: string): string => {
   const date = new Date(dateString);
   return date.toLocaleDateString('en-US', {
-    timeZone: 'UTC',
     year: 'numeric',
     month: 'short',
     day: 'numeric',
-  });
-};
-
-/**
- * Format a date with time
- */
-export const formatDateTime = (dateString: string): string => {
-  const date = new Date(dateString);
-  return date.toLocaleString('en-US', {
-    timeZone: 'UTC',
-    year: 'numeric',
-    month: 'short',
-    day: 'numeric',
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-};
-
-/**
- * Format time only
- */
-export const formatTime = (dateString: string): string => {
-  const date = new Date(dateString);
-  return date.toLocaleTimeString('en-US', {
-    timeZone: 'UTC',
-    hour: '2-digit',
-    minute: '2-digit',
   });
 };
 

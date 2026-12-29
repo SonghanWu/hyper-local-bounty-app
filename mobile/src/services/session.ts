@@ -2,6 +2,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import geofencingService from './geofencing.service';
 import locationService from './location.service';
 import websocketService from './websocket.service';
+import notificationService from './notification.service';
 import { authApi } from './api';
 
 const INSTALLED = 'installed';
@@ -13,6 +14,7 @@ export async function clearSession() {
   websocketService.disconnect();
   await AsyncStorage.removeItem('user');
   await authApi.logout();
+  await notificationService.forgetThisPhone();
 }
 
 /**

@@ -1,4 +1,5 @@
 import Constants from 'expo-constants';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import { Platform } from 'react-native';
@@ -31,8 +32,40 @@ export async function ensureNotificationChannel(): Promise<void> {
   });
 }
 
+/** This phone's push token as the server knows it. */
+const REGISTERED = 'push_token';
+/** The same after logging out, until the server has heard of it. */
+const LOGGED_OUT = 'push_token_logged_out';
+const RETRY_MS = 15000;
+
 class NotificationService {
   private expoPushToken: string | null = null;
+  private retry?: ReturnType<typeof setTimeout>;
+
+  /** Logged out: this phone must not show that account's notifications any more. */
+  async forgetThisPhone(): Promise<void> {
+    const token = await AsyncStorage.getItem(REGISTERED);
+    if (!token) return;
+    await AsyncStorage.setItem(LOGGED_OUT, token);
+    await AsyncStorage.removeItem(REGISTERED);
+    this.finishForgetting();
+  }
+
+  /** Works without a login. Offline, it tries again until it gets through or someone logs in. */
+  async finishForgetting(): Promise<void> {
+    clearTimeout(this.retry);
+    const token = await AsyncStorage.getItem(LOGGED_OUT);
+    if (!token) return;
+    try {
+      await api.post('/auth/forget-phone', { expoPushToken: token });
+    } catch (error: any) {
+      if (!error.response || error.response.status >= 500) {
+        this.retry = setTimeout(() => this.finishForgetting(), RETRY_MS);
+        return;
+      }
+    }
+    await AsyncStorage.removeItem(LOGGED_OUT);
+  }
 
   /**
    * Register for push notifications and save token to backend
@@ -99,6 +132,10 @@ class NotificationService {
    */
   private async savePushTokenToBackend(token: string): Promise<void> {
     try {
+      // From here on the phone belongs to this login
+      clearTimeout(this.retry);
+      await AsyncStorage.removeItem(LOGGED_OUT);
+      await AsyncStorage.setItem(REGISTERED, token);
       const response = await api.post('/users/push-token', {
         expoPushToken: token,
       });

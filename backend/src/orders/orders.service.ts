@@ -102,6 +102,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     // so that is when nearby helpers get notified.
     this.paymentsService.onOrderPaid = (order) => this.notifyNearbyHelpers(order);
     this.paymentsService.onPaymentIssue = (issue) => this.handlePaymentIssue(issue);
+    this.paymentsService.onPayoutReturned = (account, cents) => this.handlePayoutReturned(account, cents);
   }
 
   onApplicationBootstrap() {
@@ -111,6 +112,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           .then(() => this.payUnansweredOrders())
           .then(() => this.monthlyHelperPayouts())
           .then(() => this.settleDisputes())
+          .then(() => this.retryTeamMails())
           .catch((error) => this.logger.error(`Order deadline sweep failed: ${error.message}`)),
       CANCEL_SWEEP_MS,
     );
@@ -206,7 +208,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     );
     const summary = `Order: ${order.id} ("${order.title}", $${order.rewardAmount})\nDecision: ${ruling.decision} (confidence ${ruling.confidence})\nReason: ${ruling.reason}${silenced ? '\nNot applied: the winner blocked the other person, who could not explain in the chat.' : ''}`;
     if (!confident) {
-      this.mailTeam(
+      // Nobody else hears of it: if this fails, the next sweep tries again
+      await this.tellTeam(
         'Dispute needs a person',
         `The automatic review could not settle this dispute.\n\n${summary}\n\nSettle it with: node dist/scripts/resolve-dispute.js ${order.id} refund|payout`,
       );
@@ -893,7 +896,16 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           break;
         case 'refund_failed':
           mail = "The refund did not reach the requester's card. Arrange another way to return the money.";
+          tell(
+            order.requesterId,
+            'REFUND_FAILED',
+            `Your refund for "${order.title}" did not reach your card. PinGig will arrange another way to return it. Questions: team@pin-gig.com.`,
+          );
           break;
+      }
+      if (mail) {
+        const news = `Payment problem: ${kind.replace(/_/g, ' ')}\n\n${mail}\n\nOrder: ${order.id}\nReward: $${order.rewardAmount}\nStripe payment: ${paymentIntentId}`;
+        order.unsentTeamMail = [order.unsentTeamMail, news].filter(Boolean).join('\n\n');
       }
       await manager.save(Order, order);
     });
@@ -904,16 +916,52 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     updates.forEach((update) => this.notifyOrderUpdate(update, { email: true }));
     if (mail) {
       this.logger.warn(`PAYMENT_ISSUE ${kind} order=${found.id}`);
-      this.mailTeam(
-        `Payment problem: ${kind.replace(/_/g, ' ')}`,
-        `${mail}\n\nOrder: ${found.id}\nReward: $${found.rewardAmount}\nStripe payment: ${paymentIntentId}`,
-      );
+      await this.sendUnsentTeamMail(found);
     }
   }
 
+  /** A repeated Stripe event changes nothing, so news that could not be mailed waits for the sweep. */
+  private async sendUnsentTeamMail({ id, unsentTeamMail }: Order): Promise<void> {
+    const [subject] = unsentTeamMail.split('\n');
+    try {
+      await this.tellTeam(subject, unsentTeamMail);
+      // Not if more news was added meanwhile
+      await this.ordersRepository.update({ id, unsentTeamMail }, { unsentTeamMail: null });
+    } catch (error) {
+      this.logger.error(`Could not mail the team about order ${id}: ${error.message}`);
+    }
+  }
+
+  async retryTeamMails(): Promise<void> {
+    const orders = await this.ordersRepository.find({ where: { unsentTeamMail: Not(IsNull()) }, take: 20 });
+    for (const order of orders) await this.sendUnsentTeamMail(order);
+  }
+
+  /** The bank sent a helper's withdrawal back, most likely because the account is closed. */
+  private async handlePayoutReturned(stripeAccountId: string, cents: number): Promise<void> {
+    const helper = await this.usersService.findByStripeAccount(stripeAccountId);
+    if (!helper) return;
+    this.logger.warn(`PAYOUT_RETURNED helper=${helper.id} cents=${cents}`);
+    const message =
+      `Your bank returned your payout of $${(cents / 100).toFixed(2)}. The money is safe in your PinGig balance. ` +
+      'Open Wallet and check your bank details; we pay it out again on the 1st of next month.';
+    await Promise.all([
+      this.notificationsService
+        .sendToUser(helper.id, 'Payout returned', message, { type: 'PAYOUT_RETURNED' })
+        .catch((error) => this.logger.error(`Payout push failed: ${error.message}`)),
+      helper.email &&
+        this.mailService
+          .send(helper.email, 'Your PinGig payout was returned', `Hi ${helper.name},\n\n${message}`)
+          .catch((error) => this.logger.error(`Payout email failed: ${error.message}`)),
+    ]);
+  }
+
+  private tellTeam(subject: string, text: string): Promise<void> {
+    return this.mailService.send(process.env.SUPPORT_EMAIL ?? 'team@pin-gig.com', `[PinGig] ${subject}`, text);
+  }
+
   private mailTeam(subject: string, text: string) {
-    this.mailService
-      .send(process.env.SUPPORT_EMAIL ?? 'team@pin-gig.com', `[PinGig] ${subject}`, text)
+    this.tellTeam(subject, text)
       .catch((error) => this.logger.error(`Could not mail the team: ${error.message}`));
   }
 

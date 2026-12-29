@@ -166,7 +166,8 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
       const config = await getPaymentsConfig().catch(() => null);
       setRealMoney(!!config?.enabled);
       if (config?.enabled) {
-        setPayouts(await getPayoutStatus().catch(() => null));
+        const status = await getPayoutStatus().catch(() => null);
+        if (status) setPayouts(status);
         const [orders, stored] = await Promise.all([
           api.get('/orders/my-orders'),
           AsyncStorage.getItem('user'),
@@ -267,15 +268,17 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
                   </Pressable>
                 </View>
                 <Text style={styles.cardStatus}>
-                  {payouts?.payoutsEnabled
+                  {!payouts
+                    ? "Couldn't check your payout setup"
+                    : payouts.payoutsEnabled
                     ? 'Ready to receive payments'
-                    : payouts?.connected
+                    : payouts.connected
                       ? 'Setup not finished'
                       : 'Not set up yet'}
                 </Text>
                 <Button
                   kind={payouts?.payoutsEnabled ? 'secondary' : 'money'}
-                  label={payouts?.payoutsEnabled ? 'Update payout details' : 'Set up payouts'}
+                  label={!payouts || payouts.payoutsEnabled ? 'Update payout details' : 'Set up payouts'}
                   onPress={startPayoutOnboarding}
                 />
               </View>

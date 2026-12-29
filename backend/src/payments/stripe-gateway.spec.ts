@@ -167,6 +167,14 @@ describe('Webhook signatures', () => {
     expect(gateway.constructWebhookEvent(Buffer.from(payload), sign()).type).toBe('payment_intent.succeeded');
   });
 
+  it('accepts the second webhook, about helpers’ own accounts, once its secret is set', () => {
+    const header = sign({ secret: 'whsec_connect' });
+    expect(() => gateway.constructWebhookEvent(Buffer.from(payload), header)).toThrow();
+    const both = new StripeGateway('sk_test_x', 'whsec_x', 'whsec_connect');
+    expect(both.constructWebhookEvent(Buffer.from(payload), header).type).toBe('payment_intent.succeeded');
+    expect(() => both.constructWebhookEvent(Buffer.from(payload), sign({ secret: 'whsec_other' }))).toThrow();
+  });
+
   it.each([
     ['no signature', undefined],
     ['a signature made with another secret', () => sign({ secret: 'whsec_other' })],

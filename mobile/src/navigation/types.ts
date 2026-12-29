@@ -17,7 +17,8 @@ export type RootStackParamList = {
   VerifyEmail: { email: string };
   /** The signed-in tabs */
   Home: NavigatorScreenParams<TabParamList> | undefined;
-  OrderDetail: { orderId: string };
+  /** tappedAt: opened from a notification, so load it again even if it is already open */
+  OrderDetail: { orderId: string; tappedAt?: number };
   Chat: { orderId: string; orderTitle: string };
 };
 

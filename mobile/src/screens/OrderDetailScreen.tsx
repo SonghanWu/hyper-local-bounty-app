@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -76,7 +76,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const [showEditForm, setShowEditForm] = useState(false);
   const shownId = useRef(orderId);
 
-  const loadOrderDetail = async ({ mayBeGone = false } = {}) => {
+  const loadOrderDetail = async ({ mayBeGone = false, quietly = false } = {}) => {
     setIsLoading(true);
     try {
       const response = await api.get(`/orders/${orderId}`);
@@ -92,7 +92,13 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       }
     } catch (error: any) {
       if (shownId.current !== orderId) return;
-      if (!mayBeGone || error.response?.status !== 404) {
+      const gone = error.response?.status === 404;
+      // Said once, even if the gig was being loaded twice
+      if (gone) shownId.current = '';
+      if (quietly && !gone) return setIsLoading(false);
+      if (gone && quietly && !mayBeGone) {
+        Alert.alert('No longer available', 'This gig was taken by someone else or cancelled.');
+      } else if (!gone || !mayBeGone) {
         showError("Couldn't load this gig", error, 'Check your connection and try again.');
       }
       if (!isLoginExpired(error)) navigation.goBack();
@@ -123,6 +129,18 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     };
   }, [orderId]);
 
+  // A lot can have happened while the app was in the background, and a tapped
+  // notification may be about the gig that is already open
+  const { tappedAt } = route.params;
+  useEffect(() => {
+    // Another gig, or the first one, is being loaded already
+    if (tappedAt && order?.id === orderId) loadOrderDetail({ quietly: true });
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active') loadOrderDetail({ quietly: true });
+    });
+    return () => appState.remove();
+  }, [orderId, tappedAt]);
+
   const handleAcceptOrder = async () => {
     if (!order) return;
 
@@ -145,7 +163,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             } else if (!handleEmailNotVerified(error, navigation)) {
               showError('Could not accept this gig', error);
               // Most likely it was taken or cancelled in the meantime
-              if (error.response?.status === 400 || error.response?.status >= 500) await loadOrderDetail({ mayBeGone: true });
+              if (error.response?.status === 400) await loadOrderDetail({ mayBeGone: true });
+              // or it went through, and only the answer was lost
+              else if (!isLoginExpired(error)) await loadOrderDetail({ quietly: true });
             }
           }
           setIsProcessing(false);
@@ -161,6 +181,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     if (result === 'paid') {
       await loadOrderDetail();
       Alert.alert('Payment received', 'Your gig will be visible to helpers in a moment.');
+    } else {
+      // It may have been cancelled or paid on another phone
+      await loadOrderDetail({ quietly: true });
     }
     setIsProcessing(false);
   };
@@ -189,7 +212,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             } catch (error: any) {
               showError('Could not complete this gig', error);
               // It may have gone through all the same
-              if (error.response && !isLoginExpired(error)) await loadOrderDetail();
+              if (!isLoginExpired(error)) await loadOrderDetail({ quietly: true });
             }
             setIsProcessing(false);
           },
@@ -231,6 +254,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             }
           } catch (error: any) {
             showError('Could not cancel this gig', error);
+            // It may have gone through all the same
+            if (!isLoginExpired(error)) await loadOrderDetail({ quietly: true, mayBeGone: dropsOut });
           }
           setIsProcessing(false);
         },
@@ -625,7 +650,7 @@ function Person({ role, name }: { role: string; name: string }) {
   return (
     <View style={styles.person}>
       <View style={styles.avatar}>
-        <Text style={styles.initial}>{name.trim().charAt(0).toUpperCase()}</Text>
+        <Text style={styles.initial}>{Array.from(name.trim())[0]?.toUpperCase()}</Text>
       </View>
       <View style={styles.fill}>
         <Text style={type.strong} numberOfLines={1}>

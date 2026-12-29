@@ -60,6 +60,7 @@ export class PaymentsService implements OnModuleInit {
   /** Hooks the orders module registers (avoids a circular import). */
   onOrderPaid?: (order: Order) => Promise<void>;
   onPaymentIssue?: (issue: PaymentIssue) => Promise<void>;
+  onPayoutReturned?: (stripeAccountId: string, cents: number) => Promise<void>;
 
   constructor(
     private readonly config: ConfigService,
@@ -95,7 +96,9 @@ export class PaymentsService implements OnModuleInit {
     if (isProd && key.startsWith('sk_test_')) {
       this.logger.warn('Production is running with a Stripe TEST key');
     }
-    this.gateway = new StripeGateway(key, webhookSecret);
+    // Events about helpers' own accounts come from a second webhook with its own secret
+    const connectSecret = this.config.get<string>('STRIPE_CONNECT_WEBHOOK_SECRET');
+    this.gateway = new StripeGateway(key, webhookSecret, connectSecret);
   }
 
   /** Exposed for tests in fake mode only. */
@@ -426,6 +429,10 @@ export class PaymentsService implements OnModuleInit {
       }
       case 'refund.failed':
         await this.reportIssue('refund_failed', event.data.object);
+        break;
+      case 'payout.failed':
+        // Without an account it is PinGig's own payout
+        if (event.account) await this.onPayoutReturned?.(event.account, (event.data.object as any).amount);
         break;
       default:
         break;

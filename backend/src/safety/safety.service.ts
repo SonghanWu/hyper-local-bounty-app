@@ -6,6 +6,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, Repository } from 'typeorm';
+import { MailService } from '../mail/mail.service';
 import { Report } from './report.entity';
 import { UserBlock } from './user-block.entity';
 import { CreateReportDto } from './dto/create-report.dto';
@@ -27,6 +28,7 @@ export class SafetyService {
     @InjectRepository(UserBlock)
     private blocksRepository: Repository<UserBlock>,
     private dataSource: DataSource,
+    private mailService: MailService,
   ) {}
 
   async createReport(reporterId: string, dto: CreateReportDto): Promise<Report> {
@@ -43,13 +45,22 @@ export class SafetyService {
       this.reportsRepository.create({ ...dto, reporterId }),
     );
 
-    // Reports are reviewed by hand for now (Apple expects action within 24h).
-    // Logged at WARN so they stand out in CloudWatch and can drive an alarm.
+    // Reports are reviewed by hand, within the 24 hours that the app promises
     this.logger.warn(
       `NEW_REPORT id=${report.id} reason=${report.reason} reporter=${reporterId} ` +
         `user=${report.reportedUserId ?? '-'} order=${report.orderId ?? '-'} ` +
         `message=${report.messageId ?? '-'}`,
     );
+    this.mailService
+      .send(
+        process.env.SUPPORT_EMAIL ?? 'team@pin-gig.com',
+        '[PinGig] New report',
+        `Someone reported content. Review it within 24 hours.\n\n` +
+          `Report: ${report.id}\nReason: ${report.reason}\nReported by: ${reporterId}\n` +
+          `User: ${report.reportedUserId ?? '-'}\nGig: ${report.orderId ?? '-'}\n` +
+          `Message: ${report.messageId ?? '-'}\n\nDetails:\n${report.details ?? '-'}`,
+      )
+      .catch((error) => this.logger.error(`Could not mail report ${report.id}: ${error.message}`));
 
     return report;
   }

@@ -49,7 +49,7 @@ export interface PaymentGateway {
 export class StripeGateway implements PaymentGateway {
   private readonly stripe: Stripe;
 
-  constructor(secretKey: string, private readonly webhookSecret: string) {
+  constructor(secretKey: string, private readonly webhookSecret: string, private readonly connectWebhookSecret?: string) {
     this.stripe = new Stripe(secretKey);
   }
 
@@ -197,7 +197,13 @@ export class StripeGateway implements PaymentGateway {
   }
 
   constructWebhookEvent(rawBody: Buffer, signature: string | undefined) {
-    return this.stripe.webhooks.constructEvent(rawBody, signature ?? '', this.webhookSecret);
+    const check = (secret: string) => this.stripe.webhooks.constructEvent(rawBody, signature ?? '', secret);
+    try {
+      return check(this.webhookSecret);
+    } catch (error) {
+      if (!this.connectWebhookSecret) throw error;
+      return check(this.connectWebhookSecret);
+    }
   }
 }
 

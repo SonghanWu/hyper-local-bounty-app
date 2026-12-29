@@ -129,6 +129,10 @@ export class Order {
   @Column('varchar', { array: true, default: () => "'{}'" })
   closedDisputeIds: string[];
 
+  // News for the PinGig team about this payment, kept until the email is out
+  @Column({ type: 'text', nullable: true })
+  unsentTeamMail: string | null;
+
   // When the automatic dispute review looked at this order (once per order).
   @Column({ type: 'timestamp', nullable: true })
   aiReviewedAt: Date | null;
@@ -152,7 +156,7 @@ export class Order {
 
   // Runs whenever an order is sent to the app
   toJSON() {
-    const { closedDisputeIds, ...rest } = this;
+    const { closedDisputeIds, unsentTeamMail, ...rest } = this;
     return rest;
   }
 }
