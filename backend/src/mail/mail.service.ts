@@ -46,6 +46,8 @@ export class MailService {
           },
         },
       }),
+      // Some callers hold a gig locked meanwhile
+      { abortSignal: AbortSignal.timeout(20_000) },
     );
   }
 }

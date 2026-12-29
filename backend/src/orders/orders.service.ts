@@ -42,6 +42,10 @@ const MAX_NEARBY_ORDERS = 200;
 export const CANCEL_RESPONSE_MS = 48 * 60 * 60 * 1000;
 /** How long a requester has to confirm or dispute finished work before it is paid. */
 export const DONE_RESPONSE_MS = 72 * 60 * 60 * 1000;
+/** Far longer than a review takes. */
+const AI_CLAIM_MS = 30 * 60 * 1000;
+/** Between two pieces of news in unsentTeamMail. */
+const NEXT_NEWS = '\n\n=====\n\n';
 const CANCEL_SWEEP_MS = Number(process.env.CANCEL_SWEEP_SECONDS ?? 600) * 1000;
 /** How long both sides get to explain in the chat before the automatic review. */
 export const AI_DISPUTE_DELAY_MS = Number(process.env.AI_DISPUTE_DELAY_HOURS ?? 24) * 60 * 60 * 1000;
@@ -122,15 +126,18 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
    * Disputes older than AI_DISPUTE_DELAY_HOURS are reviewed once by the
    * dispute judge. A confident refund or payout is carried out; anything else
    * waits for PinGig, who is emailed either way. Several servers can run this:
-   * each order is claimed with a conditional update first.
+   * each order is claimed with a conditional update first. A claim runs out,
+   * so a server that stops halfway doesn't leave the money held for good.
    */
   async settleDisputes(now = new Date()): Promise<void> {
     if (!this.disputeJudge) return;
     const cutoff = new Date(now.getTime() - AI_DISPUTE_DELAY_MS);
+    const free = '"aiReviewedAt" IS NULL AND ("aiClaimedAt" IS NULL OR "aiClaimedAt" <= :expired)';
+    const expired = new Date(now.getTime() - AI_CLAIM_MS);
     const candidates = await this.ordersRepository
       .createQueryBuilder('o')
       .where('o.status = :status', { status: OrderStatus.ACCEPTED })
-      .andWhere('o."aiReviewedAt" IS NULL')
+      .andWhere(free, { expired })
       .andWhere(
         '((o."disputedAt" IS NOT NULL AND o."disputedAt" <= :cutoff) OR (o."cancelDeclinedAt" IS NOT NULL AND o."cancelDeclinedAt" <= :cutoff AND o."doneAt" IS NULL))',
         { cutoff },
@@ -143,16 +150,19 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       const claimed = await this.ordersRepository
         .createQueryBuilder()
         .update(Order)
-        .set({ aiReviewedAt: now })
-        .where('id = :id AND "aiReviewedAt" IS NULL', { id: order.id })
+        .set({ aiClaimedAt: now })
+        .where(`id = :id AND ${free}`, { id: order.id, expired })
         .execute();
       if (!claimed.affected) continue;
       try {
         await this.settleDispute(order);
+        await this.ordersRepository.update({ id: order.id, aiClaimedAt: now }, { aiReviewedAt: now });
       } catch (error) {
         if (await this.isSettled(order.id)) continue;
         // Let a later sweep try again.
-        await this.ordersRepository.update(order.id, { aiReviewedAt: null });
+        await this.ordersRepository.update({ id: order.id, aiClaimedAt: now }, { aiClaimedAt: null });
+        // Meanwhile the bank reviews the payment, and the team has heard of that
+        if (await this.ordersRepository.existsBy({ id: order.id, chargebackAt: Not(IsNull()) })) continue;
         this.logger.error(`AI dispute review failed for order ${order.id}: ${error.message}`);
         if (!this.reportedReviewFailures.has(order.id)) {
           this.reportedReviewFailures.add(order.id);
@@ -597,7 +607,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       // Order must be ACCEPTED to be completed
       if (order.status !== OrderStatus.ACCEPTED) {
         throw new BadRequestException(
-          `Order must be ACCEPTED to be completed. Current status: ${order.status}`,
+          order.status === OrderStatus.COMPLETED
+            ? 'This gig is already completed.'
+            : order.status === OrderStatus.CANCELLED
+              ? 'This gig was cancelled.'
+              : 'Nobody has accepted this gig yet.',
         );
       }
 
@@ -905,7 +919,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
       if (mail) {
         const news = `Payment problem: ${kind.replace(/_/g, ' ')}\n\n${mail}\n\nOrder: ${order.id}\nReward: $${order.rewardAmount}\nStripe payment: ${paymentIntentId}`;
-        order.unsentTeamMail = [order.unsentTeamMail, news].filter(Boolean).join('\n\n');
+        order.unsentTeamMail = [order.unsentTeamMail, news].filter(Boolean).join(NEXT_NEWS);
       }
       await manager.save(Order, order);
     });
@@ -916,25 +930,32 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     updates.forEach((update) => this.notifyOrderUpdate(update, { email: true }));
     if (mail) {
       this.logger.warn(`PAYMENT_ISSUE ${kind} order=${found.id}`);
-      await this.sendUnsentTeamMail(found);
+      await this.sendUnsentTeamMail(found.id);
     }
   }
 
   /** A repeated Stripe event changes nothing, so news that could not be mailed waits for the sweep. */
-  private async sendUnsentTeamMail({ id, unsentTeamMail }: Order): Promise<void> {
-    const [subject] = unsentTeamMail.split('\n');
-    try {
-      await this.tellTeam(subject, unsentTeamMail);
-      // Not if more news was added meanwhile
-      await this.ordersRepository.update({ id, unsentTeamMail }, { unsentTeamMail: null });
-    } catch (error) {
-      this.logger.error(`Could not mail the team about order ${id}: ${error.message}`);
-    }
+  private async sendUnsentTeamMail(id: string): Promise<void> {
+    // Locked, so that two servers don't both send it
+    await this.dataSource.transaction(async (manager) => {
+      const order = await this.lockOrder(manager, id);
+      const news = order.unsentTeamMail?.split(NEXT_NEWS) ?? [];
+      try {
+        while (news.length) {
+          await this.tellTeam(news[0].split('\n')[0], news[0]);
+          news.shift();
+        }
+      } catch (error) {
+        this.logger.error(`Could not mail the team about order ${id}: ${error.message}`);
+      }
+      order.unsentTeamMail = news.join(NEXT_NEWS) || null;
+      await manager.save(Order, order);
+    });
   }
 
   async retryTeamMails(): Promise<void> {
     const orders = await this.ordersRepository.find({ where: { unsentTeamMail: Not(IsNull()) }, take: 20 });
-    for (const order of orders) await this.sendUnsentTeamMail(order);
+    for (const { id } of orders) await this.sendUnsentTeamMail(id);
   }
 
   /** The bank sent a helper's withdrawal back, most likely because the account is closed. */
@@ -1045,6 +1066,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         order.doneAt = null;
         order.disputedAt = null;
         order.aiReviewedAt = null;
+        order.aiClaimedAt = null;
       }
       if (updateOrderDto.title !== undefined) {
         order.title = updateOrderDto.title;

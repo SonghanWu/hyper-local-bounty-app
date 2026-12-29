@@ -1,6 +1,14 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
-import { createClient, RedisClientType } from 'redis';
+import { createClient, RedisClientOptions, RedisClientType } from 'redis';
+
+export const redisOptions = (config: ConfigService): RedisClientOptions => ({
+  socket: {
+    host: config.get<string>('REDIS_HOST', 'localhost'),
+    port: config.get<number>('REDIS_PORT', 6379),
+    tls: config.get<string>('NODE_ENV') === 'production',
+  } as RedisClientOptions['socket'],
+});
 
 @Injectable()
 export class RedisService implements OnModuleInit, OnModuleDestroy {
@@ -9,14 +17,7 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   constructor(private configService: ConfigService) {}
 
   async onModuleInit() {
-    const isProduction = this.configService.get<string>('NODE_ENV') === 'production';
-    this.client = createClient({
-      socket: {
-        host: this.configService.get<string>('REDIS_HOST', 'localhost'),
-        port: this.configService.get<number>('REDIS_PORT', 6379),
-        tls: isProduction,
-      },
-    });
+    this.client = createClient(redisOptions(this.configService)) as RedisClientType;
 
     this.client.on('error', (err) => console.error('Redis Client Error', err));
     await this.client.connect();

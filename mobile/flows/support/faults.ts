@@ -17,6 +17,7 @@ export class Faulty {
   private lastRequest = 0;
   private live = 0;
   private readonly links = new Set<Socket>();
+  private readonly pairs = new Map<Socket, Socket>();
   private readonly server = http.createServer((request, response) => this.handle(request, response));
 
   static async start() {
@@ -38,6 +39,11 @@ export class Faulty {
 
   restore() {
     this.down = false;
+  }
+
+  /** The live connections still carry what the phone sends, and nothing comes back. */
+  deafen() {
+    for (const [phone, backend] of this.pairs) backend.unpipe(phone);
   }
 
   stop() {
@@ -109,6 +115,8 @@ export class Faulty {
       backend.write(`${request.method} ${request.url} HTTP/1.1\r\n${headers}\r\n`);
       backend.write(head);
       link.pipe(backend).pipe(link);
+      this.pairs.set(link, backend);
+      link.once('close', () => this.pairs.delete(link));
       this.live += 1;
       link.once('close', () => (this.live -= 1));
     });

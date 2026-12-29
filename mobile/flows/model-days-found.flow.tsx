@@ -3,7 +3,7 @@
  */
 import { phoneFor, type Phone } from './support';
 import { Faulty } from './support/faults';
-import { accept, newcomer, openMyGig, openNearbyGig, postGig, somewhere } from './support/people';
+import { accept, emailFor, logIn, newcomer, openMyGig, openNearbyGig, postGig, somewhere } from './support/people';
 
 let link: Faulty;
 beforeEach(async () => {
@@ -73,4 +73,33 @@ test('reporting a problem without a signal leaves the requester on the gig, read
 
   expect(bo.hasButton('Report a problem')).toBe(true);
   expect(told).toHaveLength(1);
+});
+
+// The other phone shows the gig as it was, and nothing tells it about your own taps
+
+test('confirming again on a second phone says what happened in plain words', async () => {
+  const location = somewhere();
+  const email = emailFor('Ann');
+  const ann = await newcomer(phoneFor('Ann'), location, email);
+  const bo = await newcomer(phoneFor('Bo'), location);
+  await postGig(ann, 'Stack the chairs');
+  await openNearbyGig(bo, 'Stack the chairs');
+  await accept(bo);
+
+  const tablet = phoneFor('Ann');
+  tablet.device.location = { ...location };
+  await tablet.openApp();
+  await logIn(tablet, email);
+  await openMyGig(tablet, 'Stack the chairs');
+  await openMyGig(ann, 'Stack the chairs');
+  await ann.tap("Confirm it's done");
+  await ann.answer('Is the work done?', 'Complete');
+  await ann.answer('Gig completed');
+
+  await tablet.tap("Confirm it's done");
+  await tablet.answer('Is the work done?', 'Complete');
+  const told = await tablet.answer('Could not complete this gig');
+
+  await tablet.sees('Completed');
+  expect(told.message).toBe('This gig is already completed.');
 });

@@ -56,9 +56,10 @@ export default function App() {
     const orderId = tappedOrder.current;
     if (!orderId || !navigationRef.isReady()) return;
     tappedOrder.current = null;
+    // pop: back to an open gig page rather than a second one on top.
     // Not from the sign-in screens: there is nobody to show it to
     if (navigationRef.getRootState().routes[0].name === 'Home') {
-      navigationRef.navigate('OrderDetail', { orderId, tappedAt: Date.now() });
+      navigationRef.navigate('OrderDetail', { orderId, tappedAt: Date.now() }, { pop: true });
     }
   };
 

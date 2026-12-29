@@ -230,7 +230,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     const question = givesUp
       ? 'The requester is refunded and you will not be paid for this gig.'
       : dropsOut
-      ? "You won't be paid, and the gig opens again for other helpers."
+      ? order.chargebackAt
+        ? "You won't be paid, and the gig is cancelled."
+        : "You won't be paid, and the gig opens again for other helpers."
       : asksHelper
       ? 'Your helper may already be working on this, so they need to agree. If they don\'t respond within 48 hours, the gig is cancelled and you are refunded.'
       : 'This gig will be closed.';

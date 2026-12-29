@@ -1,5 +1,6 @@
 import { BadRequestException, ValidationError, ValidationPipe } from '@nestjs/common';
 import { NestExpressApplication } from '@nestjs/platform-express';
+import { RedisIoAdapter } from './redis/redis-io.adapter';
 import { StripNulPipe } from './common/strip-nul.pipe';
 
 /** One readable string: the app shows `message` in a native alert, which can't take an array. */
@@ -15,6 +16,7 @@ function validationMessage(errors: ValidationError[]): string {
 /** Everything a request passes through before a controller. Shared with the tests. */
 export function configureApp(app: NestExpressApplication) {
   app.disable('x-powered-by');
+  app.useWebSocketAdapter(new RedisIoAdapter(app));
 
   // Enable CORS for mobile app
   app.enableCors({

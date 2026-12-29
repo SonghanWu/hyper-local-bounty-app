@@ -102,24 +102,24 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     }
   }
 
-  /**
-   * Send an event to the current participants in a room. A helper who withdrew
-   * may still have a socket in it, so those sockets are removed first.
-   */
-  private async emitToParticipants(
+  /** Everyone has a room of their own per gig, so a helper who dropped out no longer hears anything. */
+  private room(orderId: string, userId: string) {
+    return `chat:${orderId}:${userId}`;
+  }
+
+  /** On whichever server they are. */
+  private emitToParticipants(
     orderId: string,
     participants: string[],
     event: string,
     payload: unknown,
     exceptSocketId?: string,
   ) {
-    for (const socket of await this.server.in(orderId).fetchSockets()) {
-      if (!participants.includes(socket.data.userId)) {
-        socket.leave(orderId);
-      } else if (socket.id !== exceptSocketId) {
-        socket.emit(event, payload);
-      }
-    }
+    const rooms = participants.filter(Boolean).map((userId) => this.room(orderId, userId));
+    this.server
+      .to(rooms)
+      .except(exceptSocketId ?? [])
+      .emit(event, payload);
   }
 
   /**
@@ -149,7 +149,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
       }
 
       // Join the room
-      client.join(orderId);
+      client.join(this.room(orderId, userId));
       console.log(`💬 User ${userId} joined chat room ${orderId}`);
 
       return {
@@ -179,7 +179,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     const { orderId } = data ?? ({} as any);
 
     try {
-      client.leave(orderId);
+      client.leave(this.room(orderId, userId));
       console.log(`👋 User ${userId} left chat room ${orderId}`);
 
       return {
@@ -239,7 +239,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
 
       const participants = (await this.chatService.getParticipants(orderId, userId)) ?? [];
       const sender = await this.usersService.findById(userId);
-      await this.emitToParticipants(orderId, participants, 'new_message', {
+      this.emitToParticipants(orderId, participants, 'new_message', {
         id: savedMessage.id,
         orderId: savedMessage.orderId,
         senderId: savedMessage.senderId,
@@ -283,7 +283,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
         return { error: 'You do not have access to this chat' };
       }
       if (await this.chatService.isBlocked(participants)) return { success: true };
-      await this.emitToParticipants(
+      this.emitToParticipants(
         orderId,
         participants,
         'user_typing',

@@ -46,7 +46,10 @@ module.exports = async () => {
     // The judge steps in after about four seconds instead of a day
     AI_DISPUTE_DELAY_HOURS: '0.001',
     CANCEL_SWEEP_SECONDS: '1',
+    // A test writes a date here to bring the monthly payouts on (month-end.js)
+    FLOW_MONTH_FILE: path.join(os.tmpdir(), `pingig-flow-month-${PORT}`),
   };
+  fs.rmSync(env.FLOW_MONTH_FILE, { force: true });
   Object.assign(process.env, env);
 
   const { Client } = require(path.join(BACKEND, 'node_modules/pg'));
@@ -72,7 +75,7 @@ module.exports = async () => {
   // The log is also the test inbox: MAIL_DRIVER=log prints every mail there
   const log = path.join(os.tmpdir(), `pingig-flow-backend-${PORT}.log`);
   const out = fs.openSync(log, 'w');
-  const server = spawn('node', [main], { cwd: BACKEND, env, stdio: ['ignore', out, out] });
+  const server = spawn('node', ['-r', path.join(__dirname, 'month-end.js'), main], { cwd: BACKEND, env, stdio: ['ignore', out, out] });
   globalThis.__FLOW_BACKEND__ = server;
   process.on('exit', () => server.kill());
   process.env.FLOW_URL = url;
