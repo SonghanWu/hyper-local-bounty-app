@@ -1,4 +1,5 @@
 import type { Socket } from 'socket.io-client';
+import { uuid } from '../utils/uuid';
 
 const SEND_TIMEOUT_MS = 10000;
 const CONNECT_TIMEOUT_MS = 5000;
@@ -49,6 +50,11 @@ export class ChatOutbox {
     });
   }
 
+  /** The message is in the chat, even if the answer to sending it got lost. */
+  arrived(id: string) {
+    this.waiting.find((message) => message.id === id)?.finish({ status: 'sent' });
+  }
+
   private flush() {
     if (!this.socket.connected) return;
     for (const message of this.waiting.filter((each) => !each.onItsWay)) {
@@ -63,8 +69,4 @@ export class ChatOutbox {
       );
     }
   }
-}
-
-function uuid() {
-  return 'xxxxxxxx-xxxx-4xxx-8xxx-xxxxxxxxxxxx'.replace(/x/g, () => Math.floor(Math.random() * 16).toString(16));
 }

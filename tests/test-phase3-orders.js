@@ -191,31 +191,22 @@ async function testAcceptOrder() {
   }
 }
 
-// Test 5: Concurrent Accept (should fail)
-async function testConcurrentAccept() {
-  log('\n--- Test 5: Concurrent Accept Prevention ---', 'yellow');
+// Test 5: The same helper accepts again, as after a lost answer. That another
+// helper is refused is tested in backend/test (order-states).
+async function testAcceptAgain() {
+  log('\n--- Test 5: Accepting Again Changes Nothing ---', 'yellow');
 
+  const auth = { headers: { Authorization: `Bearer ${helperToken}` } };
   try {
-    // Try to accept already accepted order
-    await axios.post(
-      `${API_URL}/orders/${testOrderId}/accept`,
-      {},
-      {
-        headers: { Authorization: `Bearer ${helperToken}` },
-      }
-    );
-
-    log('✗ Concurrent accept should have been prevented', 'red');
-    return false;
+    const before = (await axios.get(`${API_URL}/orders/${testOrderId}`, auth)).data.order;
+    await axios.post(`${API_URL}/orders/${testOrderId}/accept`, {}, auth);
+    const after = (await axios.get(`${API_URL}/orders/${testOrderId}`, auth)).data.order;
+    const same = after.status === 'ACCEPTED' && after.acceptedAt === before.acceptedAt;
+    log(same ? '✓ Still accepted, nothing changed' : '✗ Accepting again changed the order', same ? 'green' : 'red');
+    return same;
   } catch (error) {
-    if (error.response?.status === 400) {
-      log('✓ Concurrent accept prevented successfully', 'green');
-      log(`  Message: ${error.response.data.message}`, 'cyan');
-      return true;
-    } else {
-      log(`✗ Unexpected error: ${error.message}`, 'red');
-      return false;
-    }
+    log(`✗ Unexpected error: ${error.response?.data?.message || error.message}`, 'red');
+    return false;
   }
 }
 
@@ -498,7 +489,7 @@ async function runTests() {
     testGetNearbyOrders,
     testGetOrderById,
     testAcceptOrder,
-    testConcurrentAccept,
+    testAcceptAgain,
     testGetMyOrders,
     testEditOrderWhileAccepted,
     testHelperCancel,

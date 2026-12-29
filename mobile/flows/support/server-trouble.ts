@@ -1,0 +1,117 @@
+import http from 'http';
+import net, { type AddressInfo, type Socket } from 'net';
+
+interface Fault {
+  /** Matched against "POST /orders". */
+  route: RegExp;
+  status?: number;
+  /** Do what was asked first, then answer badly: a gateway that gave up too early. */
+  afterDoingIt?: boolean;
+  /** Answer properly, this much later. */
+  delayMs?: number;
+  times: number;
+}
+
+const PAGES: Record<number, [string, string]> = {
+  429: ['application/json', '{"statusCode":429,"message":"Too many attempts. Try again in 15 minutes."}'],
+  500: ['application/json', '{"statusCode":500,"message":"Internal server error"}'],
+  502: ['text/html', '<html><head><title>502 Bad Gateway</title></head><body>502 Bad Gateway</body></html>'],
+};
+
+/** A load balancer in front of the backend, for the days the server has trouble. */
+export class ServerTrouble {
+  private faults: Fault[] = [];
+  private restarting = false;
+  private readonly links = new Set<Socket>();
+  private readonly server = http.createServer((request, response) => this.handle(request, response));
+  /** Faults met so far, so a test knows its trouble really happened. */
+  hits = 0;
+
+  static async start() {
+    const trouble = new ServerTrouble();
+    trouble.server.on('connection', (link) => trouble.track(link));
+    trouble.server.on('upgrade', (request, link, head) => trouble.upgrade(request, link as Socket, head));
+    await new Promise<void>((resolve) => trouble.server.listen(0, '127.0.0.1', resolve));
+    return trouble;
+  }
+
+  get url() {
+    return `http://localhost:${(this.server.address() as AddressInfo).port}`;
+  }
+
+  /** The next request (or `times` requests) to this route goes wrong. */
+  on(route: RegExp, fault: Partial<Omit<Fault, 'route'>>) {
+    this.faults.push({ route, times: 1, ...fault });
+  }
+
+  /** A new version is being rolled out: every connection drops, then only 502s for a while. */
+  async restart(ms: number) {
+    this.restarting = true;
+    for (const link of this.links) link.destroy();
+    await new Promise((resolve) => setTimeout(resolve, ms));
+    this.restarting = false;
+  }
+
+  stop() {
+    for (const link of this.links) link.destroy();
+    this.server.close();
+  }
+
+  private get port() {
+    return Number(new URL(process.env.FLOW_URL!).port);
+  }
+
+  private track(link: Socket) {
+    this.links.add(link);
+    link.on('error', () => undefined);
+    link.on('close', () => this.links.delete(link));
+  }
+
+  private handle(request: http.IncomingMessage, response: http.ServerResponse) {
+    const fail = (status: number) => {
+      const [type, body] = PAGES[status];
+      response.writeHead(status, { 'Content-Type': type }).end(body);
+    };
+    if (this.restarting) return fail(502);
+    const fault = this.faults.find((f) => f.times > 0 && f.route.test(`${request.method} ${request.url}`));
+    if (fault) {
+      fault.times -= 1;
+      this.hits += 1;
+      if (fault.status && !fault.afterDoingIt) {
+        request.resume();
+        return void request.on('end', () => fail(fault.status!));
+      }
+    }
+    const options = { port: this.port, path: request.url, method: request.method, headers: request.headers };
+    const forward = http.request(options, (answer) => {
+      if (fault?.status) {
+        answer.resume();
+        return void answer.on('end', () => fail(fault.status!));
+      }
+      setTimeout(() => {
+        if (response.destroyed) return void answer.resume();
+        response.writeHead(answer.statusCode!, answer.headers);
+        answer.pipe(response);
+      }, fault?.delayMs ?? 0);
+    });
+    forward.on('error', () => response.destroy());
+    request.pipe(forward);
+  }
+
+  private upgrade(request: http.IncomingMessage, link: Socket, head: Buffer) {
+    this.track(link);
+    if (this.restarting) return void link.destroy();
+    const backend = net.connect(this.port, 'localhost', () => {
+      const headers = request.rawHeaders.reduce(
+        (all, part, i) => all + part + (i % 2 ? '\r\n' : ': '),
+        '',
+      );
+      backend.write(`${request.method} ${request.url} HTTP/1.1\r\n${headers}\r\n`);
+      backend.write(head);
+      link.pipe(backend).pipe(link);
+    });
+    this.track(backend);
+    link.on('close', () => backend.destroy());
+    backend.on('close', () => link.destroy());
+  }
+}

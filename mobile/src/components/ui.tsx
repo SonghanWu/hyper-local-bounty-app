@@ -34,6 +34,7 @@ export function Button({
   loading = false,
   disabled = false,
   style,
+  accessibilityLabel = label,
 }: {
   label: string;
   onPress: () => void;
@@ -42,12 +43,14 @@ export function Button({
   loading?: boolean;
   disabled?: boolean;
   style?: StyleProp<ViewStyle>;
+  /** Where the label alone doesn't say what it is about. */
+  accessibilityLabel?: string;
 }) {
   const { background, text } = BUTTON_COLORS[kind];
   return (
     <Pressable
       accessibilityRole="button"
-      accessibilityLabel={label}
+      accessibilityLabel={accessibilityLabel}
       accessibilityState={{ disabled: disabled || loading, busy: loading }}
       onPress={onPress}
       disabled={disabled || loading}
@@ -112,7 +115,7 @@ export function Field({
         {secret && (
           <Pressable
             accessibilityRole="button"
-            accessibilityLabel={revealed ? 'Hide password' : 'Show password'}
+            accessibilityLabel={`${revealed ? 'Hide' : 'Show'} ${label.toLowerCase()}`}
             onPress={() => setRevealed(!revealed)}
             style={styles.reveal}
           >

@@ -191,6 +191,16 @@ export class Phone {
     return (await api.get('/orders/my-orders')).data.orders;
   }
 
+  /** Ask the server as this person, to set the scene without an hour of tapping. */
+  async call(method: 'get' | 'post', url: string, data?: object): Promise<Record<string, any>> {
+    return (await api.request({ method, url, data })).data;
+  }
+
+  /** Every element on the front screen, as a screen reader would come across them. */
+  elements() {
+    return this.nodes();
+  }
+
   // ── Doing ────────────────────────────────────────────────────────────
 
   async tap(label: Match, { times = 1 } = {}) {
@@ -326,6 +336,35 @@ export class Phone {
     const position = { coords: { ...location, accuracy: 5 }, timestamp: Date.now() };
     device.watchers.forEach((watcher) => watcher(position));
     await this.settle();
+  }
+
+  /**
+   * Flick through a long list from where it starts and note each line like this,
+   * once. A real list only keeps what is near the screen.
+   */
+  async readThrough(pattern: RegExp): Promise<string[]> {
+    const size = { width: 390, height: 700 };
+    const read = new Set<string>();
+    const look = () => this.lines().forEach((line) => pattern.test(line) && read.add(line));
+    const scrollTo = async (y: number) => {
+      const list = this.nodes().find((n) => isA(n, 'RCTScrollView') && n.props.onScroll);
+      if (!list) throw new Error(`${this.owner} has nothing to scroll here`);
+      const contentSize = { width: size.width, height: Math.max(y, 0) + 2 * size.height };
+      list.props.onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, ...size } } });
+      list.props.onContentSizeChange?.(contentSize.width, contentSize.height);
+      list.props.onScroll({
+        nativeEvent: { layoutMeasurement: size, contentSize, contentOffset: { x: 0, y } },
+        timeStamp: Date.now(),
+      });
+      await this.settle();
+      // Cells are filled in a few at a time
+      await sleep(80);
+      look();
+    };
+    look();
+    for (let y = 0; y <= 12_000; y += size.height / 2) await scrollTo(y);
+    await scrollTo(0);
+    return [...read];
   }
 
   async pullToRefresh() {

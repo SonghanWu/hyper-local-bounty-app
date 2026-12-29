@@ -38,6 +38,17 @@ it('sends again, once and in order, what was on its way when the connection brok
   expect(socket.sent).toHaveLength(5);
 });
 
+it('takes a message that shows up in the chat as sent, though its answer was lost', async () => {
+  const socket = fakeSocket(true);
+  const outbox = new ChatOutbox(socket as any, 'gig');
+  const result = outbox.send('hello');
+  socket.change('disconnect');
+  outbox.arrived(socket.sent[0].id);
+  expect(await result).toEqual({ status: 'sent' });
+  socket.change('connect');
+  expect(socket.sent).toHaveLength(1);
+});
+
 it('gives up on a message that never left, and does not send it later', async () => {
   const socket = fakeSocket(false);
   const result = new ChatOutbox(socket as any, 'gig').send('hello');

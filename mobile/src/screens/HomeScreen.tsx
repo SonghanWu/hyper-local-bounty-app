@@ -15,7 +15,8 @@ import { formatRelativeTime } from '../utils/dateFormatter';
 import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
 import { Button, Choices, GigRow, Loading, Message } from '../components/ui';
 import { colors, type } from '../theme';
-import { isLoginExpired } from '../utils/showError';
+import { isLoginExpired, showError } from '../utils/showError';
+import { uuid } from '../utils/uuid';
 
 interface Props {
   navigation: TabNavigation;
@@ -58,6 +59,7 @@ export default function HomeScreen({ navigation }: Props) {
   const sheetDismissed = useRef<(() => void) | null>(null);
   // Only the newest search may update the list
   const latestSearch = useRef(0);
+  const posting = useRef<{ content: string; id: string } | null>(null);
 
   useEffect(() => {
     start();
@@ -191,7 +193,11 @@ export default function HomeScreen({ navigation }: Props) {
     }
 
     try {
+      // The same gig again after a lost answer keeps its id, so it is posted once
+      const content = JSON.stringify(draft);
+      if (posting.current?.content !== content) posting.current = { content, id: uuid() };
       const response = await api.post('/orders', {
+        id: posting.current.id,
         ...draft,
         latitude: location.latitude,
         longitude: location.longitude,
@@ -199,6 +205,7 @@ export default function HomeScreen({ navigation }: Props) {
 
       if (response.data.success) {
         const createdOrder = response.data.order;
+        posting.current = null;
 
         // Start geofencing monitoring for requester
         geofencingService.startMonitoring(
@@ -234,14 +241,12 @@ export default function HomeScreen({ navigation }: Props) {
         return false;
       }
       console.error('Post order error:', error);
-      const errorMessage = error.response?.data?.message || error.message || 'Could not post your gig';
-
-      // Use friendlier title for insufficient balance
-      if (errorMessage.includes('Insufficient balance')) {
-        Alert.alert('Insufficient Balance', errorMessage);
-      } else {
-        Alert.alert('Could not post your gig', errorMessage);
-      }
+      const lacksBalance = /Insufficient balance/.test(error.response?.data?.message);
+      showError(
+        lacksBalance ? 'Insufficient Balance' : 'Could not post your gig',
+        error,
+        'Check your connection and try again.',
+      );
     }
     setIsPosting(false);
     return false;

@@ -58,7 +58,7 @@ test('chat: nothing is lost in a tunnel, however long it is', async () => {
   await ben.sees('Hello');
 
   network.cut();
-  await sleep(200);
+  await sleep(1500); // until Ann's phone has noticed
   await chat(ben, 'I am at the door');
   await chat(ann, 'Which floor?');
   await ann.answer('Message not sent');

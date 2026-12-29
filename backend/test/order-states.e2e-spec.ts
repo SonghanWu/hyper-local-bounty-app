@@ -128,7 +128,9 @@ const HAS_HELPER = (state: State) => state !== 'unpaid' && state !== 'open';
 
 for (const state of Object.keys(STATES) as State[]) {
   const roles: Role[] = ['requester', ...(HAS_HELPER(state) ? (['helper'] as const) : []), 'stranger', 'blocked', 'unverified', 'without payouts'];
-  if (HAS_HELPER(state)) ALLOWED[state].helper = Object.assign(ALLOWED[state].helper ?? {}, { view: LOOKS_ONLY, 'read the chat': LOOKS_ONLY });
+  // Accepting again is a retry after a lost answer: they already have it
+  const retry = !['unpaid', 'open', 'completed', 'cancelled'].includes(state) && { accept: LOOKS_ONLY };
+  if (HAS_HELPER(state)) ALLOWED[state].helper = Object.assign(ALLOWED[state].helper ?? {}, { view: LOOKS_ONLY, 'read the chat': LOOKS_ONLY, ...retry });
 
   describe(`A gig that is ${state}`, () => {
     describe.each(roles)('%s', (role) => {

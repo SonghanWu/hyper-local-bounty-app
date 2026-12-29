@@ -6,6 +6,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import { authApi } from '../services/api';
+import notificationService from '../services/notification.service';
 import { openLink, PRIVACY_URL, TERMS_URL } from '../utils/links';
 import { Button, Field, FormError } from '../components/ui';
 import { colors, fonts, type } from '../theme';
@@ -65,6 +66,10 @@ export default function RegisterScreen({ navigation }: Props) {
 
       // Save user info to AsyncStorage (token is already saved by api.ts in SecureStore)
       await AsyncStorage.setItem('user', JSON.stringify(response.user));
+
+      notificationService.registerForPushNotifications().catch((error) => {
+        console.error('Failed to register for push notifications:', error);
+      });
 
       // Ask for the code we just emailed
       navigation.reset({

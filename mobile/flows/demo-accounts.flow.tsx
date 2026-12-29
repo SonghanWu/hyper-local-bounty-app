@@ -164,7 +164,7 @@ test('a block on a shared account can be undone, as the app promises', async () 
   const next = await sameAccount('Yan', 'team+tester5@pin-gig.com', spot);
   await next.tap('Profile');
   await next.sees('Blocked people');
-  await next.tap('Unblock');
+  await next.tap(/^Unblock /);
   await next.answer('Unblock Zed?', 'Unblock');
   await next.doesNotSee('Blocked people');
 });

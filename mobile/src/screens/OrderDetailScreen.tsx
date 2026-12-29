@@ -60,6 +60,8 @@ interface OrderDetail {
     name: string;
     email: string;
   };
+  /** Someone who wrote to the requester and then dropped out. */
+  lastHelper?: { id: string; name: string } | null;
 }
 
 export default function OrderDetailScreen({ navigation, route }: Props) {
@@ -143,7 +145,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             } else if (!handleEmailNotVerified(error, navigation)) {
               showError('Could not accept this gig', error);
               // Most likely it was taken or cancelled in the meantime
-              if (error.response?.status === 400) await loadOrderDetail({ mayBeGone: true });
+              if (error.response?.status === 400 || error.response?.status >= 500) await loadOrderDetail({ mayBeGone: true });
             }
           }
           setIsProcessing(false);
@@ -186,6 +188,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
               }
             } catch (error: any) {
               showError('Could not complete this gig', error);
+              // It may have gone through all the same
+              if (error.response && !isLoginExpired(error)) await loadOrderDetail();
             }
             setIsProcessing(false);
           },
@@ -365,7 +369,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const latitude = typeof order.latitude === 'string' ? parseFloat(order.latitude) : order.latitude;
   const longitude = typeof order.longitude === 'string' ? parseFloat(order.longitude) : order.longitude;
 
-  const other = isRequester ? order.helper : order.requester;
+  const other = isRequester ? (order.helper ?? order.lastHelper) : order.requester;
   const helperEarns = payments
     ? `$${helperShare(Number(order.rewardAmount), payments.platformFeePercentage).toFixed(2)}`
     : null;
@@ -438,21 +442,23 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
               <StatusPill status={order.status} paymentStatus={order.paymentStatus} />
             </View>
             {/* Report / block menu (App Store guideline 1.2) */}
-            <Pressable
-              onPress={() =>
-                showSafetyMenu({
-                  userId: other?.id,
-                  userName: other?.name,
-                  orderId: order.id,
-                  onBlocked: () => navigation.goBack(),
-                })
-              }
-              accessibilityRole="button"
-              accessibilityLabel="Report or block"
-              style={styles.more}
-            >
-              <Ionicons name="ellipsis-horizontal" size={22} color={colors.navy} />
-            </Pressable>
+            {other && (
+              <Pressable
+                onPress={() =>
+                  showSafetyMenu({
+                    userId: other.id,
+                    userName: other.name,
+                    orderId: order.id,
+                    onBlocked: () => navigation.goBack(),
+                  })
+                }
+                accessibilityRole="button"
+                accessibilityLabel="Report or block"
+                style={styles.more}
+              >
+                <Ionicons name="ellipsis-horizontal" size={22} color={colors.navy} />
+              </Pressable>
+            )}
           </View>
           <View style={styles.titleRow}>
             <Text style={[type.title, styles.fill]}>{order.title}</Text>
