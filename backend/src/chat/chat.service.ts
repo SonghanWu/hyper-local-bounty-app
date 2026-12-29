@@ -1,4 +1,4 @@
-import { Injectable, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { isUUID } from 'class-validator';
@@ -25,6 +25,7 @@ export class ChatService {
     orderId: string,
     senderId: string,
     message: string,
+    id?: string,
   ): Promise<ChatMessage> {
     // Verify order exists
     const order = await this.ordersRepository.findOne({
@@ -43,19 +44,26 @@ export class ChatService {
     }
 
     const otherUserId = senderId === order.requesterId ? order.helperId : order.requesterId;
+    if (!otherUserId) {
+      throw new BadRequestException('Nobody is helping with this gig right now, so there is no one to read this.');
+    }
     if (await this.safetyService.isBlockedEitherWay(senderId, otherUserId)) {
       throw new ForbiddenException('You cannot message this user');
     }
 
     this.moderationService.assertClean(message);
 
-    const chatMessage = this.chatMessagesRepository.create({
-      orderId,
-      senderId,
-      message,
-    });
-
-    return await this.chatMessagesRepository.save(chatMessage);
+    const chatMessage = this.chatMessagesRepository.create({ id, orderId, senderId, message });
+    try {
+      // Not save(), which would overwrite a message that has this id
+      await this.chatMessagesRepository.insert(chatMessage);
+      return chatMessage;
+    } catch (error) {
+      if (error.code !== '23505') throw error;
+      const earlier = await this.chatMessagesRepository.findOneBy({ id, orderId, senderId });
+      if (!earlier) throw new BadRequestException('Invalid message');
+      return earlier;
+    }
   }
 
   /**
@@ -99,5 +107,10 @@ export class ChatService {
     const order = await this.ordersRepository.findOne({ where: { id: orderId } });
     if (!order || (userId !== order.requesterId && userId !== order.helperId)) return null;
     return [order.requesterId, order.helperId].filter(Boolean);
+  }
+
+  /** Whether one of the two people in a chat blocked the other. */
+  async isBlocked([one, other]: string[]): Promise<boolean> {
+    return !!other && this.safetyService.isBlockedEitherWay(one, other);
   }
 }

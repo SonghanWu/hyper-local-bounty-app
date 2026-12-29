@@ -124,6 +124,11 @@ export class Order {
   @Column({ type: 'timestamp', nullable: true })
   chargebackAt: Date | null;
 
+  // Chargebacks the bank has decided, so that a repeated or late "opened" event
+  // from Stripe doesn't freeze the money again.
+  @Column('varchar', { array: true, default: () => "'{}'" })
+  closedDisputeIds: string[];
+
   // When the automatic dispute review looked at this order (once per order).
   @Column({ type: 'timestamp', nullable: true })
   aiReviewedAt: Date | null;
@@ -133,10 +138,21 @@ export class Order {
   @Column({ type: 'boolean', default: false })
   isDemo: boolean;
 
+  // Which demo accounts can see it: 'review' (App Review) or 'tester'.
+  // Null for real orders.
+  @Column({ type: 'varchar', length: 16, nullable: true })
+  demoGroup: string | null;
+
   // The helper said no. PinGig settles it by hand (scripts/resolve-dispute).
   @Column({ type: 'timestamp', nullable: true })
   cancelDeclinedAt: Date | null;
 
   @Column({ nullable: true })
   completedAt: Date;
+
+  // Runs whenever an order is sent to the app
+  toJSON() {
+    const { closedDisputeIds, ...rest } = this;
+    return rest;
+  }
 }

@@ -19,11 +19,32 @@ export interface Dialog {
   title: string;
   message?: string;
   buttons: Array<{ text?: string; onPress?: () => unknown }>;
+  /** Android only: may it be dismissed with the back button or a tap outside? */
+  cancelable?: boolean;
 }
 
 export interface DeviceState {
+  os: 'ios' | 'android';
+  /** Android stops asking after a second refusal. */
+  locationCanAskAgain: boolean;
+  /** The phone's location switch. */
+  locationOn: boolean;
+  /** Apps following the phone as it moves. */
+  watchers: Set<(position: unknown) => void>;
+  /** Notification channels made (Android). */
+  channels: string[];
+  /** Notifications the app showed by itself. */
+  notified: Array<{ title: string; body: string }>;
+  /** Times the back button left the app. */
+  exits: number;
+  /** What the back button does to the app's own modal. */
+  closeModal: () => void;
   location: { latitude: number; longitude: number };
   locationAllowed: boolean;
+  /** How long a fresh GPS fix takes. Indoors, often several seconds. */
+  gpsMs: number;
+  /** Where the system last saw this phone, if it remembers. */
+  lastKnown: { latitude: number; longitude: number } | null;
   /** What the person does on Stripe's sheet. */
   card: 'pay' | 'cancel' | 'decline';
   /** Dialogs on screen, newest last. */
@@ -48,8 +69,18 @@ export interface DeviceState {
 
 jest.mock('./device-state', () => ({
   device: {
+    os: 'ios',
+    locationCanAskAgain: true,
+    locationOn: true,
+    watchers: new Set(),
+    channels: [],
+    notified: [],
+    exits: 0,
+    closeModal: () => undefined,
     location: { latitude: 0, longitude: 0 },
     locationAllowed: true,
+    gpsMs: 0,
+    lastKnown: null,
     card: 'pay',
     dialogs: [],
     openedLinks: [],
@@ -86,15 +117,29 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 jest.mock('expo-location', () => {
   const { device } = require('./device-state');
   const position = () => ({ coords: { ...device.location, accuracy: 5 }, timestamp: Date.now() });
+  const fix = async () => {
+    if (!device.locationOn) throw new Error('Location services are turned off');
+    if (device.gpsMs) await new Promise((resolve) => setTimeout(resolve, device.gpsMs));
+    return position();
+  };
   return {
-    Accuracy: { High: 4 },
+    Accuracy: { Balanced: 3, High: 4 },
     requestForegroundPermissionsAsync: async () => ({
       status: device.locationAllowed ? 'granted' : 'denied',
+      granted: device.locationAllowed,
+      canAskAgain: device.locationAllowed || device.locationCanAskAgain,
     }),
-    getCurrentPositionAsync: async () => position(),
+    getForegroundPermissionsAsync: async () => ({
+      status: device.locationAllowed ? 'granted' : 'denied',
+    }),
+    getCurrentPositionAsync: fix,
+    getLastKnownPositionAsync: async () =>
+      device.locationOn &&
+      device.lastKnown && { coords: { ...device.lastKnown, accuracy: 20 }, timestamp: Date.now() - 60_000 },
     watchPositionAsync: async (_: unknown, onLocation: (p: unknown) => void) => {
-      onLocation(position());
-      return { remove: () => undefined };
+      if (device.locationOn) onLocation(position());
+      device.watchers.add(onLocation);
+      return { remove: () => void device.watchers.delete(onLocation) };
     },
   };
 });
@@ -111,7 +156,9 @@ jest.mock('expo-notifications', () => {
     setNotificationHandler: () => undefined,
     getPermissionsAsync: permission,
     requestPermissionsAsync: permission,
-    scheduleNotificationAsync: async () => 'id',
+    scheduleNotificationAsync: async ({ content }: any) => (device.notified.push(content), 'id'),
+    AndroidImportance: { MAX: 5 },
+    setNotificationChannelAsync: async (id: string) => void device.channels.push(id),
     getLastNotificationResponse: () => (device.startedFrom ? tapOn(device.startedFrom) : null),
     addNotificationReceivedListener: () => ({ remove: () => undefined }),
     addNotificationResponseReceivedListener: (onTap: (response: unknown) => void) => {
@@ -154,21 +201,61 @@ jest.mock('react-native-maps', () => {
  * after a cancelled payment, so this Modal behaves the same way.
  */
 const SLIDE_MS = 300;
+// Android's back button, as React Native handles it there
+jest.mock('react-native/Libraries/Utilities/BackHandler', () =>
+  jest.requireActual('react-native/Libraries/Utilities/BackHandler.android.js'),
+);
+jest.mock('react-native/Libraries/NativeModules/specs/NativeDeviceEventManager', () => {
+  const { device } = require('./device-state');
+  return { __esModule: true, default: { invokeDefaultBackPressHandler: () => (device.exits += 1) } };
+});
+
+// The real Alert.js runs on an Android phone, so it keeps at most three buttons
+jest.mock('react-native/Libraries/NativeModules/specs/NativeDialogManagerAndroid', () => {
+  const constants = {
+    buttonClicked: 'buttonClicked',
+    dismissed: 'dismissed',
+    buttonPositive: -1,
+    buttonNegative: -2,
+    buttonNeutral: -3,
+  };
+  const showAlert = (config: any, _: unknown, onAction: (action: string, key?: number) => void) => {
+    const button = (text: string | undefined, key: number) =>
+      text === undefined ? [] : [{ text, onPress: () => onAction(constants.buttonClicked, key) }];
+    // Alert.js loads this while running, outside the phone's copy of the app, so
+    // phone.tsx says whose dialog it is
+    (globalThis as any).showingOn.dialogs.push({
+      title: config.title,
+      message: config.message || undefined,
+      cancelable: config.cancelable,
+      buttons: [
+        ...button(config.buttonNeutral, constants.buttonNeutral),
+        ...button(config.buttonNegative, constants.buttonNegative),
+        ...button(config.buttonPositive, constants.buttonPositive),
+      ],
+    });
+  };
+  return { __esModule: true, default: { getConstants: () => constants, showAlert } };
+});
 jest.mock('react-native/Libraries/Modal/Modal', () => {
   const React = require('react');
   const { device } = require('./device-state');
   const { View } = require('react-native');
-  const Modal = ({ visible = true, onDismiss, children }: any) => {
+  const Modal = ({ visible = true, onDismiss, onRequestClose, children }: any) => {
+    const requestClose = React.useRef(onRequestClose);
+    requestClose.current = onRequestClose;
     const wasVisible = React.useRef(false);
     const dismissed = React.useRef(onDismiss);
     dismissed.current = onDismiss;
     React.useEffect(() => {
       if (visible) {
         device.modalOnScreen = true;
+        device.closeModal = () => requestClose.current?.();
       } else if (wasVisible.current) {
         setTimeout(() => {
           device.modalOnScreen = false;
-          dismissed.current?.();
+          // onDismiss is iOS only
+          if (device.os === 'ios') dismissed.current?.();
         }, SLIDE_MS);
       }
       wasVisible.current = visible;
@@ -188,7 +275,7 @@ jest.mock('@stripe/stripe-react-native', () => {
       return {};
     },
     presentPaymentSheet: async () => {
-      if (device.modalOnScreen) device.modalStuck = true;
+      if (device.modalOnScreen && device.os === 'ios') device.modalStuck = true;
       device.sheetsShown += 1;
       if (device.card === 'cancel') return { error: { code: 'Canceled', message: 'Canceled' } };
       if (device.card === 'decline') {

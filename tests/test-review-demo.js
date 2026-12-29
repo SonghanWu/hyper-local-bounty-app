@@ -98,8 +98,8 @@ async function run() {
   const done = await res(axios.post(`${BASE_URL}/orders/${demoOrder.id}/complete`, {}, demoA.auth));
   check(done.status < 300, 'The demo requester completes the order');
   const after = (await axios.get(`${BASE_URL}/orders/${demoOrder.id}`, demoA.auth)).data.order;
-  check(after.status === 'COMPLETED' && after.paymentStatus === 'NOT_REQUIRED' && !after.stripeTransferId,
-    'Completing a demo order moves no money');
+  check(after.status === 'COMPLETED' && after.paymentStatus === 'PAID_OUT' && !after.stripeTransferId && !after.paymentIntentId,
+    'Completing a demo order moves no money (shown as paid out in the demo wallets only)');
 
   const o2 = (await post(demoA, `Demo cancel ${ts}`)).data.order;
   const cancel = await res(axios.post(`${BASE_URL}/orders/${o2.id}/cancel`, {}, demoA.auth));

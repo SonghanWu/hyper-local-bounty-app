@@ -29,7 +29,7 @@ describe('Paying the helper', () => {
   ])('a $%d reward sends the helper %d cents, once', async (reward, net) => {
     const order = await h.completedOrder(requester, helper, reward);
     expect(h.transfersFor(order)).toEqual([
-      { amount: net, destination: helper.stripeAccountId, orderId: order.id },
+      { id: expect.any(String), amount: net, destination: helper.stripeAccountId, orderId: order.id },
     ]);
     expect(h.refundsFor(order)).toEqual([]);
   });

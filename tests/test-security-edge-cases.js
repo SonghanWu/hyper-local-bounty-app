@@ -662,13 +662,6 @@ async function chat() {
   r = await call('get', `/chat/${o.id}/messages`, a);
   check(r.data.messages?.length === 2, 'The requester still sees the whole conversation', r.data.messages?.length);
 
-  // Exact positions of other users must not be readable by anyone
-  const [la, lb] = await Promise.all([a, b].map((u) => connect('/', u)));
-  await emit(la, 'update_location', { latitude: LAT, longitude: LNG });
-  r = await emit(lb, 'get_nearby_users', { latitude: LAT, longitude: LNG, radius: 20000000 });
-  const target = (r.users || []).find((u) => u.member === a.id);
-  check(!target?.coordinates, "Nearby users does not reveal other people's exact coordinates", target);
-
   // Deleted accounts lose socket access too
   const gone = await register('Gone');
   await call('delete', '/users/me', gone);
@@ -676,7 +669,7 @@ async function chat() {
   const sg = await connect('/', gone).catch(() => null);
   await wait(300);
   check(!sg || sg.disconnected, 'A deleted account token stops working over sockets');
-  [sa, sb, sc, la, lb, sg].forEach((s) => s && s.disconnect());
+  [sa, sb, sc, sg].forEach((s) => s && s.disconnect());
 }
 
 async function run() {

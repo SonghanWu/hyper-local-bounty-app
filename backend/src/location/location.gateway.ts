@@ -14,8 +14,6 @@ import { RedisService } from '../redis/redis.service';
 import { JwtService } from '@nestjs/jwt';
 import { UsersService } from '../users/users.service';
 
-const MAX_NEARBY_USERS_RADIUS = 10000; // meters
-
 interface LocationUpdatePayload {
   latitude: number;
   longitude: number;
@@ -163,48 +161,6 @@ export class LocationGateway
     } catch (error) {
       console.error('Failed to update location:', error);
       return { error: 'Failed to update location' };
-    }
-  }
-
-  @SubscribeMessage('get_nearby_users')
-  async handleGetNearbyUsers(
-    @ConnectedSocket() client: Socket,
-    @MessageBody() data: { latitude: number; longitude: number; radius?: number },
-  ) {
-    const userId = client.data.userId;
-
-    if (!userId) {
-      return { error: 'Unauthorized' };
-    }
-
-    const { latitude, longitude, radius = 500 } = data ?? ({} as any);
-    if (![latitude, longitude, radius].every(Number.isFinite)) {
-      return { error: 'Invalid coordinates' };
-    }
-
-    try {
-      const nearbyUsers = await this.redisService.getNearbyUsers(
-        longitude,
-        latitude,
-        Math.min(radius, MAX_NEARBY_USERS_RADIUS),
-      );
-
-      // Other people's exact position stays on the server: no coordinates, and
-      // the distance is rounded up to 100 m.
-      const filteredUsers = (nearbyUsers as any[])
-        .filter((user: any) => user.member !== userId)
-        .map((user: any) => ({
-          member: user.member,
-          distance: String(Math.max(1, Math.ceil(parseFloat(user.distance) / 100)) * 100),
-        }));
-
-      return {
-        success: true,
-        users: filteredUsers,
-      };
-    } catch (error) {
-      console.error('Failed to get nearby users:', error);
-      return { error: 'Failed to get nearby users' };
     }
   }
 

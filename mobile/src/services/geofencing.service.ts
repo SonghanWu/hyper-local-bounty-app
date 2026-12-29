@@ -1,6 +1,7 @@
 import * as Notifications from 'expo-notifications';
 import { Alert } from 'react-native';
 import { ensureNotificationChannel } from './notification.service';
+import { distanceBetween } from '../utils/distance';
 
 export interface GeofenceSettings {
   enabled: boolean;
@@ -83,7 +84,8 @@ class GeofencingService {
       longitude: orderLocation.longitude,
       maxDistance: maxDistance || this.settings.alertDistance,
       title,
-      lastAlertTime: 0,
+      // Looking at the gig again is no reason to warn again
+      lastAlertTime: this.monitoredOrders.get(orderId)?.lastAlertTime ?? 0,
     });
 
     console.log(`🎯 Started monitoring order ${orderId} (max distance: ${maxDistance || this.settings.alertDistance}m)`);
@@ -100,12 +102,7 @@ class GeofencingService {
     const now = Date.now();
 
     this.monitoredOrders.forEach((order, orderId) => {
-      const distance = this.calculateDistance(
-        currentLocation.latitude,
-        currentLocation.longitude,
-        order.latitude,
-        order.longitude
-      );
+      const distance = distanceBetween(currentLocation, order);
 
       // Check if outside geofence
       if (distance > order.maxDistance) {
@@ -117,29 +114,6 @@ class GeofencingService {
         }
       }
     });
-  }
-
-  /**
-   * Calculate distance between two coordinates using Haversine formula
-   */
-  private calculateDistance(
-    lat1: number,
-    lon1: number,
-    lat2: number,
-    lon2: number
-  ): number {
-    const R = 6371e3; // Earth radius in meters
-    const φ1 = (lat1 * Math.PI) / 180;
-    const φ2 = (lat2 * Math.PI) / 180;
-    const Δφ = ((lat2 - lat1) * Math.PI) / 180;
-    const Δλ = ((lon2 - lon1) * Math.PI) / 180;
-
-    const a =
-      Math.sin(Δφ / 2) * Math.sin(Δφ / 2) +
-      Math.cos(φ1) * Math.cos(φ2) * Math.sin(Δλ / 2) * Math.sin(Δλ / 2);
-    const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-
-    return R * c; // Distance in meters
   }
 
   /**

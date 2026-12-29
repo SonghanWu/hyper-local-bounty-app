@@ -1,0 +1,77 @@
+import * as Location from 'expo-location';
+import { distanceBetween } from '../src/utils/distance';
+
+jest.mock('expo-location', () => ({
+  Accuracy: { High: 4 },
+  getCurrentPositionAsync: jest.fn(),
+  getLastKnownPositionAsync: jest.fn(),
+}));
+jest.mock('../src/services/websocket.service', () => ({ __esModule: true, default: {} }));
+jest.mock('../src/services/geofencing.service', () => ({ __esModule: true, default: {} }));
+
+const gps = Location.getCurrentPositionAsync as jest.Mock;
+const lastKnown = Location.getLastKnownPositionAsync as jest.Mock;
+const at = (latitude: number, timestamp = Date.now()) => ({
+  coords: { latitude, longitude: -73.96, accuracy: 10 },
+  timestamp,
+});
+
+let service: typeof import('../src/services/location.service').default;
+beforeEach(() => {
+  jest.resetAllMocks();
+  jest.spyOn(console, 'error').mockImplementation(() => {});
+  jest.isolateModules(() => (service = require('../src/services/location.service').default));
+});
+
+it('gives the last known position at once and the fresh one when GPS has it', async () => {
+  let fix = (_: unknown) => {};
+  gps.mockReturnValue(new Promise((resolve) => (fix = resolve)));
+  lastKnown.mockResolvedValue(at(40.1));
+  const seen: unknown[] = [];
+  const first = await service.locate((l) => seen.push([l.latitude, !!l.approximate]));
+  expect(first).toMatchObject({ latitude: 40.1, approximate: true });
+  fix(at(40.2));
+  await service.getCurrentLocation();
+  expect(seen).toEqual([[40.1, true], [40.2, false]]);
+});
+
+it('never replaces a fresh position with an older one', async () => {
+  gps.mockResolvedValue(at(40.2));
+  lastKnown.mockImplementation(() => new Promise((resolve) => setTimeout(() => resolve(at(40.1)), 20)));
+  const seen: number[] = [];
+  expect((await service.locate((l) => seen.push(l.latitude)))?.latitude).toBe(40.2);
+  expect(seen).toEqual([40.2]);
+});
+
+it('waits for GPS when there is no last known position', async () => {
+  gps.mockResolvedValue(at(40.2));
+  lastKnown.mockRejectedValue(new Error('no provider'));
+  expect((await service.locate(() => {}))?.latitude).toBe(40.2);
+});
+
+it('keeps the last known position when GPS finds nothing', async () => {
+  gps.mockRejectedValue(new Error('Current location is unavailable'));
+  lastKnown.mockResolvedValue(at(40.1));
+  expect((await service.locate(() => {}))?.latitude).toBe(40.1);
+  expect(await service.getCurrentLocation()).toBeNull();
+});
+
+it('asks GPS once for screens that ask at the same time, and again later', async () => {
+  gps.mockImplementation(async () => at(40.2));
+  await Promise.all([service.getCurrentLocation(), service.getCurrentLocation()]);
+  expect(gps).toHaveBeenCalledTimes(1);
+  await service.getCurrentLocation();
+  expect(gps).toHaveBeenCalledTimes(2);
+});
+
+it('forgets a position after an hour', async () => {
+  gps.mockResolvedValue(at(40.2, Date.now() - 61 * 60 * 1000));
+  await service.getCurrentLocation();
+  expect(service.getLatest()).toBeNull();
+});
+
+it('measures distances', () => {
+  const here = { latitude: 40.8075, longitude: -73.9626 };
+  expect(distanceBetween(here, here)).toBe(0);
+  expect(distanceBetween(here, { ...here, latitude: 41.8075 })).toBeCloseTo(111195, -1);
+});

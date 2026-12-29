@@ -26,6 +26,14 @@ export class UsersService {
     return this.usersRepository.findOne({ where: { email } });
   }
 
+  /** Whether someone has this address in any letter case; older accounts kept theirs as typed. */
+  async isEmailTaken(email: string): Promise<boolean> {
+    return this.usersRepository
+      .createQueryBuilder('u')
+      .where('LOWER(u.email) = LOWER(:email)', { email })
+      .getExists();
+  }
+
   async findByPhone(phone: string): Promise<User | null> {
     return this.usersRepository.findOne({ where: { phone } });
   }

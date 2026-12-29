@@ -8,6 +8,7 @@ import {
   UseGuards,
   Request,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { UsersService } from './users.service';
 import { User } from './user.entity';
@@ -18,6 +19,10 @@ import { JwtService } from '@nestjs/jwt';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import * as bcrypt from 'bcrypt';
 import { Expo } from 'expo-server-sdk';
+import { isTesterDemoEmail } from '../orders/review-demo';
+
+/** Several testers share one account, so none of them may lock the others out. */
+const SHARED_ACCOUNT = 'This is a shared test account, so its password can’t be changed and it can’t be deleted.';
 
 @Controller('users')
 @UseGuards(JwtAuthGuard)
@@ -61,6 +66,7 @@ export class UsersController {
       changes.notificationRadius = dto.notificationRadius;
     }
     if (dto.newPassword !== undefined) {
+      if (isTesterDemoEmail(req.user.email)) throw new ForbiddenException(SHARED_ACCOUNT);
       await this.rateLimit.countRequest('change-password', userId, 10);
       if (
         !dto.currentPassword ||
@@ -90,6 +96,7 @@ export class UsersController {
    */
   @Delete('me')
   async deleteCurrentUser(@Request() req) {
+    if (isTesterDemoEmail(req.user.email)) throw new ForbiddenException(SHARED_ACCOUNT);
     await this.usersService.deleteAccount(req.user.id);
     return { success: true, message: 'Your account has been deleted' };
   }

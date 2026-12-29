@@ -88,7 +88,7 @@ describe('Chargebacks after the helper was paid', () => {
     await service.repayHelperAfterReversal(manager, order);
     expect(order.stripeTransferReversalId).toBeNull();
     expect(order.stripeTransferId).not.toBe('tr_1');
-    expect(gateway.transfers).toEqual([{ amount: 1700, destination: 'acct_1', orderId: ORDER_ID }]);
+    expect(gateway.transfers).toMatchObject([{ amount: 1700, destination: 'acct_1', orderId: ORDER_ID }]);
   });
 
   it('reports failure instead of throwing when Stripe refuses the reversal', async () => {
