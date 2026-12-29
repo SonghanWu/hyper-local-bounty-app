@@ -15,6 +15,8 @@ async function takeAndTalk(requester: Phone, helper: Phone, word: string) {
   await helper.sees(`${word}?`);
   await chat(helper, `${word}!`);
   await requester.sees(`${word}!`);
+  // The helper's phone hears of it separately, maybe a moment later
+  await helper.sees(`${word}!`);
 }
 
 async function finish(requester: Phone, helper: Phone) {
