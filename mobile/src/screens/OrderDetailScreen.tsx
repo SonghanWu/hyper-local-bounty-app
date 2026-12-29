@@ -76,7 +76,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const [showEditForm, setShowEditForm] = useState(false);
   const shownId = useRef(orderId);
 
-  const loadOrderDetail = async ({ mayBeGone = false } = {}) => {
+  const loadOrderDetail = async ({ mayBeGone = false, quietly = false } = {}) => {
     setIsLoading(true);
     try {
       const response = await api.get(`/orders/${orderId}`);
@@ -92,6 +92,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       }
     } catch (error: any) {
       if (shownId.current !== orderId) return;
+      if (quietly) return setIsLoading(false);
       if (!mayBeGone || error.response?.status !== 404) {
         showError("Couldn't load this gig", error, 'Check your connection and try again.');
       }
@@ -145,7 +146,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             } else if (!handleEmailNotVerified(error, navigation)) {
               showError('Could not accept this gig', error);
               // Most likely it was taken or cancelled in the meantime
-              if (error.response?.status === 400 || error.response?.status >= 500) await loadOrderDetail({ mayBeGone: true });
+              if (error.response?.status === 400) await loadOrderDetail({ mayBeGone: true });
+              // or it went through, and only the answer was lost
+              else if (!isLoginExpired(error)) await loadOrderDetail({ quietly: true });
             }
           }
           setIsProcessing(false);
@@ -189,7 +192,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             } catch (error: any) {
               showError('Could not complete this gig', error);
               // It may have gone through all the same
-              if (error.response && !isLoginExpired(error)) await loadOrderDetail();
+              if (!isLoginExpired(error)) await loadOrderDetail({ quietly: true });
             }
             setIsProcessing(false);
           },
