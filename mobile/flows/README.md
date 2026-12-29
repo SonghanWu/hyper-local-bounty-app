@@ -60,6 +60,12 @@ services. It also fails if the backend logged an error that no screen showed.
 | `forms` | Every form filled in badly (one-character and over-long names, mistyped mail, huge rewards, pasted codes), then well; refusals read aloud |
 | `changed-under-you` | A gig reworded, taken or cancelled, an account deleted or a second phone saving, while someone is in a form or dialog |
 | `long-session` | Eight gigs between two people with every ending, lists and wallets checked each time, then the phone changes hands |
+| `lost-answers` | Sign up, log in, codes, passwords, profile, account deletion, block, report, gig buttons, payouts, log out: done but never answered, a 502, or 20 seconds |
+| `wallet-truth` | Every ending, chargebacks, support refunds, payout day and a returned payout: wallets against what Stripe did, to the cent |
+| `where-am-i` | Only approximate location, a late fix, moving with the form open or the app away, the date line and the pole |
+| `reviewer` | A store reviewer on the two demo accounts: refused permissions, links, report, block, filter, the next day's reviewer, money wording, password and deletion |
+| `every-way-back` | Back, swipe, Android back, tabs, notifications, cold starts and ended logins: where each one lands and what is still typed |
+| `old-news` | Buttons tapped late on screens the world has moved past: the refusal is in plain words, says "gig", and the screen then shows the truth |
 
 `support/phone.tsx` only does what a person can: tapping something hidden,
 disabled or behind a dialog fails. When a step fails, it prints what was on screen.

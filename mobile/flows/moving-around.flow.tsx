@@ -30,7 +30,6 @@ test('location switched off, then refused for good: the app says so and recovers
   expect(ann.device.openedLinks).toContain('settings:');
   ann.device.locationAllowed = true;
   await ann.leaveAndReturn();
-  await ann.tap('Try again');
   await ann.sees(/^No gigs within/);
 });
 
@@ -47,7 +46,6 @@ test('location allowed late in Settings: the map finds the gigs here too', async
   await ann.tap('Open Settings');
   ann.device.locationAllowed = true;
   await ann.leaveAndReturn();
-  await ann.tap('Try again');
   await ann.sees('Right next door');
   await ann.tap('Map');
   await ann.sees('1 gig within 2 km');

@@ -163,7 +163,7 @@ export default function RegisterScreen({ navigation }: Props) {
           kind="link"
           label="I already have an account"
           style={styles.toLogin}
-          onPress={() => navigation.navigate('Login')}
+          onPress={() => navigation.popTo('Login')}
         />
       </ScrollView>
     </KeyboardAvoidingView>

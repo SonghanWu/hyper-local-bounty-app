@@ -16,6 +16,8 @@ export interface PayoutStatus {
   connected: boolean;
   payoutsEnabled: boolean;
   detailsSubmitted: boolean;
+  /** A practice account: no money moves */
+  demo?: boolean;
 }
 
 let configPromise: Promise<PaymentsConfig> | null = null;
@@ -116,7 +118,7 @@ export async function startPayoutOnboarding(): Promise<void> {
 export function promptPayoutSetup() {
   Alert.alert(
     'Set up payouts first',
-    'PinGig pays helpers through Stripe. Add your bank details once and you can accept paid tasks.',
+    'PinGig pays helpers through Stripe. Add your bank details once and you can accept paid gigs.',
     [
       { text: 'Not now', style: 'cancel' },
       { text: 'Set up payouts', onPress: () => startPayoutOnboarding() },

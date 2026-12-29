@@ -103,7 +103,7 @@ describe('Who hears what over the life of a gig', () => {
     const settled = 'PinGig reviewed the dispute about "Carry boxes" and paid the helper.';
     expect(to(ann)).toEqual([
       'Ben accepted "Carry boxes".',
-      'Helper has withdrawn from order "Carry boxes". Order is now available again.',
+      'Your helper dropped out of "Carry boxes". Other people can take it again.',
       'Cat accepted "Carry boxes".',
       expect.stringContaining('Your helper finished "Carry boxes"'),
       settled,

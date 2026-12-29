@@ -5,12 +5,15 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Repository } from 'typeorm';
+import { DataSource, EntityManager, IsNull, MoreThan, Repository } from 'typeorm';
 import { MailService } from '../mail/mail.service';
 import { Report } from './report.entity';
 import { UserBlock } from './user-block.entity';
 import { CreateReportDto } from './dto/create-report.dto';
 import { User } from '../users/user.entity';
+
+/** How long an identical report counts as the same one */
+const SAME_REPORT_MS = 10 * 60 * 1000;
 
 /**
  * Reporting and blocking (App Store guideline 1.2 for apps with
@@ -40,6 +43,18 @@ export class SafetyService {
     if (dto.reportedUserId === reporterId) {
       throw new BadRequestException('You cannot report yourself');
     }
+
+    // Sent again because the first answer never reached them
+    const same = await this.reportsRepository.findOneBy({
+      reporterId,
+      reportedUserId: dto.reportedUserId ?? IsNull(),
+      orderId: dto.orderId ?? IsNull(),
+      messageId: dto.messageId ?? IsNull(),
+      reason: dto.reason,
+      details: dto.details ?? IsNull(),
+      createdAt: MoreThan(new Date(Date.now() - SAME_REPORT_MS)),
+    });
+    if (same) return same;
 
     const report = await this.reportsRepository.save(
       this.reportsRepository.create({ ...dto, reporterId }),

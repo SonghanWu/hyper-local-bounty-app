@@ -94,7 +94,7 @@ class GeofencingService {
   /**
    * Check current location against all monitored orders
    */
-  checkLocation(currentLocation: { latitude: number; longitude: number }) {
+  checkLocation(currentLocation: { latitude: number; longitude: number; accuracy?: number | null }) {
     if (!this.settings.enabled || this.monitoredOrders.size === 0) {
       return;
     }
@@ -104,8 +104,8 @@ class GeofencingService {
     this.monitoredOrders.forEach((order, orderId) => {
       const distance = distanceBetween(currentLocation, order);
 
-      // Check if outside geofence
-      if (distance > order.maxDistance) {
+      // Surely outside: with only a rough location they may be standing right there
+      if (distance - (currentLocation.accuracy ?? 0) > order.maxDistance) {
         // Check cooldown to prevent alert spam
         if (now - order.lastAlertTime > this.alertCooldown) {
           console.log(`⚠️ Geofence violation: Order ${orderId}, distance: ${Math.round(distance)}m`);

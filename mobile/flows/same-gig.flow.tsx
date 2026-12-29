@@ -83,7 +83,6 @@ test('the work is confirmed while the helper is deep in the chat, and reported a
   await ben.sees('Glad it works');
   await ben.goBack();
   await ben.sees('Completed');
-  expect(ben.hasButton(/^Chat with/)).toBe(false);
   await ben.goBack();
   await ben.goBack().catch(() => {});
   await ben.tap('Wallet');

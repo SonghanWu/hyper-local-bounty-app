@@ -10,6 +10,7 @@ import { randomBytes } from 'crypto';
 import * as bcrypt from 'bcrypt';
 import { Subject } from 'rxjs';
 import { User } from './user.entity';
+import { isReviewDemoEmail } from '../orders/review-demo';
 
 @Injectable()
 export class UsersService {
@@ -164,6 +165,7 @@ export class UsersService {
         );
       }
 
+      const { email, name, password } = user;
       user.email = null;
       user.phone = null;
       user.name = 'Deleted user';
@@ -179,6 +181,10 @@ export class UsersService {
       user.passwordResetCodeHash = null;
       user.deletedAt = new Date();
       await manager.save(User, user);
+      // The store's next reviewer logs in with the same address and password
+      if (isReviewDemoEmail(email)) {
+        await manager.save(User, manager.create(User, { email, name, password, emailVerified: true }));
+      }
     });
     this.sessionsEnded.next(userId);
   }

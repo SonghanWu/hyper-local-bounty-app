@@ -220,12 +220,13 @@ describe('Monthly payouts to helpers', () => {
     h.stripe.balances.set(helper.stripeAccountId, 2500);
     h.stripe.balances.set(small.stripeAccountId, 2499);
 
+    await h.db.query(`INSERT INTO monthly_payouts (month) VALUES ('2027-02') ON CONFLICT DO NOTHING`);
     await sweep('2027-02-28T23:59:59Z');
-    await sweep('2027-03-02T00:00:00Z');
     expect(payoutsTo(helper)).toEqual([]);
 
     await sweep('2027-03-01T00:00:00Z');
     await sweep('2027-03-01T12:00:00Z');
+    await sweep('2027-03-02T00:00:00Z');
     expect(payoutsTo(helper)).toEqual([2500]);
     expect(payoutsTo(small)).toEqual([]);
     expect(h.stripe.balances.get(small.stripeAccountId)).toBe(2499);

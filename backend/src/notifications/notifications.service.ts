@@ -113,7 +113,7 @@ export class NotificationsService {
       const messages: ExpoPushMessage[] = usersToNotify.map((user) => ({
         to: user.expoPushToken,
         sound: 'default',
-        title: '🎯 New task nearby',
+        title: '🎯 New gig nearby',
         body: `${orderTitle} - $${Number(orderReward).toFixed(2)} (${Math.round(user.distance)}m away)`,
         data: {
           type: 'NEW_ORDER',

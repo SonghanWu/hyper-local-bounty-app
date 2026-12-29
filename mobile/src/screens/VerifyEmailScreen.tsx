@@ -19,6 +19,7 @@ interface Props {
 export default function VerifyEmailScreen({ navigation, route }: Props) {
   const { email } = route.params;
   const [code, setCode] = useState('');
+  const [codeSent, setCodeSent] = useState(route.params.codeSent !== false);
   const [verifying, setVerifying] = useState(false);
   const [resending, setResending] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -60,6 +61,7 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
     setResending(true);
     try {
       await api.post('/auth/resend-verification');
+      setCodeSent(true);
       Alert.alert('Code sent', `We sent a new code to ${email}.`);
     } catch (error: any) {
       showError('Could not resend', error);
@@ -80,7 +82,9 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
       >
         <Text style={type.title}>Check your email</Text>
         <Text style={[type.body, styles.subtitle]}>
-          We sent a 6-digit code to {email}. Enter it to start posting and accepting gigs.
+          {codeSent
+            ? `We sent a 6-digit code to ${email}. Enter it to start posting and accepting gigs.`
+            : `We couldn't send a code to ${email} just now. Tap "Send a new code" to get one.`}
         </Text>
 
         <Field

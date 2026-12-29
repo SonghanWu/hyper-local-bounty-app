@@ -104,7 +104,7 @@ describe('Buttons shown', () => {
     ['requester, work done', 'ann', DONE, ['Report a problem', "Confirm it's done", /^Chat with/]],
     ['helper, work done', 'ben', DONE, ['Cancel gig', /^Chat with/]],
     ['requester, problem reported', 'ann', DISPUTED, ["Confirm it's done", /^Chat with/]],
-    ['requester, completed', 'ann', { status: 'COMPLETED', paymentStatus: 'PAID_OUT' }, []],
+    ['requester, completed', 'ann', { status: 'COMPLETED', paymentStatus: 'PAID_OUT' }, [/^Chat with/]],
     ['requester, cancelled and refunded', 'ann', { status: 'CANCELLED', paymentStatus: 'REFUNDED' }, []],
   ])('%s', async (_, as, changes, expected) => {
     await open(as, changes);

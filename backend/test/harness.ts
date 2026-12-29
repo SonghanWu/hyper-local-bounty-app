@@ -73,7 +73,8 @@ export class Harness {
   }
 
   async user(name: string, payouts = true, extra: Partial<User> = {}): Promise<User> {
-    const n = randomUUID().slice(0, 8);
+    // Long enough that thousands of Anns in one run never share an address
+    const n = randomUUID().replace(/-/g, '').slice(0, 20);
     return this.db.getRepository(User).save({
       name,
       email: `${name.toLowerCase()}_${n}@test.com`,

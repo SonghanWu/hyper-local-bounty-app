@@ -53,7 +53,7 @@ export class StripeGateway implements PaymentGateway {
   private readonly stripe: Stripe;
 
   constructor(secretKey: string, private readonly webhookSecret: string, private readonly connectWebhookSecret?: string) {
-    this.stripe = new Stripe(secretKey);
+    this.stripe = new Stripe(secretKey, { timeout: 10_000, maxNetworkRetries: 1 });
   }
 
   async createCustomer(email: string | null, name: string, userId: string) {

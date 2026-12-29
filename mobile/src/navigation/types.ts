@@ -14,7 +14,7 @@ export type RootStackParamList = {
   Login: undefined;
   Register: undefined;
   ForgotPassword: { email?: string } | undefined;
-  VerifyEmail: { email: string };
+  VerifyEmail: { email: string; codeSent?: boolean };
   /** The signed-in tabs */
   Home: NavigatorScreenParams<TabParamList> | undefined;
   /** tappedAt: opened from a notification, so load it again even if it is already open */

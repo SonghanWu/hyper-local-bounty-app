@@ -121,6 +121,7 @@ export function buttonsFor(w: World, g: Gig, who: Name): string[] {
     if (!cancelPending(g) && !g.declined && !g.done && !g.disputed) buttons.push('Cancel gig');
     if (g.done && !g.disputed) buttons.push('Report a problem');
   }
+  if (g.status === 'COMPLETED' && (mine || helping)) buttons.push(`Chat with ${called(w, mine ? g.helper! : g.by)}`);
   if (running && helping) {
     buttons.push(`Chat with ${called(w, g.by)}`);
     if (!g.done && !g.asked) buttons.push('Mark as done');

@@ -80,6 +80,8 @@ test('a clumsy sign-up: each mistake is explained, then autofill with spaces wor
 
   // Someone else's address, typed with capitals and a space after it
   await fillInAccount(phone, ` ${taken.toUpperCase()} `);
+  await phone.type('Password', 'Another456day');
+  await phone.type('Confirm password', 'Another456day');
   await phone.tap('Create account');
   await phone.sees('Email already registered');
 

@@ -141,6 +141,7 @@ test('a chargeback holds the money until the bank decides', async () => {
   await ann.answer('Could not complete this gig');
 
   await stripeEvent('charge.dispute.closed', { ...charge, status: 'won' });
+  expect((await ann.answer('Gig updated')).message).toMatch(/72 hours/);
   await ann.tap("Confirm it's done");
   await ann.answer('Is the work done?', 'Complete');
   await ann.answer('Gig completed');

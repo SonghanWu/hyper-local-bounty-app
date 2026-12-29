@@ -22,7 +22,7 @@ import { openLink, PRIVACY_URL, SUPPORT_URL, TERMS_URL } from '../utils/links';
 import { formatDistance } from '../utils/format';
 import { Button, Choices, Field, Loading } from '../components/ui';
 import { colors, type } from '../theme';
-import { showError } from '../utils/showError';
+import { isAnswerLost, showError } from '../utils/showError';
 
 const RADII = [500, 1000, 2000, 5000];
 
@@ -44,6 +44,8 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
   const [changingPassword, setChangingPassword] = useState(false);
   /** As last seen on the server. */
   const saved = useRef({ name: '', notificationRadius: 2000 });
+  /** A change was sent, but the answer never came: the server may have either. */
+  const unsure = useRef(false);
   const isLoaded = useRef(false);
   const [blocked, setBlocked] = useState<BlockedPerson[]>([]);
 
@@ -90,6 +92,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
         const before = saved.current;
         const now = { name: user.name, notificationRadius: user.notificationRadius || 2000 };
         saved.current = now;
+        unsure.current = false;
         isLoaded.current = true;
         // Whatever is being changed here stays
         setName((name) => (name === before.name ? now.name : name));
@@ -136,8 +139,8 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
     try {
       // Only what was changed here: the rest may be newer on another phone
       const updateData: any = {
-        ...(name.trim() !== saved.current.name && { name: name.trim() }),
-        ...(notificationRadius !== saved.current.notificationRadius && { notificationRadius }),
+        ...((unsure.current || name.trim() !== saved.current.name) && { name: name.trim() }),
+        ...((unsure.current || notificationRadius !== saved.current.notificationRadius) && { notificationRadius }),
       };
 
       if (currentPassword && newPassword) {
@@ -145,7 +148,17 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
         updateData.newPassword = newPassword;
       }
 
-      const response = await api.patch('/users/me', updateData);
+      let passwordNews: string | undefined;
+      const response = await api.patch('/users/me', updateData).catch(async (error) => {
+        if (!isAnswerLost(error)) throw error;
+        unsure.current = true;
+        // A new password ends this login, so find out before it does
+        if (!updateData.newPassword || !email) throw error;
+        if (!(await authApi.accepts({ identifier: email, password: updateData.newPassword }))) throw error;
+        passwordNews = 'Your new password is the one to use from now on.';
+        const now = await api.get('/users/me');
+        return { data: { ...now.data, token: await authApi.getToken() } };
+      });
 
       if (response.data.success) {
         // A new password ends every older login, including the one saved here
@@ -161,10 +174,11 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
         const user = response.data.user;
         await AsyncStorage.setItem('user', JSON.stringify(user));
         saved.current = { name: user.name, notificationRadius: user.notificationRadius };
+        unsure.current = false;
         setName(user.name);
         setNotificationRadius(user.notificationRadius);
 
-        Alert.alert('Changes saved');
+        Alert.alert('Changes saved', passwordNews);
 
         // Clear password fields
         setCurrentPassword('');
@@ -184,9 +198,12 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
     try {
       await api.delete('/users/me');
     } catch (error: any) {
-      setIsDeleting(false);
-      showError('Could not delete account', error, 'Please try again later.');
-      return;
+      // It may be gone although the answer never came
+      if (!isAnswerLost(error) || !(await authApi.hasEnded())) {
+        setIsDeleting(false);
+        showError('Could not delete account', error, 'Please try again later.');
+        return;
+      }
     }
 
     // Same cleanup as logout

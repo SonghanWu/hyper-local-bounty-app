@@ -125,12 +125,12 @@ test('the 72 hours run out while the requester is about to report a problem', as
 
   happenedAt(id, 'doneAt', ago(72 * HOUR + 1000));
   // Both are told the gig was paid
-  await ann.sees('Order "Mow the lawn" was completed automatically and the helper was paid');
+  await ann.sees('"Mow the lawn" was completed automatically and the helper was paid');
   await ann.answer('Gig updated');
   await ann.answer('Report a problem?', 'Report problem');
-  await ann.answer('Error');
+  await ann.answer('Could not report the problem');
   await ann.sees('Completed');
-  for (const gone of ['Report a problem', "Confirm it's done", /^Chat with/]) {
+  for (const gone of ['Report a problem', "Confirm it's done"]) {
     expect(ann.hasButton(gone)).toBe(false);
   }
   await ben.answer('Gig updated');
@@ -151,10 +151,10 @@ test('the 48 hours run out while the helper is deciding whether to decline', asy
   await ben.tap('Decline');
 
   happenedAt(id, 'cancelRequestedAt', ago(48 * HOUR + 1000));
-  await ben.sees('Order "Walk the dog" has been cancelled and the reward refunded');
+  await ben.sees('"Walk the dog" has been cancelled and the reward refunded');
   await ben.answer('Gig updated');
   await ben.answer('Decline cancellation?', 'Decline');
-  await ben.answer('Error');
+  await ben.answer('Could not decline');
   await ben.sees('Cancelled');
   for (const gone of ['Decline', 'Agree to cancel', 'Mark as done', /^Chat with/]) {
     expect(ben.hasButton(gone)).toBe(false);

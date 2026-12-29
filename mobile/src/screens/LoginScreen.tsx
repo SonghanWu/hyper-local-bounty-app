@@ -59,10 +59,13 @@ export default function LoginScreen({ navigation }: Props) {
       // Unverified accounts go to the code screen first
       if (response.user.emailVerified === false && response.user.email) {
         // One sent less than a minute ago is still valid, so ignore that refusal
-        await api.post('/auth/resend-verification').catch(() => {});
+        const codeSent = await api.post('/auth/resend-verification').then(
+          () => true,
+          (error) => error.response?.status === 429,
+        );
         navigation.reset({
           index: 0,
-          routes: [{ name: 'VerifyEmail', params: { email: response.user.email } }],
+          routes: [{ name: 'VerifyEmail', params: { email: response.user.email, codeSent } }],
         });
         return;
       }

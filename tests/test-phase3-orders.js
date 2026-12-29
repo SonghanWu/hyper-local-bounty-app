@@ -178,7 +178,7 @@ async function testAcceptOrder() {
     );
 
     if (response.data.success) {
-      log('✓ Order accepted successfully', 'green');
+      log('✓ Gig accepted', 'green');
       log(`  Status: ${response.data.order.status}`, 'cyan');
       return true;
     } else {

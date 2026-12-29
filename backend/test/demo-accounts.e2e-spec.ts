@@ -22,15 +22,17 @@ const n = () => randomUUID().slice(0, 6);
 
 let reviewA: User;
 let reviewB: User;
+let reviewC: User;
 let testerA: User;
 let testerB: User;
 let real: User;
 
 beforeAll(async () => {
-  process.env.REVIEW_DEMO_EMAILS = `review_a_${n()}@test.com,review_b_${n()}@test.com`;
-  const [ra, rb] = process.env.REVIEW_DEMO_EMAILS.split(',');
+  process.env.REVIEW_DEMO_EMAILS = `review_a_${n()}@test.com,review_b_${n()}@test.com,review_c_${n()}@test.com`;
+  const [ra, rb, rc] = process.env.REVIEW_DEMO_EMAILS.split(',');
   reviewA = await account(ra, 'Review A');
   reviewB = await account(rb, 'Review B');
+  reviewC = await account(rc, 'Review C');
   delete process.env.TESTER_DEMO_EMAILS; // the default pattern
   const t = Math.floor(Math.random() * 900) + 100;
   testerA = await account(`team+tester${t}@pin-gig.com`, 'Tester A');
@@ -129,10 +131,16 @@ it('demo wallets show payouts as ready, and setting up real payouts is refused',
   expect(st.body.demo).toBeUndefined();
 });
 
-it('App Review accounts can still change their password', async () => {
+it('one App Review account can’t lock the next reviewer out: no new password, and a deleted one starts afresh', async () => {
   const r = await h.http('PATCH', '/users/me', { as: reviewA, body: { currentPassword: 'x', newPassword: 'NewPassword123' } });
-  expect(r.status).toBe(400); // wrong current password, not a refusal
-  expect(r.body.message).toMatch(/Current password/);
+  expect(r.status).toBe(403);
+  const users = h.db.getRepository(User);
+  const before = await users.findOneBy({ email: reviewC.email });
+  expect((await h.http('DELETE', '/users/me', { as: reviewC })).status).toBe(200);
+  expect((await users.findOneBy({ id: reviewC.id })).email).toBeNull();
+  const fresh = await users.findOneBy({ email: before.email });
+  expect(fresh.id).not.toBe(before.id);
+  expect([fresh.password, fresh.name, fresh.emailVerified]).toEqual([before.password, before.name, true]);
 });
 
 it('a shared tester account can’t be taken over through a password reset', async () => {

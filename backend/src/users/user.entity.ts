@@ -6,6 +6,7 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 import { Exclude } from 'class-transformer';
+import { demoGroupOf } from '../orders/review-demo';
 
 @Entity('users')
 export class User {
@@ -168,6 +169,6 @@ export class User {
       sessionsValidFrom,
       ...profile
     } = this;
-    return profile;
+    return { ...profile, demo: demoGroupOf(this.email) !== null };
   }
 }

@@ -89,7 +89,7 @@ export class OrdersController {
     const order = await this.ordersService.acceptOrder(id, user.id, seen);
     return {
       success: true,
-      message: 'Order accepted successfully',
+      message: 'Gig accepted',
       order,
     };
   }
@@ -99,7 +99,7 @@ export class OrdersController {
     const order = await this.ordersService.completeOrder(id, user.id);
     return {
       success: true,
-      message: 'Order marked as completed',
+      message: 'Gig completed',
       order,
     };
   }
@@ -112,7 +112,7 @@ export class OrdersController {
       message:
         order.status === OrderStatus.ACCEPTED
           ? 'Cancellation requested. Your helper has 48 hours to respond.'
-          : 'Order cancelled',
+          : 'Gig cancelled',
       order,
     };
   }
@@ -149,7 +149,7 @@ export class OrdersController {
     const order = await this.ordersService.updateOrder(id, user.id, updateOrderDto);
     return {
       success: true,
-      message: 'Order updated successfully',
+      message: 'Gig updated',
       order,
     };
   }

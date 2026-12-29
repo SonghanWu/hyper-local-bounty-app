@@ -4,6 +4,7 @@ import locationService from './location.service';
 import websocketService from './websocket.service';
 import notificationService from './notification.service';
 import { authApi } from './api';
+import { chatDrafts } from './chat-drafts';
 
 const INSTALLED = 'installed';
 
@@ -12,6 +13,7 @@ export async function clearSession() {
   await locationService.stopTracking();
   geofencingService.stopAllMonitoring();
   websocketService.disconnect();
+  chatDrafts.clear();
   await AsyncStorage.removeItem('user');
   await authApi.logout();
   await notificationService.forgetThisPhone();

@@ -116,10 +116,10 @@ async function confirm(ann: Phone, ben: Phone) {
   await ben.sees('Completed');
 }
 
-/** Nothing to press on a gig that is over, on either phone. */
+/** Nothing to press on a gig that is over, on either phone, but the chat of a completed one. */
 function over(...phones: Phone[]) {
   for (const phone of phones) {
-    for (const gone of [/^Chat with/, /^Accept/, 'Mark as done', "Confirm it's done", 'Cancel gig', 'Edit gig', 'Agree to cancel', 'Report a problem']) {
+    for (const gone of [...(phone.reads('Completed') ? [] : [/^Chat with/]), /^Accept/, 'Mark as done', "Confirm it's done", 'Cancel gig', 'Edit gig', 'Agree to cancel', 'Report a problem']) {
       expect({ owner: phone.owner, gone, there: phone.hasButton(gone) }).toEqual({ owner: phone.owner, gone, there: false });
     }
   }

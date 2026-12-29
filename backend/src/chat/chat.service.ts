@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Not, Repository } from 'typeorm';
 import { isUUID } from 'class-validator';
 import { ChatMessage } from './chat-message.entity';
-import { Order } from '../orders/order.entity';
+import { Order, OrderStatus } from '../orders/order.entity';
 import { User } from '../users/user.entity';
 import { ModerationService } from '../moderation/moderation.service';
 import { SafetyService } from '../safety/safety.service';
@@ -40,7 +40,7 @@ export class ChatService {
     // Verify sender is either the requester or helper
     if (senderId !== order.requesterId && senderId !== order.helperId) {
       throw new ForbiddenException(
-        'You can only send messages in orders you are involved in',
+        'You can only send messages in gigs you are involved in',
       );
     }
 
@@ -54,6 +54,10 @@ export class ChatService {
     const { manager } = this.ordersRepository;
     if (await manager.existsBy(User, { id: otherUserId, deletedAt: Not(IsNull()) })) {
       throw new BadRequestException("They deleted their account, so they can't get messages any more.");
+    }
+
+    if (order.status === OrderStatus.CANCELLED) {
+      throw new BadRequestException('This gig was cancelled, so its chat is closed.');
     }
 
     this.moderationService.assertClean(message);
@@ -87,7 +91,7 @@ export class ChatService {
     // Verify user is either the requester or helper
     if (userId !== order.requesterId && userId !== order.helperId) {
       throw new ForbiddenException(
-        'You can only view messages in orders you are involved in',
+        'You can only view messages in gigs you are involved in',
       );
     }
 
