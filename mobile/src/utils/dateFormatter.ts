@@ -44,6 +44,22 @@ export const formatTime = (dateString: string): string => {
 };
 
 /**
+ * Date and time in the phone's own time zone, e.g. "Dec 25, 2026, 5:37 PM".
+ * Used where the exact moment matters, such as a gig's timeline.
+ */
+export const formatTimestamp = (dateString: string): string => {
+  const date = new Date(dateString);
+  if (Number.isNaN(date.getTime())) return '';
+  return date.toLocaleString('en-US', {
+    year: 'numeric',
+    month: 'short',
+    day: 'numeric',
+    hour: 'numeric',
+    minute: '2-digit',
+  });
+};
+
+/**
  * Get relative time (e.g., "2 hours ago", "just now")
  * Falls back to formatted date if more than 7 days old
  */
