@@ -583,12 +583,15 @@ async function chargebacks() {
 
 async function moneyRaces() {
   console.log('\n— Everything at once: the money moves exactly one way');
-  const [a, h] = [await register('Ada'), await register('Hugo')];
+  const h = await register('Hugo');
   await enablePayouts(h);
+  let a;
   const act = (who, o, x) => call('post', `/orders/${o.id}/${x}`, who);
   const outcomes = {};
   let bad = 0;
   for (let i = 0; i < 12; i++) {
+    // Without Stripe a new account has $100, too little if nearly all of them get completed
+    if (i % 6 === 0) a = await register('Ada');
     const o = await liveOrder(a, 10);
     await act(h, o, 'accept');
     if (i % 3 === 0) await act(h, o, 'mark-done');
