@@ -947,6 +947,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         case 'chargeback_lost':
           if (!order.chargebackAt) return;
           order.chargebackAt = null;
+          // The money is back now, also if an earlier refund failed
+          order.refundFailedAt = null;
           mail = held
             ? 'The chargeback was lost, so the requester has the money back and the order is cancelled. Decide whether to pay the helper for work already done.'
             : order.stripeTransferReversalId

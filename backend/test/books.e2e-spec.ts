@@ -310,6 +310,17 @@ describe('The books, ending by ending', () => {
     expect(h.teamMails('refund failed')).toHaveLength(1);
     expect(await walletTotal(ann, order.id)).toBe(-2000);
   });
+
+  it('a refund that fails, then the bank returns the money: the wallet shows it as back', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    await h.orders.cancelOrder(order.id, ann.id);
+    await h.orders.answerCancelRequest(order.id, ben.id, CancelAnswer.APPROVE);
+    await h.webhook('refund.failed', { id: `re_${order.id}`, payment_intent: order.paymentIntentId });
+    await bank(order, 'charge.dispute.created');
+    expect(await walletTotal(ann, order.id)).toBe(-2000);
+    await bank(order, 'charge.dispute.closed', 'lost');
+    expect(await walletTotal(ann, order.id)).toBe(0);
+  });
 });
 
 /** A server whose database sessions are in this time zone, as a changed database setting would make them. */
