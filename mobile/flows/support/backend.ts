@@ -35,21 +35,32 @@ export async function mailedCode(email: string, digits = 6): Promise<string> {
   throw new Error(`No code was mailed to ${email}`);
 }
 
+/** How many mails this address has had. */
+export function mailsTo(email: string): number {
+  const log = fs.readFileSync(process.env.FLOW_BACKEND_LOG!, 'utf8');
+  return log.split('[MAIL:log] ').filter((m) => m.startsWith(`to=${email} `)).length;
+}
+
+/** One statement on the test database, e.g. to let a day go by for a mailed code. */
+export function database(query: string, values: unknown[] = []): Array<Record<string, any>> {
+  const script = `
+    const { Client } = require('pg');
+    const client = new Client({ host: process.env.DB_HOST, port: Number(process.env.DB_PORT || 5432),
+      user: process.env.DB_USERNAME, password: process.env.DB_PASSWORD, database: process.env.DB_DATABASE });
+    client.connect()
+      .then(() => client.query(process.argv[1], JSON.parse(process.argv[2])))
+      .then(({ rows }) => process.stdout.write(JSON.stringify(rows)))
+      .finally(() => client.end());
+  `;
+  const cwd = path.resolve(__dirname, '../../../backend');
+  return JSON.parse(execFileSync('node', ['-e', script, query, JSON.stringify(values)], { cwd, encoding: 'utf8' }));
+}
+
 /**
  * Whose notifications go to this push address right now, read from the test
  * database: the server would call Expo itself to send one, so none are sent.
  */
 export function pushedTo(token: string): string[] {
-  const query = `
-    const { Client } = require('pg');
-    const client = new Client({ host: process.env.DB_HOST, port: Number(process.env.DB_PORT || 5432),
-      user: process.env.DB_USERNAME, password: process.env.DB_PASSWORD, database: process.env.DB_DATABASE });
-    client.connect()
-      .then(() => client.query(
-        'SELECT name FROM users WHERE "expoPushToken" = $1 AND "pushNotificationsEnabled"', [process.argv[1]]))
-      .then(({ rows }) => process.stdout.write(JSON.stringify(rows.map((row) => row.name))))
-      .finally(() => client.end());
-  `;
-  const cwd = path.resolve(__dirname, '../../../backend');
-  return JSON.parse(execFileSync('node', ['-e', query, token], { cwd, encoding: 'utf8' }));
+  const query = 'SELECT name FROM users WHERE "expoPushToken" = $1 AND "pushNotificationsEnabled"';
+  return database(query, [token]).map((row) => row.name);
 }

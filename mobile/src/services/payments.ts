@@ -96,13 +96,19 @@ export async function getPayoutStatus(): Promise<PayoutStatus> {
   return data;
 }
 
+let openingPayoutSetup = false;
+
 /** Opens Stripe's hosted onboarding so a helper can receive payouts. */
 export async function startPayoutOnboarding(): Promise<void> {
+  if (openingPayoutSetup) return;
+  openingPayoutSetup = true;
   try {
     const { data } = await api.post('/payments/connect/onboard');
     await Linking.openURL(data.url);
   } catch (e: any) {
     showError('Could not open payout setup', e);
+  } finally {
+    openingPayoutSetup = false;
   }
 }
 

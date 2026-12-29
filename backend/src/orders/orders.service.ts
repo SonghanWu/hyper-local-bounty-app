@@ -983,7 +983,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       // Only PENDING or CANCELLED orders can be edited
       if (order.status !== OrderStatus.PENDING && order.status !== OrderStatus.CANCELLED) {
         throw new BadRequestException(
-          `Cannot edit order with status ${order.status}. Only PENDING or CANCELLED orders can be edited.`,
+          order.status === OrderStatus.ACCEPTED
+            ? "A helper has accepted this gig, so it can't be changed any more."
+            : "This gig is completed, so it can't be changed any more.",
         );
       }
 

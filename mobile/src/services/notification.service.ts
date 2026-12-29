@@ -3,7 +3,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import { Platform } from 'react-native';
-import api from './api';
+import api, { authApi } from './api';
 
 /**
  * Configure how notifications are handled when the app is in the foreground
@@ -41,9 +41,19 @@ const RETRY_MS = 15000;
 class NotificationService {
   private expoPushToken: string | null = null;
   private retry?: ReturnType<typeof setTimeout>;
+  /** Whether the server has this phone's token for the current login. */
+  private registered = false;
+
+  /** Back in the app: notifications may have been allowed in Settings meanwhile. */
+  async registerIfAllowed(): Promise<void> {
+    if (this.registered || !(await authApi.getToken())) return;
+    const { status } = await Notifications.getPermissionsAsync();
+    if (status === 'granted') await this.registerForPushNotifications();
+  }
 
   /** Logged out: this phone must not show that account's notifications any more. */
   async forgetThisPhone(): Promise<void> {
+    this.registered = false;
     const token = await AsyncStorage.getItem(REGISTERED);
     if (!token) return;
     await AsyncStorage.setItem(LOGGED_OUT, token);
@@ -141,6 +151,7 @@ class NotificationService {
       });
 
       if (response.data.success) {
+        this.registered = true;
         console.log('Push token saved to backend successfully');
       }
     } catch (error) {

@@ -15,9 +15,15 @@ export function StrongPassword() {
   );
 }
 
-/** "+1 (212) 555-0100" and "+12125550100" are one number. */
-export const normalizePhone = (value: unknown) =>
-  typeof value === 'string' ? value.normalize('NFKC').replace(/[^\d+]/g, '') : value;
+/** "+1 (212) 555-0100" and "+12125550100" are one number, in Arabic digits too. '' without any digit. */
+export const normalizePhone = (value: unknown) => {
+  if (typeof value !== 'string') return value;
+  const digits = value
+    .normalize('NFKC')
+    .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (digit) => String(digit.charCodeAt(0) & 15))
+    .replace(/[^\d+]/g, '');
+  return /\d/.test(digits) ? digits : '';
+};
 
 export class RegisterDto {
   // Email is required: it's how accounts are verified (no SMS costs).

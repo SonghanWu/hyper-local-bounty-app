@@ -40,6 +40,8 @@ export interface DeviceState {
   /** What the back button does to the app's own modal. */
   closeModal: () => void;
   location: { latitude: number; longitude: number };
+  /** Meters. A few thousand when only the approximate location is shared. */
+  accuracy: number;
   locationAllowed: boolean;
   /** How long a fresh GPS fix takes. Indoors, often several seconds. */
   gpsMs: number;
@@ -81,6 +83,7 @@ jest.mock('./device-state', () => ({
     closeModal: () => undefined,
     location: { latitude: 0, longitude: 0 },
     locationAllowed: true,
+    accuracy: 5,
     gpsMs: 0,
     lastKnown: null,
     card: 'pay',
@@ -119,9 +122,11 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 
 jest.mock('expo-location', () => {
   const { device } = require('./device-state');
-  const position = () => ({ coords: { ...device.location, accuracy: 5 }, timestamp: Date.now() });
+  const position = () => ({ coords: { ...device.location, accuracy: device.accuracy }, timestamp: Date.now() });
   const fix = async () => {
     if (!device.locationOn) throw new Error('Location services are turned off');
+    // As iOS: without permission there is no position to be had
+    if (!device.locationAllowed) throw new Error('Location permission is not granted');
     if (device.gpsMs) await new Promise((resolve) => setTimeout(resolve, device.gpsMs));
     return position();
   };
@@ -138,9 +143,12 @@ jest.mock('expo-location', () => {
     getCurrentPositionAsync: fix,
     getLastKnownPositionAsync: async () =>
       device.locationOn &&
+      device.locationAllowed &&
+      // The app asks for nothing vaguer than 500 m
+      device.accuracy <= 500 &&
       device.lastKnown && { coords: { ...device.lastKnown, accuracy: 20 }, timestamp: Date.now() - 60_000 },
     watchPositionAsync: async (_: unknown, onLocation: (p: unknown) => void) => {
-      if (device.locationOn) onLocation(position());
+      if (device.locationOn && device.locationAllowed) onLocation(position());
       device.watchers.add(onLocation);
       return { remove: () => void device.watchers.delete(onLocation) };
     },

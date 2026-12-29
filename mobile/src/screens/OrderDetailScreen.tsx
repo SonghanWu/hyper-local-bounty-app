@@ -275,12 +275,14 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         text: action,
         onPress: async () => {
           setIsProcessing(true);
+          let failed = false;
           try {
             await api.post(`/orders/${orderId}/${path}`);
           } catch (error: any) {
+            failed = true;
             showError('Error', error);
           }
-          await loadOrderDetail();
+          await loadOrderDetail({ quietly: failed });
           setIsProcessing(false);
         },
       },
@@ -317,13 +319,15 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
           style: approve ? 'destructive' : 'default',
           onPress: async () => {
             setIsProcessing(true);
+            let failed = false;
             try {
               await api.post(`/orders/${orderId}/cancel-request/${answer}`);
               if (approve) geofencingService.stopMonitoring(orderId);
             } catch (error: any) {
+              failed = true;
               showError('Error', error);
             }
-            await loadOrderDetail();
+            await loadOrderDetail({ quietly: failed });
             setIsProcessing(false);
           },
         },
@@ -338,10 +342,11 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       await api.put(`/orders/${orderId}`, draft);
       saved = true;
       setShowEditForm(false);
-      await loadOrderDetail();
     } catch (error: any) {
       showError('Could not save your changes', error);
     }
+    // Also after an error: they may have been saved, or a helper took the gig
+    await loadOrderDetail({ quietly: true });
     setIsProcessing(false);
     return saved;
   };

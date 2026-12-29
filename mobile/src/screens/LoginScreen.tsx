@@ -15,7 +15,7 @@ import { StatusBar } from 'expo-status-bar';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
-import { authApi } from '../services/api';
+import api, { authApi } from '../services/api';
 import notificationService from '../services/notification.service';
 import StreetMap from '../components/StreetMap';
 import { Button, Field, FormError } from '../components/ui';
@@ -58,6 +58,8 @@ export default function LoginScreen({ navigation }: Props) {
 
       // Unverified accounts go to the code screen first
       if (response.user.emailVerified === false && response.user.email) {
+        // One sent less than a minute ago is still valid, so ignore that refusal
+        await api.post('/auth/resend-verification').catch(() => {});
         navigation.reset({
           index: 0,
           routes: [{ name: 'VerifyEmail', params: { email: response.user.email } }],

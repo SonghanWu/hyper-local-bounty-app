@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState, useCallback } from 'react';
-import { ActivityIndicator, Alert, AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -9,7 +9,7 @@ import locationService, { UserLocation } from '../services/location.service';
 import api from '../services/api';
 import { formatDistance } from '../utils/format';
 import { distanceBetween } from '../utils/distance';
-import { Choices, GigRow, Loading } from '../components/ui';
+import { Button, Choices, GigRow, Loading } from '../components/ui';
 import { colors, fonts, radius } from '../theme';
 
 interface Props {
@@ -58,6 +58,7 @@ export default function MapScreen({ navigation }: Props) {
   const [isLoadingLocation, setIsLoadingLocation] = useState(!currentLocation);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
+  const [isDenied, setIsDenied] = useState(false);
   const [isFetchingOrders, setIsFetchingOrders] = useState(false);
 
   // Keep the latest location/radius in refs so the polling interval always
@@ -127,6 +128,7 @@ export default function MapScreen({ navigation }: Props) {
         const isFirst = !asked.current;
         asked.current = true;
         const hasPermission = await (isFirst ? locationService.requestPermissions() : locationService.isAllowed());
+        if (!left) setIsDenied(!hasPermission);
         if (hasPermission) {
           await locationService.locate((location) => {
             if (left) return;
@@ -231,9 +233,13 @@ export default function MapScreen({ navigation }: Props) {
         </View>
         <View style={[styles.floating, styles.count]}>
           <Text style={styles.countText}>
-            {failed
+            {!currentLocation
+              ? isDenied
+                ? 'Turn on location to see gigs'
+                : "Can't find your location"
+              : failed
               ? "Can't load gigs, trying again"
-              : currentLocation && !hasLoaded
+              : !hasLoaded
                 ? 'Looking for gigs'
                 : `${nearbyOrders.length} gig${nearbyOrders.length === 1 ? '' : 's'}${hasFarGigs ? '' : ` within ${formatDistance(searchRadius)}`}`}
           </Text>
@@ -250,6 +256,10 @@ export default function MapScreen({ navigation }: Props) {
         >
           <Ionicons name="locate" size={24} color={colors.navy} />
         </Pressable>
+
+        {!currentLocation && isDenied && (
+          <Button label="Open Settings" onPress={() => Linking.openSettings()} />
+        )}
 
         {selected && (
           <View style={[styles.floating, styles.selected]}>
