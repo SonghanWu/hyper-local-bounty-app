@@ -84,17 +84,9 @@ test('accepted, but the answer was a 502: nobody says someone else took it', asy
   await ann.tap(/^Accept for /);
   await ann.answer('Accept this gig?', 'Accept');
   await ann.answer('Could not accept this gig');
-  const told: string[] = [];
-  if (ann.hasButton(/^Accept for /)) {
-    await ann.tap(/^Accept for /);
-    await ann.answer('Accept this gig?', 'Accept');
-    await ann.dialogSays(/./);
-    told.push(...ann.device.dialogs.map((d) => `${d.title}: ${d.message}`));
-    ann.device.dialogs.length = 0;
-  }
   await ann.sees('In progress');
+  expect(ann.device.dialogs).toEqual([]);
   expect(server.hits).toBe(1);
-  expect(told.join()).not.toMatch(/someone else/i);
 });
 
 test('confirmed, but the server answered 500: the helper is paid once and the page says completed', async () => {

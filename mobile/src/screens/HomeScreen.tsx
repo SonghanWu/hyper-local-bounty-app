@@ -353,7 +353,7 @@ export default function HomeScreen({ navigation }: Props) {
         renderItem={({ item }) => (
           <GigRow
             gig={item}
-            meta={`${formatDistance(item.distance)} away, posted ${formatRelativeTime(item.createdAt).toLowerCase()}`}
+            meta={`${formatDistance(item.distance)} away, posted ${formatRelativeTime(item.createdAt).replace('Just', 'just')}`}
             onPress={() => navigation.navigate('OrderDetail', { orderId: item.id })}
           />
         )}
@@ -382,7 +382,11 @@ export default function HomeScreen({ navigation }: Props) {
         }
         note={currentLocation ? 'Your gig will be placed at your current location.' : undefined}
         onSubmit={handlePostGig}
-        onClose={() => setShowPostForm(false)}
+        onClose={() => {
+          // The next time they fill in the form, it is a new gig
+          posting.current = null;
+          setShowPostForm(false);
+        }}
         onDismiss={() => sheetDismissed.current?.()}
       />
     </SafeAreaView>

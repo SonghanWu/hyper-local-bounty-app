@@ -58,7 +58,7 @@ export default function App() {
     tappedOrder.current = null;
     // Not from the sign-in screens: there is nobody to show it to
     if (navigationRef.getRootState().routes[0].name === 'Home') {
-      navigationRef.navigate('OrderDetail', { orderId });
+      navigationRef.navigate('OrderDetail', { orderId, tappedAt: Date.now() });
     }
   };
 
@@ -67,7 +67,10 @@ export default function App() {
     const restoreSession = async () => {
       await forgetPreviousInstall();
       const token = await authApi.getToken();
-      if (!token) return setInitialRoute('Login');
+      if (!token) {
+        notificationService.finishForgetting();
+        return setInitialRoute('Login');
+      }
       try {
         const user = await authApi.getProfile();
         await AsyncStorage.setItem('user', JSON.stringify(user));

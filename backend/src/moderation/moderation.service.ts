@@ -36,6 +36,9 @@ const ZH_TERMS = [
   '假证', '办证', '代考', '替考', '枪手', '洗钱', '赌博', '博彩',
 ];
 
+/** Everyday phrases that contain a blocked term: "a big hassle", "spotless". */
+const HARMLESS = /大麻烦|\bspic[\s-]+(?:and|&|n)[\s-]+span\b/gi;
+
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
@@ -50,7 +53,7 @@ export class ModerationService {
   /** Returns the first matched term, or null if the text is clean. */
   findViolation(text: string | null | undefined): string | null {
     if (!text) return null;
-    const normalized = text.normalize('NFKC');
+    const normalized = text.normalize('NFKC').replace(HARMLESS, ' … ');
     const en = normalized.match(EN_REGEX);
     if (en) return en[0].toLowerCase();
     const compact = normalized.replace(/\s+/g, '');

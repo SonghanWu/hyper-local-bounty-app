@@ -1,4 +1,6 @@
-import { Controller, Post, Body, Get, UseGuards, Req, HttpCode } from '@nestjs/common';
+import { BadRequestException, Controller, Post, Body, Get, UseGuards, Req, HttpCode } from '@nestjs/common';
+import { Expo } from 'expo-server-sdk';
+import { UsersService } from '../users/users.service';
 import { EmailVerificationService } from './email-verification.service';
 import { PasswordResetService } from './password-reset.service';
 import { RateLimitService } from '../redis/rate-limit.service';
@@ -16,6 +18,7 @@ export class AuthController {
     private emailVerification: EmailVerificationService,
     private passwordReset: PasswordResetService,
     private rateLimit: RateLimitService,
+    private usersService: UsersService,
   ) {}
 
   /** POST /auth/forgot-password { email } — same answer whether or not the account exists */
@@ -71,6 +74,21 @@ export class AuthController {
   @Post('login')
   async login(@Req() req, @Body() loginDto: LoginDto) {
     return this.authService.login(loginDto, clientIp(req));
+  }
+
+  /**
+   * POST /auth/forget-phone { expoPushToken }: stop notifications to a phone
+   * that was logged out without a connection, so it has no login any more.
+   */
+  @Post('forget-phone')
+  @HttpCode(200)
+  async forgetPhone(@Req() req, @Body() body: { expoPushToken?: string }) {
+    await this.rateLimit.countRequest('forget-phone', clientIp(req), 60);
+    if (!Expo.isExpoPushToken(body?.expoPushToken)) {
+      throw new BadRequestException('Invalid Expo push token format');
+    }
+    await this.usersService.forgetPushToken(body.expoPushToken);
+    return { success: true };
   }
 
   @Get('me')

@@ -93,12 +93,18 @@ export class EmailVerificationService {
       );
     }
 
-    await this.mailService.send(
-      user.email,
-      `${code} is your PinGig verification code`,
-      `Hi ${user.name},\n\nYour PinGig verification code is ${code}.\n` +
-        `It expires in 15 minutes.\n\nIf you didn't sign up for PinGig, you can ignore this email.`,
-    );
+    try {
+      await this.mailService.send(
+        user.email,
+        `${code} is your PinGig verification code`,
+        `Hi ${user.name},\n\nYour PinGig verification code is ${code}.\n` +
+          `It expires in 15 minutes.\n\nIf you didn't sign up for PinGig, you can ignore this email.`,
+      );
+    } catch (error) {
+      // Nothing was sent, so there is nothing to wait for
+      await this.usersRepository.update(user.id, { emailVerificationSentAt: null });
+      throw error;
+    }
 
     return this.exposeCodes ? { devCode: code } : {};
   }

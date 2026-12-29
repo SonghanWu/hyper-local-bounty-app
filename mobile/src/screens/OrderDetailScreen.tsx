@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react';
-import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, AppState, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
@@ -92,8 +92,11 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       }
     } catch (error: any) {
       if (shownId.current !== orderId) return;
-      if (quietly) return setIsLoading(false);
-      if (!mayBeGone || error.response?.status !== 404) {
+      const gone = error.response?.status === 404;
+      if (quietly && !gone) return setIsLoading(false);
+      if (gone && quietly && !mayBeGone) {
+        Alert.alert('No longer available', 'This gig was taken by someone else or cancelled.');
+      } else if (!gone || !mayBeGone) {
         showError("Couldn't load this gig", error, 'Check your connection and try again.');
       }
       if (!isLoginExpired(error)) navigation.goBack();
@@ -123,6 +126,17 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       websocketService.off('order_accepted', handleOrderUpdate);
     };
   }, [orderId]);
+
+  // A lot can have happened while the app was in the background, and a tapped
+  // notification may be about the gig that is already open
+  const { tappedAt } = route.params;
+  useEffect(() => {
+    if (tappedAt) loadOrderDetail({ quietly: true });
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active') loadOrderDetail({ quietly: true });
+    });
+    return () => appState.remove();
+  }, [orderId, tappedAt]);
 
   const handleAcceptOrder = async () => {
     if (!order) return;
@@ -164,6 +178,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     if (result === 'paid') {
       await loadOrderDetail();
       Alert.alert('Payment received', 'Your gig will be visible to helpers in a moment.');
+    } else {
+      // It may have been cancelled or paid on another phone
+      await loadOrderDetail({ quietly: true });
     }
     setIsProcessing(false);
   };
@@ -234,6 +251,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             }
           } catch (error: any) {
             showError('Could not cancel this gig', error);
+            // It may have gone through all the same
+            if (!isLoginExpired(error)) await loadOrderDetail({ quietly: true, mayBeGone: dropsOut });
           }
           setIsProcessing(false);
         },
@@ -628,7 +647,7 @@ function Person({ role, name }: { role: string; name: string }) {
   return (
     <View style={styles.person}>
       <View style={styles.avatar}>
-        <Text style={styles.initial}>{name.trim().charAt(0).toUpperCase()}</Text>
+        <Text style={styles.initial}>{Array.from(name.trim())[0]?.toUpperCase()}</Text>
       </View>
       <View style={styles.fill}>
         <Text style={type.strong} numberOfLines={1}>

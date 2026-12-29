@@ -15,6 +15,10 @@ export function StrongPassword() {
   );
 }
 
+/** "+1 (212) 555-0100" and "+12125550100" are one number. */
+export const normalizePhone = (value: unknown) =>
+  typeof value === 'string' ? value.normalize('NFKC').replace(/[^\d+]/g, '') : value;
+
 export class RegisterDto {
   // Email is required: it's how accounts are verified (no SMS costs).
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
@@ -22,7 +26,7 @@ export class RegisterDto {
   email: string;
 
   // '' means "not given"; stored as-is it would collide on the unique index
-  @Transform(({ value }) => cleanText(value) || undefined)
+  @Transform(({ value }) => normalizePhone(cleanText(value)) || undefined)
   @IsOptional()
   @IsString()
   @MaxLength(32)

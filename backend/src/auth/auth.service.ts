@@ -6,7 +6,7 @@ import {
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { UsersService } from '../users/users.service';
-import { RegisterDto } from './dto/register.dto';
+import { normalizePhone, RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import * as bcrypt from 'bcrypt';
 import { ModerationService } from '../moderation/moderation.service';
@@ -80,10 +80,16 @@ export class AuthService {
     // Find user by email or phone
     let user = await this.usersService.findByEmail(identifier.trim().toLowerCase());
     if (!user) {
-      user = await this.usersService.findByEmail(identifier);
+      user = await this.usersService.findByEmail(identifier.trim());
     }
-    if (!user) {
-      user = await this.usersService.findByPhone(identifier);
+    if (!user && identifier.includes('@')) {
+      // An older account kept the capitals of its address
+      user = await this.usersService.findByEmailInAnyCase(identifier.trim());
+    }
+    if (!user && !identifier.includes('@')) {
+      user =
+        (await this.usersService.findByPhone(identifier.trim())) ??
+        (await this.usersService.findByPhone(normalizePhone(identifier) as string));
     }
 
     if (!user) {

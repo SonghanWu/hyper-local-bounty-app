@@ -41,6 +41,12 @@ services. It also fails if the backend logged an error that no screen showed.
 | `blocking` | Blocking and reporting from a gig, the chat and the wallet, on iPhone and Android, then unblocking |
 | `server-trouble` | Restarts, 500, 502 pages, 429 and late answers (`support/server-trouble.ts`): nothing done twice, no programmer's words |
 | `two-phones` | One account on two phones, two accounts on one phone: who gets the notifications, logins that ended elsewhere |
+| `time-and-dates` | Time zones, New Year, "… ago", a wrong phone clock, the 48 and 72 hours running out on screen |
+| `typed-text` | Emoji, Chinese, Arabic, very long text, pasted spaces and line breaks, amounts, words wrongly taken as banned |
+| `round-after-round` | The same two people, gig after gig with roles swapped, taken and dropped again |
+| `away-and-back` | The app reopened after the world changed: gig done, taken or ended, blocked, notification for the open gig |
+| `paying-again` | Cards declined, sheets closed, lost answers, gigs cancelled elsewhere: nobody pays twice |
+| `handing-over` | Wallet and payout setup offline, logging out offline, the next person on the same phone |
 | `screen-reader` | Every screen and sheet read aloud (`support/walker.ts`): labels, roles, no two alike, busy states |
 
 `support/phone.tsx` only does what a person can: tapping something hidden,

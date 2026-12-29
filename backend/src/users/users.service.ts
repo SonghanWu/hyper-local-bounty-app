@@ -34,8 +34,21 @@ export class UsersService {
       .getExists();
   }
 
+  /** The same account that a password reset picks: the oldest one. */
+  async findByEmailInAnyCase(email: string): Promise<User | null> {
+    return this.usersRepository
+      .createQueryBuilder('u')
+      .where('LOWER(u.email) = LOWER(:email) AND u.deletedAt IS NULL', { email })
+      .orderBy('u.createdAt', 'ASC')
+      .getOne();
+  }
+
   async findByPhone(phone: string): Promise<User | null> {
     return this.usersRepository.findOne({ where: { phone } });
+  }
+
+  async findByStripeAccount(stripeAccountId: string): Promise<User | null> {
+    return this.usersRepository.findOne({ where: { stripeAccountId } });
   }
 
   async findById(id: string): Promise<User | null> {
@@ -73,6 +86,11 @@ export class UsersService {
       await this.usersRepository.update(userId, changes);
     }
     return this.findById(userId);
+  }
+
+  /** Someone logged out on this phone: it gets nobody's notifications. */
+  async forgetPushToken(expoPushToken: string): Promise<void> {
+    await this.usersRepository.update({ expoPushToken }, { expoPushToken: null });
   }
 
   async savePushToken(userId: string, expoPushToken: string): Promise<void> {
