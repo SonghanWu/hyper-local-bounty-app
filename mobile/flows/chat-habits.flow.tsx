@@ -1,0 +1,144 @@
+import { Network, phoneFor, type Phone } from './support';
+import { accept, chat, logIn, neighbours, newcomer, emailFor, openMyGig, openNearbyGig, postGig, somewhere } from './support/people';
+
+/** Both people in the chat of a gig that was just accepted. */
+async function talking(requester: Phone, helper: Phone, title: string) {
+  await postGig(requester, title);
+  await openNearbyGig(helper, title);
+  await accept(helper);
+  await openMyGig(requester, title);
+  await requester.tap(`Chat with ${helper.owner}`);
+  await helper.tap(`Chat with ${requester.owner}`);
+}
+
+/** The messages on screen, oldest first. */
+const bubbles = (phone: Phone, said: string[]) => phone.lines().filter((line) => said.includes(line)).reverse();
+
+test('short messages, both at once, other scripts and very long ones read the same on both phones', async () => {
+  const location = somewhere();
+  const email = emailFor('Ann');
+  const ann = await newcomer(phoneFor('Ann'), location, email);
+  const ben = await newcomer(phoneFor('Ben'), location);
+  const annTablet = phoneFor('Ann');
+  annTablet.device.location = location;
+  await annTablet.openApp();
+  await logIn(annTablet, email);
+  await talking(ann, ben, 'Move boxes');
+  await openMyGig(annTablet, 'Move boxes');
+  await annTablet.tap('Chat with Ben');
+
+  const long = `${'Third floor, no lift. '.repeat(80)}The end`;
+  const said = ['hi', 'are you', 'there?', '我在楼下 🙋‍♀️👨‍👩‍👧', 'مرحبا، أنا هنا', long, 'ok'];
+  for (const message of said.slice(0, 3)) await chat(ann, message);
+  await ben.sees('there?');
+  await chat(ben, said[3]);
+  await ann.sees(said[3]);
+  await chat(annTablet, said[4]);
+  await ben.sees(said[4]);
+  await chat(ben, said[5]);
+  await ann.sees(said[5]);
+
+  // Both typing at once: what arrives leaves the half-typed reply alone
+  await ann.type('Type a message', 'ok');
+  await chat(ben, 'one moment');
+  await ann.sees('one moment');
+  await ann.tap('send');
+  said.splice(6, 1, 'one moment', 'ok');
+  await ben.sees('ok');
+
+  for (const phone of [ann, ben, annTablet]) {
+    await phone.sees('ok');
+    expect(bubbles(phone, said)).toEqual(said);
+    await phone.goBack();
+    await phone.tap(/^Chat with/);
+    await phone.sees('ok');
+    expect(bubbles(phone, said)).toEqual(said);
+  }
+});
+
+test('a refused message does not take the ones around it with it', async () => {
+  const location = somewhere();
+  const network = await Network.start();
+  try {
+    const ann = await newcomer(phoneFor('Ann', network), location);
+    const ben = await newcomer(phoneFor('Ben'), location);
+    await talking(ann, ben, 'Party help');
+    network.delayMs = 200;
+    await chat(ann, 'Bring cups');
+    await chat(ann, 'and cocaine');
+    await chat(ann, 'and plates');
+    await ann.answer('Message not sent');
+    await ben.sees('and plates');
+    await ann.sees('and plates');
+    for (const phone of [ann, ben]) expect(bubbles(phone, ['Bring cups', 'and plates'])).toHaveLength(2);
+    expect(ben.reads(/cocaine/)).toBe(false);
+  } finally {
+    network.stop();
+  }
+});
+
+test('a new helper takes over while the requester is still in the chat', async () => {
+  const [ann, ben, cat] = await neighbours('Ann', 'Ben', 'Cat');
+  await talking(ann, ben, 'Water the garden');
+  await chat(ann, 'Gate code is 4411');
+  await ben.sees('Gate code is 4411');
+  await ben.goBack();
+  await ben.tap('Cancel gig');
+  await ben.answer('Drop out of this gig?', 'Drop out');
+  await ben.answer('You dropped out');
+  await ann.answer('Gig updated');
+
+  await openNearbyGig(cat, 'Water the garden');
+  await accept(cat);
+  await ann.answer('Gig updated');
+  await cat.tap('Chat with Ann');
+  await chat(ann, 'Welcome, the hose is out');
+  await cat.sees('Welcome, the hose is out');
+  expect(cat.reads('Gate code is 4411')).toBe(false);
+  await chat(cat, 'On my way');
+  await ann.sees('On my way');
+});
+
+// Nobody can ever read it: the helper has no chat any more, and the next one starts empty
+test('writing after the helper dropped out is not passed off as sent', async () => {
+  const [ann, ben] = await neighbours('Ann', 'Ben');
+  await talking(ann, ben, 'Hang a picture');
+  await ben.goBack();
+  await ben.tap('Cancel gig');
+  await ben.answer('Drop out of this gig?', 'Drop out');
+  await ben.answer('You dropped out');
+  await ann.answer('Gig updated');
+
+  await chat(ann, 'Where did you go?');
+  await ann.dialogSays('Message not sent');
+});
+
+test('a link followed by punctuation is only the link', async () => {
+  const [ann, ben] = await neighbours('Ann', 'Ben');
+  await talking(ann, ben, 'Order lunch');
+  await chat(ann, '菜单在 https://example.com/menu，看一下');
+  await ben.sees(/看一下/);
+  // The underlined piece is a line of its own, and is what a tap opens
+  expect(ben.lines().filter((line) => line.startsWith('https://'))).toEqual(['https://example.com/menu']);
+});
+
+test('messages typed while the signal blinks arrive in the order they were typed', async () => {
+  const location = somewhere();
+  const network = await Network.start();
+  try {
+    const ann = await newcomer(phoneFor('Ann', network), location);
+    const ben = await newcomer(phoneFor('Ben'), location);
+    await talking(ann, ben, 'Find the right door');
+    // Which one the server stores first is luck, so give it a few goes
+    for (let round = 1; round <= 3; round++) {
+      const said = ['Go in', 'then left', 'up the stairs', 'second door', 'knock twice'].map((m) => `${m} (${round})`);
+      network.cut();
+      for (const message of said) await chat(ann, message);
+      network.restore();
+      for (const message of said) await ben.sees(message);
+      expect(bubbles(ben, said)).toEqual(said);
+    }
+  } finally {
+    network.stop();
+  }
+});

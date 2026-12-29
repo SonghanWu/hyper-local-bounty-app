@@ -201,18 +201,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       );
       return;
     }
-    await this.resolveDispute(order.id, ruling.decision as 'refund' | 'payout');
-    const message =
-      ruling.decision === 'payout'
-        ? `PinGig reviewed the dispute about "${order.title}" and paid the helper. ${ruling.reason}`
-        : `PinGig reviewed the dispute about "${order.title}" and refunded the requester. ${ruling.reason}`;
-    const appeal = ' If you think this is wrong, email team@pin-gig.com within 7 days.';
-    for (const to of [order.requesterId, order.helperId]) {
-      this.notifyOrderUpdate(
-        { to, payload: { orderId: order.id, title: order.title, status: 'DISPUTE_SETTLED', message: message + appeal } },
-        { email: true },
-      );
-    }
+    const appeal = 'If you think this is wrong, email team@pin-gig.com within 7 days.';
+    await this.resolveDispute(order.id, ruling.decision as 'refund' | 'payout', `${ruling.reason} ${appeal}`);
     this.mailTeam('Dispute settled automatically', summary);
   }
 
@@ -513,19 +503,34 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     // Load relations for response
     const updatedOrder = await this.findOrderById(orderId);
 
-    // Send WebSocket notification to requester
-    this.locationGateway.sendOrderAcceptedNotification(updatedOrder.requesterId, {
-      orderId: updatedOrder.id,
-      title: updatedOrder.title,
-      helperName: updatedOrder.helper.name,
-      helperId: updatedOrder.helperId,
-      message: `Your order "${updatedOrder.title}" has been accepted!`,
+    this.notifyOrderUpdate({
+      to: updatedOrder.requesterId,
+      payload: {
+        orderId: updatedOrder.id,
+        title: updatedOrder.title,
+        status: 'ACCEPTED',
+        message: `${updatedOrder.helper.name} accepted "${updatedOrder.title}".`,
+      },
     });
 
     return updatedOrder;
   }
 
   async completeOrder(orderId: string, userId: string): Promise<Order> {
+    const order = await this.confirmAndPay(orderId, userId);
+    this.notifyOrderUpdate({
+      to: order.helperId,
+      payload: {
+        orderId: order.id,
+        title: order.title,
+        status: 'COMPLETED',
+        message: `"${order.title}" was confirmed and you were paid.`,
+      },
+    });
+    return order;
+  }
+
+  private async confirmAndPay(orderId: string, userId: string): Promise<Order> {
     // Lock the order row so two concurrent "complete" requests cannot both
     // pay the helper, and do the payment and the status change in ONE DB
     // transaction so money never moves without the order being COMPLETED.
@@ -547,17 +552,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       await this.payHelper(manager, order);
     });
 
-    const order = await this.findOrderById(orderId);
-
-    // Send WebSocket notification to helper
-    this.locationGateway.sendOrderAcceptedNotification(order.helperId, {
-      orderId: order.id,
-      title: order.title,
-      status: 'COMPLETED',
-      message: `Order "${order.title}" has been marked as completed!`,
-    });
-
-    return order;
+    return this.findOrderById(orderId);
   }
 
   /** Pay the held reward to the helper and close a locked, ACCEPTED order. */
@@ -794,6 +789,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         case 'chargeback_won':
           if (!order.chargebackAt) break;
           order.chargebackAt = null;
+          if (order.status === OrderStatus.ACCEPTED) {
+            tell(order.helperId, 'ACCEPTED', `Payment for "${order.title}" is no longer on hold. You can go on with the work.`);
+          }
           if (order.stripeTransferReversalId) {
             // An error here fails the webhook, so Stripe retries it.
             await this.paymentsService.repayHelperAfterReversal(manager, order);
@@ -818,8 +816,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           if (held) close(`Order "${order.title}" was cancelled because the bank returned the payment`);
           break;
         case 'refunded':
-          if (held) close(`Order "${order.title}" has been cancelled and the reward refunded`);
-          else if (order.paymentStatus === OrderPaymentStatus.PAID_OUT) {
+          // Not heard of the payment yet: Stripe may still tell us it succeeded
+          if (held || order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT) {
+            close(`Order "${order.title}" has been cancelled and the reward refunded`);
+          } else if (order.paymentStatus === OrderPaymentStatus.PAID_OUT) {
             mail = 'The payment was refunded in Stripe although the helper was already paid.';
           }
           break;
@@ -1081,28 +1081,41 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         },
       };
     });
-    this.notifyOrderUpdate(notify);
+    this.notifyOrderUpdate(notify, { email: notify?.payload.status === 'CANCEL_DECLINED' });
     return this.findOrderById(orderId);
   }
 
-  /** Settle a declined cancellation by hand (scripts/resolve-dispute). */
-  async resolveDispute(orderId: string, outcome: 'refund' | 'payout'): Promise<Order> {
+  /**
+   * Settle a dispute, by the judge or by hand (scripts/resolve-dispute), and
+   * tell both people. Waits for those messages, as the script exits afterwards.
+   */
+  async resolveDispute(orderId: string, outcome: 'refund' | 'payout', reason = ''): Promise<Order> {
     const order = await this.findOrderById(orderId);
     if (order.status !== OrderStatus.ACCEPTED || !(order.cancelDeclinedAt || order.disputedAt)) {
       throw new BadRequestException('This order has no open dispute');
     }
-    if (outcome === 'payout') return this.completeOrder(orderId, order.requesterId);
-
-    let notify: OrderUpdate;
-    await this.dataSource.transaction(async (manager) => {
-      const locked = await this.lockOrder(manager, orderId);
-      if (locked.status !== OrderStatus.ACCEPTED || !(locked.cancelDeclinedAt || locked.disputedAt)) {
-        throw new BadRequestException('This order was settled in the meantime');
-      }
-      notify = await this.refundAndCancel(manager, locked, order.requesterId);
-    });
-    this.notifyOrderUpdate(notify);
-    this.notifyOrderUpdate({ ...notify, to: order.helperId });
+    if (outcome === 'payout') {
+      await this.confirmAndPay(orderId, order.requesterId);
+    } else {
+      await this.dataSource.transaction(async (manager) => {
+        const locked = await this.lockOrder(manager, orderId);
+        if (locked.status !== OrderStatus.ACCEPTED || !(locked.cancelDeclinedAt || locked.disputedAt)) {
+          throw new BadRequestException('This order was settled in the meantime');
+        }
+        await this.refundAndCancel(manager, locked, null);
+      });
+    }
+    const payload = {
+      orderId,
+      title: order.title,
+      status: outcome === 'payout' ? 'COMPLETED' : 'CANCELLED',
+      message:
+        `PinGig reviewed the dispute about "${order.title}" and ` +
+        `${outcome === 'payout' ? 'paid the helper' : 'refunded the requester'}. ${reason}`.trim(),
+    };
+    await Promise.all(
+      [order.requesterId, order.helperId].map((to) => this.notifyOrderUpdate({ to, payload }, { email: true })),
+    );
     return this.findOrderById(orderId);
   }
 
@@ -1187,29 +1200,30 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
    * In-app event plus a push, since the other person may not have the app open.
    * Also emailed when silence has consequences, as push may be turned off.
    */
-  private notifyOrderUpdate(update: OrderUpdate | null, { email = false } = {}) {
+  private async notifyOrderUpdate(update: OrderUpdate | null, { email = false } = {}): Promise<void> {
     if (!update) return;
     this.locationGateway.sendOrderAcceptedNotification(update.to, update.payload);
-    this.notificationsService
+    const push = this.notificationsService
       .sendToUser(update.to, 'Order update', update.payload.message, {
         type: 'ORDER_UPDATE',
         orderId: update.payload.orderId,
       })
       .catch((error) => this.logger.error(`Order update push failed: ${error.message}`));
-    if (email) {
+    const mail =
+      email &&
       this.usersService
         .findById(update.to)
         .then((user) =>
           user?.email && user.emailVerified
             ? this.mailService.send(
                 user.email,
-                'Your PinGig order needs your attention',
-                `Hi ${user.name},\n\n${update.payload.message}\n\nOpen the PinGig app and go to My Orders to respond.`,
+                'News about your PinGig gig',
+                `Hi ${user.name},\n\n${update.payload.message}\n\nOpen the PinGig app and go to My gigs to see it.`,
               )
             : undefined,
         )
         .catch((error) => this.logger.error(`Order update email failed: ${error.message}`));
-    }
+    await Promise.all([push, mail]);
   }
 
   /**

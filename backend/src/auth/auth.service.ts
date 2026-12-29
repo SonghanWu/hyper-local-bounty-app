@@ -34,8 +34,7 @@ export class AuthService {
 
     // Check if user already exists
     if (email) {
-      const existingUser = await this.usersService.findByEmail(email);
-      if (existingUser) {
+      if (await this.usersService.isEmailTaken(email)) {
         throw new ConflictException('Email already registered');
       }
     }

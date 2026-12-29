@@ -49,6 +49,15 @@ class LocationService {
     }
   }
 
+  /** Whether location is allowed now, without asking. */
+  async isAllowed(): Promise<boolean> {
+    try {
+      return (await Location.getForegroundPermissionsAsync()).status === 'granted';
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Find the phone without making anyone wait for GPS, which can take many
    * seconds indoors. Calls back with the last known position, if there is a

@@ -196,6 +196,10 @@ export class PaymentsService implements OnModuleInit {
   async refundOrder(manager: EntityManager, order: Order): Promise<void> {
     if (order.paymentStatus === OrderPaymentStatus.PAID) {
       if (order.chargebackAt) throw new BadRequestException(CHARGEBACK_HOLD);
+      // Stripe may have paid the helper although its answer never reached us
+      if (order.helperId && (await this.gw.findTransfer(order.id))) {
+        throw new BadRequestException('The helper was already paid for this order. Contact team@pin-gig.com.');
+      }
       order.stripeRefundId = await this.gw.refundPaymentIntent(order.paymentIntentId, order.id);
       order.paymentStatus = OrderPaymentStatus.REFUNDED;
     } else if (order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT && order.paymentIntentId) {
@@ -271,12 +275,15 @@ export class PaymentsService implements OnModuleInit {
     await this.gw.setManualPayouts(helper.stripeAccountId).catch((error) =>
       this.logger.error(`Could not switch ${helper.stripeAccountId} to manual payouts: ${error.message}`),
     );
-    order.stripeTransferId = await this.gw.createTransfer({
-      amountCents: netCents,
-      destinationAccountId: helper.stripeAccountId,
-      sourceChargeId: chargeId,
-      orderId: order.id,
-    });
+    // Stripe forgets idempotency keys after a day, so look for an earlier try first
+    order.stripeTransferId =
+      (await this.gw.findTransfer(order.id)) ??
+      (await this.gw.createTransfer({
+        amountCents: netCents,
+        destinationAccountId: helper.stripeAccountId,
+        sourceChargeId: chargeId,
+        orderId: order.id,
+      }));
     order.stripeChargeId = chargeId;
     order.paymentStatus = OrderPaymentStatus.PAID_OUT;
     return { netCents, feeCents };

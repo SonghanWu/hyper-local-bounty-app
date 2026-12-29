@@ -3,17 +3,23 @@ import { Alert, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useHeaderHeight } from '@react-navigation/elements';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Bubble, GiftedChat, IMessage, Send } from 'react-native-gifted-chat';
+import { Bubble, GiftedChat, IMessage, LinkMatcher, Send } from 'react-native-gifted-chat';
 import { io, Socket } from 'socket.io-client';
 import { API_BASE_URL } from '../../config/api.config';
 import api from '../services/api';
 import { socketAuth } from '../services/websocket.service';
+import { ChatOutbox } from '../services/chat-outbox';
 import { showSafetyMenu } from '../utils/safety';
 import { Button, Loading, Message } from '../components/ui';
 import { colors, fonts, radius } from '../theme';
 
-const SEND_TIMEOUT_MS = 10000;
-const CONNECT_TIMEOUT_MS = 5000;
+/** Unlike the library's own, leaves out what follows a link: "see x.com/menu，thanks" */
+const URL_MATCHER: LinkMatcher = {
+  type: 'url',
+  pattern:
+    /(?:https?:\/\/|www\.)[\w.~:/?#[\]@!$&'()*+,;=%-]*[\w~/#=&%+$-]|(?<![\w.@+-])[a-z0-9][a-z0-9-]*\.[a-z]{2,}(?![\w.%+-]*@)(?:\/(?:[\w.~:/?#[\]@!$&'()*+,;=%-]*[\w~/#=&%+$-])?)?/gi,
+  getLinkUrl: (text) => (/^https?:\/\//i.test(text) ? text : `http://${text}`),
+};
 
 interface ChatScreenProps {
   route: {
@@ -32,7 +38,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
   const [messages, setMessages] = useState<IMessage[]>([]);
   const [userId, setUserId] = useState<string>('');
   const [userName, setUserName] = useState<string>('');
-  const [socket, setSocket] = useState<Socket | null>(null);
+  const [outbox, setOutbox] = useState<ChatOutbox | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -141,7 +147,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
           console.error('Chat connection error:', error.message);
         });
 
-        setSocket(chatSocket);
+        setOutbox(new ChatOutbox(chatSocket, orderId));
       } catch (error) {
         console.error('Failed to initialize chat:', error);
         if (!closed) setFailed(true);
@@ -167,41 +173,31 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
 
   // Send message
   const onSend = useCallback(
-    (newMessages: IMessage[] = []) => {
+    async (newMessages: IMessage[] = []) => {
       const text = newMessages[0]?.text;
-      if (!text) return;
-      // The field is already empty: put the text back unless there is a new one
-      const notSent = (reason: string) => {
-        setDraft((current) => current || text);
-        Alert.alert('Message not sent', reason);
-      };
-      if (!socket) return;
-
-      // While the chat is still connecting, the socket holds the message back
-      // and drops it when the time is up
-      const connected = socket.connected;
+      if (!text || !outbox) return;
       unanswered.current += 1;
-      socket
-        .timeout(connected ? SEND_TIMEOUT_MS : CONNECT_TIMEOUT_MS)
-        .emit('send_message', { orderId, message: text }, (timedOut: Error | null, response: any) => {
-          const offline = !connected && !socket.connected;
-          unanswered.current -= 1;
-          if (!unanswered.current) leaveWhenSent.current?.();
-          if (timedOut && offline) {
-            notSent('No connection. Please try again in a moment.');
-          } else if (timedOut) {
-            // It may have arrived, so don't invite sending it twice
-            Alert.alert(
-              'Slow connection',
-              "We couldn't confirm that your message was sent. Check the chat before you send it again.",
-            );
-          } else if (response.error) {
-            // e.g. blocked user or content filter: say so, or it looks sent
-            notSent(response.error);
-          }
-        });
+      const result = await outbox.send(text);
+      unanswered.current -= 1;
+      if (!unanswered.current) leaveWhenSent.current?.();
+      if (result.status === 'sent') return;
+      if (result.status === 'unknown') {
+        // It may have arrived, so don't invite sending it twice
+        Alert.alert(
+          'Slow connection',
+          "We couldn't confirm that your message was sent. Check the chat before you send it again.",
+        );
+        return;
+      }
+      // The field is already empty: put the text back unless there is a new one
+      setDraft((current) => current || text);
+      // Refused, e.g. by a block or the content filter: say so, or it looks sent
+      Alert.alert(
+        'Message not sent',
+        result.status === 'refused' ? result.reason : 'No connection. Please try again in a moment.',
+      );
     },
-    [socket, orderId],
+    [outbox],
   );
 
   if (loading) {
@@ -253,6 +249,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
             {...props}
             wrapperStyle={{ left: styles.theirs, right: styles.mine }}
             textStyle={{ left: styles.theirText, right: styles.myText }}
+            messageTextProps={{ matchers: [URL_MATCHER] }}
           />
         )}
         renderSend={(props) => (

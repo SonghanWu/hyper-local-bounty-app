@@ -54,7 +54,8 @@ jest.mock('../src/services/notification.service', () => ({
 }));
 jest.mock('../src/services/geofencing.service', () => ({
   __esModule: true,
-  default: { initialize: jest.fn(), startMonitoring: jest.fn(), stopMonitoring: jest.fn() },
+  default: { initialize: jest.fn(), startMonitoring: jest.fn(), getMonitoredOrders: () => [],
+    stopMonitoring: jest.fn() },
 }));
 jest.mock('../src/services/location.service', () => ({
   __esModule: true,
