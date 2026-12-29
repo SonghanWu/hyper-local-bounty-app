@@ -50,6 +50,11 @@ export class ChatOutbox {
     });
   }
 
+  /** The message is in the chat, even if the answer to sending it got lost. */
+  arrived(id: string) {
+    this.waiting.find((message) => message.id === id)?.finish({ status: 'sent' });
+  }
+
   private flush() {
     if (!this.socket.connected) return;
     for (const message of this.waiting.filter((each) => !each.onItsWay)) {

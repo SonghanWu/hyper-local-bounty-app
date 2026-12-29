@@ -39,7 +39,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
   const [messages, setMessages] = useState<IMessage[]>([]);
   const [userId, setUserId] = useState<string>('');
   const [userName, setUserName] = useState<string>('');
-  const [outbox, setOutbox] = useState<ChatOutbox | null>(null);
+  const outbox = useRef<ChatOutbox | null>(null);
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState(false);
   const [attempt, setAttempt] = useState(0);
@@ -75,6 +75,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
 
   /** Add messages, newest first, each one once. */
   const addMessages = useCallback((added: any[]) => {
+    added.forEach((item) => outbox.current?.arrived(item.id));
     setMessages((previous) => {
       const byId = new Map(previous.map((message) => [message._id, message]));
       for (const item of added) {
@@ -126,6 +127,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
           transports: ['websocket', 'polling'],
           tryAllTransports: true,
         });
+        outbox.current = new ChatOutbox(chatSocket, orderId);
 
         // Also after every reconnection: join again and catch up on what was missed
         chatSocket.on('connect', () => {
@@ -156,8 +158,6 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         chatSocket.on('connect_error', (error) => {
           console.error('Chat connection error:', error.message);
         });
-
-        setOutbox(new ChatOutbox(chatSocket, orderId));
       } catch (error) {
         console.error('Failed to initialize chat:', error);
         if (!closed) setFailed(true);
@@ -185,9 +185,9 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
   const onSend = useCallback(
     async (newMessages: IMessage[] = []) => {
       const text = newMessages[0]?.text;
-      if (!text || !outbox) return;
+      if (!text || !outbox.current) return;
       unanswered.current += 1;
-      const result = await outbox.send(text);
+      const result = await outbox.current.send(text);
       unanswered.current -= 1;
       if (!unanswered.current) leaveWhenSent.current?.();
       if (result.status === 'sent') return;
@@ -207,7 +207,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         result.status === 'refused' ? result.reason : 'No connection. Please try again in a moment.',
       );
     },
-    [outbox],
+    [],
   );
 
   if (loading) {
