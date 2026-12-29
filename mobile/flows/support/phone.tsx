@@ -1,10 +1,19 @@
 import React from 'react';
-import { ActionSheetIOS, Alert, Linking } from 'react-native';
+import {
+  ActionSheetIOS,
+  Alert,
+  AppState,
+  DeviceEventEmitter,
+  Linking,
+  type AppStateStatus,
+} from 'react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { fireEvent, render, type RenderResult } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import App from '../../App';
 import api from '../../src/services/api';
+import locationService from '../../src/services/location.service';
+import geofencingService from '../../src/services/geofencing.service';
 import type { Dialog } from './device';
 import { device } from './device-state';
 import { stripeEvent } from './backend';
@@ -51,10 +60,20 @@ export class Phone {
   private view?: RenderResult;
   private crash?: Error;
   private readonly measured = new WeakSet();
+  private readonly appStateListeners = new Set<(state: AppStateStatus) => void>();
 
   constructor(readonly owner: string) {
-    jest.spyOn(Alert, 'alert').mockImplementation((title, message, buttons) => {
+    // On Android the real Alert runs, down to the native dialog (see device.tsx)
+    const realAlert = Alert.alert;
+    jest.spyOn(Alert, 'alert').mockImplementation((title, message, buttons, options) => {
+      if (device.os === 'android') {
+        (globalThis as any).showingOn = device;
+        return realAlert.call(Alert, title, message, buttons, options);
+      }
       device.dialogs.push({ title, message, buttons: buttons?.length ? buttons : [{ text: 'OK' }] });
+    });
+    jest.spyOn(Linking, 'openSettings').mockImplementation(async () => {
+      device.openedLinks.push('settings:');
     });
     jest
       .spyOn(ActionSheetIOS, 'showActionSheetWithOptions')
@@ -65,6 +84,10 @@ export class Phone {
     jest.spyOn(Linking, 'openURL').mockImplementation(async (url) => {
       device.openedLinks.push(url);
       return true;
+    });
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((type, listener) => {
+      if (type === 'change') this.appStateListeners.add(listener as any);
+      return { remove: () => this.appStateListeners.delete(listener as any) } as any;
     });
     // Stripe's webhook names the gig, but its sheet only gets a client secret
     const gigFor = new Map<string, string>();
@@ -91,10 +114,28 @@ export class Phone {
     await this.settle();
   }
 
+  /** Over to the browser or another app, and back again. */
+  async leaveAndReturn() {
+    for (const state of ['background', 'active'] as const) {
+      this.appStateListeners.forEach((listener) => listener(state));
+      await this.settle();
+    }
+  }
+
   /** Swipe the app away. The saved login stays, as on a real phone. */
   async closeApp() {
     this.view?.unmount();
     this.view = undefined;
+    // What the app only kept in memory is gone
+    Object.assign(locationService, {
+      latest: null,
+      pendingFix: null,
+      lastUpdateTime: 0,
+      isTracking: false,
+      watchSubscription: null,
+    });
+    geofencingService.stopAllMonitoring();
+    device.watchers.clear();
     device.dialogs.length = 0;
     device.modalOnScreen = device.modalStuck = false;
     await sleep(50);
@@ -249,6 +290,44 @@ export class Phone {
     await this.settle();
   }
 
+  /**
+   * Android's back button. A dialog takes it first (and only goes away if it is
+   * cancelable), then the app's modal, then whatever the app listens with.
+   */
+  async back() {
+    if (device.os !== 'android') throw new Error('Only Android phones have a back button');
+    // A sheet that was just closed needs a moment to slide away
+    await this.until(() => !device.modalOnScreen || this.hasModal(), 'for the sheet to close');
+    const dialog = device.dialogs[device.dialogs.length - 1];
+    if (dialog) {
+      if (dialog.cancelable) device.dialogs.pop();
+    } else if (device.modalOnScreen) {
+      device.closeModal();
+    } else {
+      DeviceEventEmitter.emit('hardwareBackPress');
+    }
+    await this.settle();
+    this.checkForCrash('after the back button');
+  }
+
+  /** Flip a switch. */
+  async toggle(label: string) {
+    const find = () =>
+      this.nodes().find((n) => n.props.accessibilityLabel === label && n.props.onChange);
+    await this.until(() => !this.isCovered() && !!find(), `to switch ${label}`);
+    const { props } = find()!;
+    props.onChange({ nativeEvent: { value: !props.value } });
+    await this.settle();
+  }
+
+  /** Go somewhere else with the phone in your pocket. */
+  async walkTo(location: { latitude: number; longitude: number }) {
+    device.location = { ...location };
+    const position = { coords: { ...location, accuracy: 5 }, timestamp: Date.now() };
+    device.watchers.forEach((watcher) => watcher(position));
+    await this.settle();
+  }
+
   async pullToRefresh() {
     const list = this.nodes().find((n) => n.props.refreshControl || isA(n, 'RCTScrollView'));
     if (!list?.props.refreshControl) throw new Error(`${this.owner} can't pull to refresh here`);
@@ -277,11 +356,9 @@ export class Phone {
       }
       node.children.forEach((child) => typeof child !== 'string' && walk(child));
     };
-    walk(root);
-    const modal = seen.find((n) => n.props.testID === 'modal');
-    if (!modal) return seen;
-    seen.length = 0;
-    walk((root = modal));
+    // A modal is drawn over everything, also over a screen opened after it
+    const modal = this.view!.UNSAFE_root.findAll((n) => isHost(n) && n.props.testID === 'modal').pop();
+    walk((root = modal ?? root));
     return seen;
   }
 
@@ -304,10 +381,13 @@ export class Phone {
     );
   }
 
+  private hasModal() {
+    return this.nodes().some((n) => n.props.testID === 'modal');
+  }
+
   /** A dialog is open, or a modal is still sliding away: nothing below takes taps. */
   private isCovered() {
-    const modalOpen = this.nodes().some((n) => n.props.testID === 'modal');
-    return device.dialogs.length > 0 || (device.modalOnScreen && !modalOpen);
+    return device.dialogs.length > 0 || (device.modalOnScreen && !this.hasModal());
   }
 
   private isDisabled(node: ReactTestInstance) {

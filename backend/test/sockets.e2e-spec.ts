@@ -143,6 +143,19 @@ describe('Chat', () => {
     }
   });
 
+  it('keeps a message that is sent again once, and never changes one through its id', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    const [a, b] = [await chat(ann), await chat(ben)];
+    const id = randomUUID();
+    const orderId = order.id;
+    expect(await ask(a, 'send_message', { id, orderId, message: 'On my way' })).toHaveProperty('success', true);
+    expect(await ask(a, 'send_message', { id, orderId, message: 'On my way' })).toHaveProperty('success', true);
+    expect(await ask(b, 'send_message', { id, orderId, message: 'Pay me double' })).toHaveProperty('error');
+    expect(await ask(a, 'send_message', { id: 'x', orderId, message: 'Hi' })).toHaveProperty('error');
+    const { body } = await h.http('GET', `/chat/${orderId}/messages`, { as: ann });
+    expect(body.messages.map((m: any) => m.message)).toEqual(['On my way']);
+  });
+
   it('a helper who dropped out hears nothing more, and the next one cannot read old messages', async () => {
     const { id: orderId } = await h.acceptedOrder(ann, ben);
     const [a, b] = [await chat(ann), await chat(ben)];
@@ -184,23 +197,8 @@ describe('Location sharing', () => {
   it.each(INVALID)('refuses %j, %j', async (latitude, longitude) => {
     expect(await ask(await connect('', h.token(cat)), 'update_location', { latitude, longitude })).toHaveProperty('error');
   });
-  describe.each(['update_location', 'get_nearby_users'])('%s', (event) => {
-    it.each(ODD)('refuses %s', async (_, data) => {
-      expect(await ask(await connect('', h.token(cat)), event, data)).toHaveProperty('error');
-    });
-  });
-  it.each([-1, 'x', null, {}, [5]])('refuses the radius %j', async (radius) => {
-    expect(await ask(await connect('', h.token(cat)), 'get_nearby_users', { latitude: 0, longitude: 0, radius })).toHaveProperty('error');
-  });
-  it('tells others only roughly how far away someone is, and forgets them when they leave', async () => {
-    const [d, e] = [await h.user('Dee'), await h.user('Eli')];
-    const [ds, es] = [await connect('', h.token(d)), await connect('', h.token(e))];
-    await ask(ds, 'update_location', { latitude: 10, longitude: 10 });
-    const near = () => ask(es, 'get_nearby_users', { latitude: 10.0011, longitude: 10, radius: 1000 });
-    expect(await near()).toEqual({ success: true, users: [{ member: d.id, distance: '200' }] });
-    ds.disconnect();
-    await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(await near()).toEqual({ success: true, users: [] });
+  it.each(ODD)('refuses %s', async (_, data) => {
+    expect(await ask(await connect('', h.token(cat)), 'update_location', data)).toHaveProperty('error');
   });
 });
 
@@ -213,6 +211,6 @@ describe('Gig updates', () => {
     }
     await h.orders.acceptOrder(id, ben.id);
     await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(heard).toEqual({ ann: [expect.objectContaining({ orderId: id, helperName: 'Ben' })], ben: [], cat: [] });
+    expect(heard).toEqual({ ann: [expect.objectContaining({ orderId: id, status: 'ACCEPTED' })], ben: [], cat: [] });
   });
 });

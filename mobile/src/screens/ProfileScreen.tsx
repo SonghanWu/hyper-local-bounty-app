@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useState } from 'react';
 import {
   Alert,
   KeyboardAvoidingView,
@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { useFocusEffect } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import api, { authApi } from '../services/api';
@@ -20,8 +21,14 @@ import { openLink, PRIVACY_URL, SUPPORT_URL, TERMS_URL } from '../utils/links';
 import { formatDistance } from '../utils/format';
 import { Button, Choices, Field, Loading } from '../components/ui';
 import { colors, type } from '../theme';
+import { showError } from '../utils/showError';
 
 const RADII = [500, 1000, 2000, 5000];
+
+interface BlockedPerson {
+  id: string;
+  name: string;
+}
 
 export default function ProfileScreen({ navigation }: { navigation: TabNavigation }) {
   const [isDeleting, setIsDeleting] = useState(false);
@@ -34,10 +41,45 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [changingPassword, setChangingPassword] = useState(false);
+  const [blocked, setBlocked] = useState<BlockedPerson[]>([]);
 
   useEffect(() => {
     loadUserProfile();
   }, []);
+
+  const loadBlocked = useCallback(async () => {
+    try {
+      const response = await api.get('/users/me/blocks');
+      setBlocked(response.data?.blocks ?? []);
+    } catch (error: any) {
+      // The rest of the profile works without it
+      console.error('Failed to load blocked people:', error?.message);
+    }
+  }, []);
+
+  // People are blocked on other screens
+  useFocusEffect(
+    useCallback(() => {
+      loadBlocked();
+    }, [loadBlocked]),
+  );
+
+  const handleUnblock = ({ id, name: who }: BlockedPerson) => {
+    Alert.alert(`Unblock ${who}?`, "You will see each other's gigs again and can message each other.", [
+      { text: 'Cancel', style: 'cancel' },
+      {
+        text: 'Unblock',
+        onPress: async () => {
+          try {
+            await api.delete(`/users/${id}/block`);
+          } catch (error: any) {
+            showError('Could not unblock', error);
+          }
+          await loadBlocked();
+        },
+      },
+    ]);
+  };
 
   const loadUserProfile = async () => {
     try {
@@ -118,10 +160,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
       }
     } catch (error: any) {
       console.error('Failed to update profile:', error);
-      Alert.alert(
-        'Could not save your changes',
-        error.response?.data?.message || 'Check your connection and try again.',
-      );
+      showError('Could not save your changes', error, 'Check your connection and try again.');
     }
     setIsSaving(false);
   };
@@ -132,10 +171,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
       await api.delete('/users/me');
     } catch (error: any) {
       setIsDeleting(false);
-      Alert.alert(
-        'Could not delete account',
-        error.response?.data?.message || 'Please try again later.',
-      );
+      showError('Could not delete account', error, 'Please try again later.');
       return;
     }
 
@@ -251,6 +287,24 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
             <Button label="Save changes" onPress={handleSave} loading={isSaving} />
           </View>
 
+          {blocked.length > 0 && (
+            <View style={styles.blocked}>
+              <Text style={[type.strong, styles.section]}>Blocked people</Text>
+              {blocked.map((person) => (
+                <View key={person.id} style={styles.linkRow}>
+                  <Text style={[type.body, styles.fill]} numberOfLines={1}>
+                    {person.name}
+                  </Text>
+                  <Button
+                    kind="link"
+                    label="Unblock"
+                    onPress={() => handleUnblock(person)}
+                  />
+                </View>
+              ))}
+            </View>
+          )}
+
           <View style={styles.links}>
             {[
               { label: 'Help and support', url: SUPPORT_URL },
@@ -311,5 +365,6 @@ const styles = StyleSheet.create({
     borderBottomWidth: 1,
     borderBottomColor: colors.line,
   },
+  blocked: { marginTop: 28 },
   delete: { marginTop: 12 },
 });

@@ -35,7 +35,7 @@ test('changing your mind: before anyone accepts, with the helper, and against th
   await ben.tap(/^Accept for \$/);
   await ben.answer('Accept this gig?', 'Accept');
   await ben.answer('Could not accept this gig');
-  await ben.goBack();
+  await ben.sees('Gigs near you');
   await ann.goBack();
 
   await startGig(ann, ben, 'Ben agrees');
@@ -166,7 +166,9 @@ test('two helpers tap Accept at the same moment, again and again', async () => {
         await phone.answer('Accept this gig?', 'Accept');
         const accepted = await phone.dialogSays('Gig accepted');
         await phone.answer(accepted ? 'Gig accepted' : 'Could not accept this gig');
-        await phone.goBack();
+        // Someone else's gig closes by itself
+        if (accepted) await phone.goBack();
+        else await phone.sees('Gigs near you');
         return accepted;
       }),
     );

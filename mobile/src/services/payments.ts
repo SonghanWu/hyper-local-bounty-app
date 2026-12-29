@@ -1,6 +1,7 @@
 import { Alert, Linking } from 'react-native';
 import { initStripe, initPaymentSheet, presentPaymentSheet } from '@stripe/stripe-react-native';
 import api from './api';
+import { showError } from '../utils/showError';
 
 export interface PaymentsConfig {
   enabled: boolean;
@@ -100,7 +101,7 @@ export async function startPayoutOnboarding(): Promise<void> {
     const { data } = await api.post('/payments/connect/onboard');
     await Linking.openURL(data.url);
   } catch (e: any) {
-    Alert.alert('Could not open payout setup', e.response?.data?.message || 'Please try again.');
+    showError('Could not open payout setup', e);
   }
 }
 

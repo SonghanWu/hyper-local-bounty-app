@@ -3,7 +3,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository } from 'typeorm';
 import { Expo, ExpoPushMessage } from 'expo-server-sdk';
 import { User } from '../users/user.entity';
-import { RedisService } from '../redis/redis.service';
+import { demoGroupOf } from '../orders/review-demo';
 
 @Injectable()
 export class NotificationsService {
@@ -12,7 +12,6 @@ export class NotificationsService {
   constructor(
     @InjectRepository(User)
     private usersRepository: Repository<User>,
-    private redisService: RedisService,
   ) {
     this.expo = new Expo();
   }
@@ -28,58 +27,6 @@ export class NotificationsService {
     const { latitude, longitude } = location;
     const maxRadius = 5000; // Query users within max possible radius (5km)
 
-    try {
-      // Step 1: Try to get online users from Redis
-      const onlineUserIds = await this.getOnlineUserIds();
-
-      if (onlineUserIds.length > 0) {
-        // Query PostgreSQL for online users with push tokens
-        const onlineUsers = await this.usersRepository
-          .createQueryBuilder('user')
-          .select([
-            'user.id',
-            'user.name',
-            'user.expoPushToken',
-            'user.pushNotificationsEnabled',
-            'user.notificationRadius',
-            'user.lastLatitude',
-            'user.lastLongitude',
-          ])
-          .addSelect(
-            `ST_Distance(
-              ST_MakePoint(user.lastLongitude, user.lastLatitude)::geography,
-              ST_MakePoint(:longitude, :latitude)::geography
-            )`,
-            'distance',
-          )
-          .where('user.id IN (:...userIds)', { userIds: onlineUserIds })
-          .andWhere('user.pushNotificationsEnabled = true')
-          .andWhere('user.expoPushToken IS NOT NULL')
-          .andWhere('user.lastLatitude IS NOT NULL')
-          .andWhere('user.lastLongitude IS NOT NULL')
-          .andWhere(
-            `ST_DWithin(
-              ST_MakePoint(user.lastLongitude, user.lastLatitude)::geography,
-              ST_MakePoint(:longitude, :latitude)::geography,
-              :radius
-            )`,
-          )
-          .setParameters({ latitude, longitude, radius: maxRadius })
-          .orderBy('distance', 'ASC')
-          .getRawAndEntities();
-
-        // Filter users based on their personal notification radius
-        return onlineUsers.entities
-          .map((user, index) =>
-        Object.assign(user, { distance: parseFloat(onlineUsers.raw[index].distance) }),
-      )
-          .filter((user) => user.distance <= user.notificationRadius);
-      }
-    } catch (error) {
-      console.error('Error fetching online users from Redis:', error);
-    }
-
-    // Step 2: Fallback - get recently active users from PostgreSQL (last 30 minutes)
     const thirtyMinutesAgo = new Date(Date.now() - 30 * 60 * 1000);
 
     const recentUsers = await this.usersRepository
@@ -87,6 +34,7 @@ export class NotificationsService {
       .select([
         'user.id',
         'user.name',
+        'user.email',
         'user.expoPushToken',
         'user.pushNotificationsEnabled',
         'user.notificationRadius',
@@ -127,31 +75,6 @@ export class NotificationsService {
   }
 
   /**
-   * Get list of online user IDs from Redis
-   */
-  private async getOnlineUserIds(): Promise<string[]> {
-    try {
-      const client = this.redisService.getClient();
-      const keys = await client.keys('user:*:ttl');
-      const userIds: string[] = [];
-
-      for (const key of keys) {
-        const ttl = await client.ttl(key);
-        if (ttl > 0) {
-          // Extract user ID from key: "user:UUID:ttl"
-          const userId = key.split(':')[1];
-          userIds.push(userId);
-        }
-      }
-
-      return userIds;
-    } catch (error) {
-      console.error('Error getting online user IDs from Redis:', error);
-      return [];
-    }
-  }
-
-  /**
    * Send push notification about new order to nearby users
    * Each user's personal notification radius preference is respected
    */
@@ -175,7 +98,8 @@ export class NotificationsService {
       );
       const blockedIds = new Set(blockRows.map((r) => r.id));
       const usersToNotify = nearbyUsers.filter(
-        (user) => user.id !== requesterId && !blockedIds.has(user.id),
+        // Demo accounts can't open real gigs
+        (user) => user.id !== requesterId && !blockedIds.has(user.id) && !demoGroupOf(user.email),
       );
 
       if (usersToNotify.length === 0) {

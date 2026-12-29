@@ -198,16 +198,6 @@ const scenarios = {
       }),
     );
     report(`location, ${SOCKETS} phones`, times, (Date.now() - start) / 1000, errors);
-    const nearbyTimes = [];
-    errors = 0;
-    const t1 = Date.now();
-    for (let i = 0; i < 20; i++) {
-      const t = performance.now();
-      const r = await emit(sockets[i], 'get_nearby_users', { ...place(), radius: 10000 });
-      nearbyTimes.push(performance.now() - t);
-      if (!r.success) errors++;
-    }
-    report('nearby people, one at a time', nearbyTimes, (Date.now() - t1) / 1000, errors);
     sockets.forEach((s) => s.disconnect());
   },
   chat: async () => {

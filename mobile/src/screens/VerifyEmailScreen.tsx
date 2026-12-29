@@ -9,6 +9,7 @@ import { RootStackParamList } from '../navigation/types';
 import api from '../services/api';
 import { Button, Field, FormError } from '../components/ui';
 import { colors, fonts, type } from '../theme';
+import { showError } from '../utils/showError';
 
 interface Props {
   navigation: NativeStackNavigationProp<RootStackParamList, 'VerifyEmail'>;
@@ -57,7 +58,7 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
       await api.post('/auth/resend-verification');
       Alert.alert('Code sent', `We sent a new code to ${email}.`);
     } catch (error: any) {
-      Alert.alert('Could not resend', error.response?.data?.message || 'Please try again.');
+      showError('Could not resend', error);
     } finally {
       setResending(false);
     }

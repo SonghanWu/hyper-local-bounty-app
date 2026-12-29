@@ -12,17 +12,6 @@ export interface LocationUpdate {
   longitude: number;
 }
 
-export interface NearbyUser {
-  member: string;
-  distance: string; // meters, rounded up to 100
-}
-
-export interface NearbyUsersResponse {
-  success: boolean;
-  users: NearbyUser[];
-  error?: string;
-}
-
 type Listener = (data: any) => void;
 
 /** Socket.IO asks for this on every (re)connection, so it always sends the current login. */
@@ -109,20 +98,6 @@ class WebSocketService {
     const response = await this.ask('update_location', { latitude, longitude });
     if (!response?.success) console.error('❌ Failed to update location:', response?.error);
     return !!response?.success;
-  }
-
-  /**
-   * Get nearby users within radius
-   */
-  async getNearbyUsers(
-    latitude: number,
-    longitude: number,
-    radius: number = 500
-  ): Promise<NearbyUsersResponse> {
-    const response = await this.ask('get_nearby_users', { latitude, longitude, radius });
-    if (response?.success) return response;
-    console.error('❌ Failed to get nearby users:', response?.error);
-    return { success: false, users: [], error: response?.error };
   }
 
   /**

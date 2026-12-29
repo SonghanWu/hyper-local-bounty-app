@@ -17,6 +17,8 @@ import { toCents } from '../wallet/wallet.service';
 export type PaymentIssue = {
   kind: 'chargeback_opened' | 'chargeback_won' | 'chargeback_lost' | 'refunded' | 'partly_refunded' | 'refund_failed';
   paymentIntentId: string;
+  /** Which chargeback, for telling a new one from a repeated event */
+  disputeId?: string;
 };
 
 const CHARGEBACK_HOLD =
@@ -194,6 +196,10 @@ export class PaymentsService implements OnModuleInit {
   async refundOrder(manager: EntityManager, order: Order): Promise<void> {
     if (order.paymentStatus === OrderPaymentStatus.PAID) {
       if (order.chargebackAt) throw new BadRequestException(CHARGEBACK_HOLD);
+      // Stripe may have paid the helper although its answer never reached us
+      if (order.helperId && (await this.gw.findTransfer(order.id))) {
+        throw new BadRequestException('The helper was already paid for this order. Contact team@pin-gig.com.');
+      }
       order.stripeRefundId = await this.gw.refundPaymentIntent(order.paymentIntentId, order.id);
       order.paymentStatus = OrderPaymentStatus.REFUNDED;
     } else if (order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT && order.paymentIntentId) {
@@ -269,12 +275,15 @@ export class PaymentsService implements OnModuleInit {
     await this.gw.setManualPayouts(helper.stripeAccountId).catch((error) =>
       this.logger.error(`Could not switch ${helper.stripeAccountId} to manual payouts: ${error.message}`),
     );
-    order.stripeTransferId = await this.gw.createTransfer({
-      amountCents: netCents,
-      destinationAccountId: helper.stripeAccountId,
-      sourceChargeId: chargeId,
-      orderId: order.id,
-    });
+    // Stripe forgets idempotency keys after a day, so look for an earlier try first
+    order.stripeTransferId =
+      (await this.gw.findTransfer(order.id)) ??
+      (await this.gw.createTransfer({
+        amountCents: netCents,
+        destinationAccountId: helper.stripeAccountId,
+        sourceChargeId: chargeId,
+        orderId: order.id,
+      }));
     order.stripeChargeId = chargeId;
     order.paymentStatus = OrderPaymentStatus.PAID_OUT;
     return { netCents, feeCents };
@@ -337,7 +346,8 @@ export class PaymentsService implements OnModuleInit {
       try {
         await this.gw.setManualPayouts(helper.stripeAccountId);
         const available = await this.gw.getAvailableBalanceCents(helper.stripeAccountId);
-        if (available < this.minPayoutCents) continue;
+        // Someone who deleted their account can't earn the rest of the minimum
+        if (available < (helper.deletedAt ? 1 : this.minPayoutCents)) continue;
         await this.gw.createPayout(helper.stripeAccountId, available, `monthly-${helper.stripeAccountId}-${month}`);
         paid += 1;
         this.logger.log(`Monthly payout of $${(available / 100).toFixed(2)} to helper ${helper.id}`);
@@ -421,7 +431,8 @@ export class PaymentsService implements OnModuleInit {
   private async reportIssue(kind: PaymentIssue['kind'], object: any) {
     const pi = object.payment_intent;
     const paymentIntentId = typeof pi === 'string' ? pi : pi?.id;
-    if (paymentIntentId) await this.onPaymentIssue?.({ kind, paymentIntentId });
+    const disputeId = kind.startsWith('chargeback') ? object.id : undefined;
+    if (paymentIntentId) await this.onPaymentIssue?.({ kind, paymentIntentId, disputeId });
   }
 
   private async markPaid(orderId: string | undefined, paymentIntentId: string, chargeId: string | null) {

@@ -23,6 +23,8 @@ interface JoinChatPayload {
 }
 
 interface SendMessagePayload {
+  /** Chosen by the app, so a message sent again after a lost connection is kept once. */
+  id?: string;
   orderId: string;
   message: string;
 }
@@ -194,21 +196,28 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
    * Send a message in a chat room
    */
   @SubscribeMessage('send_message')
-  async handleSendMessage(
-    @ConnectedSocket() client: Socket,
-    @MessageBody() data: SendMessagePayload,
-  ) {
+  handleSendMessage(@ConnectedSocket() client: Socket, @MessageBody() data: SendMessagePayload) {
+    // One after the other: a phone that was offline sends several at once
+    const sent = (client.data.lastMessage ?? Promise.resolve()).then(() => this.saveAndSend(client, data));
+    client.data.lastMessage = sent.catch(() => undefined);
+    return sent;
+  }
+
+  private async saveAndSend(client: Socket, data: SendMessagePayload) {
     const userId = client.data.userId;
 
     if (!userId) {
       return { error: 'Unauthorized' };
     }
 
-    const { orderId, message } = data ?? ({} as any);
+    const { id, orderId, message } = data ?? ({} as any);
 
     // Validate message
     if (!isUUID(orderId)) {
       return { error: 'Invalid order' };
+    }
+    if (id !== undefined && !isUUID(id)) {
+      return { error: 'Invalid message' };
     }
     const text = cleanText(message);
     if (typeof text !== 'string' || !text) {
@@ -225,6 +234,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
         orderId,
         userId,
         text,
+        id,
       );
 
       const participants = (await this.chatService.getParticipants(orderId, userId)) ?? [];
@@ -272,6 +282,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
       if (!participants) {
         return { error: 'You do not have access to this chat' };
       }
+      if (await this.chatService.isBlocked(participants)) return { success: true };
       await this.emitToParticipants(
         orderId,
         participants,

@@ -1,5 +1,5 @@
 import React, { useCallback, useState } from 'react';
-import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { Alert, AppState, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -15,6 +15,12 @@ import {
 } from '../services/payments';
 import { Button, IconName, Loading, Message } from '../components/ui';
 import { colors, fonts, radius, type } from '../theme';
+import { helperShare } from '../utils/reward';
+import { showError } from '../utils/showError';
+
+const PAYOUTS_HELP =
+  'Rewards for gigs you complete collect in your Stripe balance. On the 1st of each month ' +
+  'Stripe sends them to your bank once they reach $25; smaller amounts roll over to the next month.';
 
 interface Transaction {
   id: string;
@@ -54,15 +60,30 @@ function paymentsFromOrders(orders: any[], userId: string, feePercentage: number
       const base = { orderId: o.id, status: 'COMPLETED' as const, amount: Number(o.rewardAmount) };
       if (o.helperId === userId) {
         if (o.paymentStatus !== 'PAID_OUT') return [];
-        const fee = Math.round(base.amount * feePercentage) / 100;
+        const amount = helperShare(base.amount, feePercentage);
+        const takenBack: Transaction[] = o.stripeTransferReversalId
+          ? [
+              {
+                ...base,
+                id: `${o.id}-reversal`,
+                type: 'TRANSFER',
+                fromUserId: userId,
+                toUserId: null,
+                amount,
+                description: `Taken back by the requester's bank: ${o.title}`,
+                createdAt: o.updatedAt,
+              },
+            ]
+          : [];
         return [
+          ...takenBack,
           {
             ...base,
             id: `${o.id}-payout`,
             type: 'ESCROW_RELEASE',
             fromUserId: o.requesterId,
             toUserId: userId,
-            amount: base.amount - fee,
+            amount,
             description: `Earned: ${o.title}`,
             createdAt: o.completedAt,
           },
@@ -110,6 +131,11 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
     useCallback(() => {
       loadCurrentUser();
       loadWalletData();
+      // Payout details are filled in in the browser
+      const appState = AppState.addEventListener('change', (state) => {
+        if (state === 'active') loadWalletData();
+      });
+      return () => appState.remove();
     }, []),
   );
 
@@ -162,10 +188,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
       setLoaded(true);
     } catch (error: any) {
       console.error('Failed to load wallet data:', error);
-      Alert.alert(
-        "Couldn't load your wallet",
-        error.response?.data?.message || 'Check your connection and try again.',
-      );
+      showError("Couldn't load your wallet", error, 'Check your connection and try again.');
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -232,18 +255,23 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
             {realMoney ? (
               /* Helpers get paid to their bank through Stripe */
               <View style={styles.card}>
-                <Text style={styles.cardLabel}>Payouts</Text>
+                <View style={styles.cardHeader}>
+                  <Text style={styles.cardLabel}>Payouts</Text>
+                  <Pressable
+                    onPress={() => Alert.alert('How payouts work', PAYOUTS_HELP)}
+                    hitSlop={12}
+                    accessibilityRole="button"
+                    accessibilityLabel="How payouts work"
+                  >
+                    <Ionicons name="help-circle-outline" size={20} color="#C3D5E4" />
+                  </Pressable>
+                </View>
                 <Text style={styles.cardStatus}>
                   {payouts?.payoutsEnabled
                     ? 'Ready to receive payments'
                     : payouts?.connected
                       ? 'Setup not finished'
                       : 'Not set up yet'}
-                </Text>
-                <Text style={styles.cardBody}>
-                  Rewards for gigs you complete collect in your Stripe balance. On the 1st of each month
-                  Stripe sends them to your bank once they reach $25; smaller amounts roll over to the
-                  next month.
                 </Text>
                 <Button
                   kind={payouts?.payoutsEnabled ? 'secondary' : 'money'}
@@ -334,8 +362,8 @@ const styles = StyleSheet.create({
     borderRadius: radius.sheet,
   },
   cardLabel: { ...type.small, color: '#C3D5E4' },
-  cardStatus: { ...type.heading, fontSize: 22, lineHeight: 28, color: colors.white, marginTop: 2 },
-  cardBody: { ...type.small, color: '#C3D5E4', marginTop: 8, marginBottom: 18 },
+  cardStatus: { ...type.heading, fontSize: 22, lineHeight: 28, color: colors.white, marginTop: 2, marginBottom: 18 },
+  cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   balance: { fontFamily: fonts.bold, fontSize: 46, lineHeight: 54, color: colors.gold },
   historyTitle: { paddingHorizontal: 20, marginTop: 28, marginBottom: 12 },
   history: {

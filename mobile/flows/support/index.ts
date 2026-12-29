@@ -3,7 +3,7 @@ import type { Phone } from './phone';
 
 export type { Phone };
 export { Network } from './network';
-export { mailedCode, stripeEvent } from './backend';
+export { mailedCode, sentToHelper, stripeEvent } from './backend';
 
 const phones: Phone[] = [];
 afterEach(async () => {
@@ -21,7 +21,7 @@ jest.doMock('react', () => {
  * Give someone a phone of their own: a separate copy of the app and its state.
  * It reaches the backend directly, or through a Network that can fail.
  */
-export function phoneFor(owner: string, network?: Network): Phone {
+export function phoneFor(owner: string, network?: Network, os: 'ios' | 'android' = 'ios'): Phone {
   let phone: Phone;
   process.env.PHONE_URL = network?.url ?? process.env.FLOW_URL;
   handingOut = true;
@@ -29,11 +29,24 @@ export function phoneFor(owner: string, network?: Network): Phone {
     const reactNative = require('react-native');
     loadNow(reactNative);
     loadNow(reactNative.Animated);
+    // Before the app loads: some of it looks at the platform right away
+    if (os === 'android') becomeAndroid(reactNative.Platform);
+    require('./device-state').device.os = os;
     phone = new (require('./phone').Phone)(owner);
   });
   handingOut = false;
   phones.push(phone!);
   return phone!;
+}
+
+function becomeAndroid(platform: object) {
+  Object.defineProperties(platform, {
+    OS: { value: 'android' },
+    select: {
+      value: (choices: Record<string, unknown>) =>
+        'android' in choices ? choices.android : 'native' in choices ? choices.native : choices.default,
+    },
+  });
 }
 
 /** React Native looks its parts up on every use, which would be outside this copy. */

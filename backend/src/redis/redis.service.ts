@@ -56,45 +56,6 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   /**
-   * Get users within a radius
-   * @param longitude Center longitude
-   * @param latitude Center latitude
-   * @param radiusInMeters Radius in meters
-   */
-  async getNearbyUsers(
-    longitude: number,
-    latitude: number,
-    radiusInMeters: number,
-  ): Promise<any> {
-    const key = 'users:locations';
-    // Using type assertion due to Redis client type definition issues
-    const allUsers = await (this.client as any).geoRadiusWith(
-      key,
-      { longitude, latitude },
-      radiusInMeters,
-      'm',
-      ['WITHDIST', 'WITHCOORD'],
-    );
-
-    // Filter out users whose TTL has expired (inactive for 5+ minutes)
-    const activeUsers = [];
-    for (const user of allUsers) {
-      const userId = user.member;
-      const ttlKey = `user:${userId}:location_active`;
-      const isActive = await this.client.exists(ttlKey);
-
-      if (isActive) {
-        activeUsers.push(user);
-      } else {
-        // Clean up stale location data
-        await this.removeUserLocation(userId);
-      }
-    }
-
-    return activeUsers;
-  }
-
-  /**
    * Remove user's location from Redis
    * @param userId User ID
    */

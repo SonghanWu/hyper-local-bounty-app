@@ -124,6 +124,11 @@ export class Order {
   @Column({ type: 'timestamp', nullable: true })
   chargebackAt: Date | null;
 
+  // Chargebacks the bank has decided, so that a repeated or late "opened" event
+  // from Stripe doesn't freeze the money again.
+  @Column('varchar', { array: true, default: () => "'{}'" })
+  closedDisputeIds: string[];
+
   // When the automatic dispute review looked at this order (once per order).
   @Column({ type: 'timestamp', nullable: true })
   aiReviewedAt: Date | null;
@@ -144,4 +149,10 @@ export class Order {
 
   @Column({ nullable: true })
   completedAt: Date;
+
+  // Runs whenever an order is sent to the app
+  toJSON() {
+    const { closedDisputeIds, ...rest } = this;
+    return rest;
+  }
 }

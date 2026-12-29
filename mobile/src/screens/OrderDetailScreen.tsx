@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -10,6 +10,7 @@ import api from '../services/api';
 import { payForOrder, promptPayoutSetup, getPaymentsConfig, PaymentsConfig } from '../services/payments';
 import { openInMaps } from '../utils/links';
 import { handleEmailNotVerified } from '../utils/verifyEmail';
+import { followGig } from '../utils/followGig';
 import { showSafetyMenu } from '../utils/safety';
 import websocketService from '../services/websocket.service';
 import geofencingService from '../services/geofencing.service';
@@ -18,6 +19,8 @@ import { formatMoney } from '../utils/format';
 import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
 import { Button, Coin, Loading, Message, StatusPill } from '../components/ui';
 import { colors, fonts, radius, type } from '../theme';
+import { helperShare } from '../utils/reward';
+import { isLoginExpired, showError } from '../utils/showError';
 
 type OrderDetailScreenNavigationProp = NativeStackNavigationProp<
   RootStackParamList,
@@ -69,66 +72,37 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const [payments, setPayments] = useState<PaymentsConfig | null>(null);
 
   const [showEditForm, setShowEditForm] = useState(false);
+  const shownId = useRef(orderId);
 
-  const loadCurrentUser = async () => {
-    try {
-      const user = await AsyncStorage.getItem('user');
-      if (user) {
-        const userData = JSON.parse(user);
-        setCurrentUserId(userData.id);
-      }
-    } catch (error) {
-      console.error('Failed to load user:', error);
-    }
-  };
-
-  const loadOrderDetail = async () => {
+  const loadOrderDetail = async ({ mayBeGone = false } = {}) => {
     setIsLoading(true);
     try {
       const response = await api.get(`/orders/${orderId}`);
+      const user = await AsyncStorage.getItem('user');
+      // A tapped notification may have put another gig on this screen meanwhile
+      if (shownId.current !== orderId) return;
       if (response.data.success) {
-        const orderData = response.data.order;
-        setOrder(orderData);
-
-        // The other person, or the 48-hour timeout, may have ended the order
-        if (orderData.status === 'CANCELLED' || orderData.status === 'COMPLETED') {
-          geofencingService.stopMonitoring(orderData.id);
-        }
-
-        // Start geofencing for requester if order is PENDING or ACCEPTED
-        if (currentUserId && orderData.requester.id === currentUserId) {
-          if (orderData.status === 'PENDING' || orderData.status === 'ACCEPTED') {
-            geofencingService.startMonitoring(
-              orderData.id,
-              { latitude: orderData.latitude, longitude: orderData.longitude },
-              orderData.title,
-              500
-            );
-            console.log(`🎯 Started geofencing for requester on order ${orderData.id}`);
-          }
-        }
-
-        // Start geofencing for helper if order is ACCEPTED
-        if (currentUserId && orderData.helper?.id === currentUserId && orderData.status === 'ACCEPTED') {
-          geofencingService.startMonitoring(
-            orderData.id,
-            { latitude: orderData.latitude, longitude: orderData.longitude },
-            orderData.title,
-            500
-          );
-          console.log(`🎯 Started geofencing for helper on order ${orderData.id}`);
-        }
+        const userId = user ? JSON.parse(user).id : '';
+        setCurrentUserId(userId);
+        setOrder(response.data.order);
+        // It may have been ended by the other person, or by the 48-hour timeout
+        followGig(response.data.order, userId);
       }
     } catch (error: any) {
-      Alert.alert("Couldn't load this gig", error.response?.data?.message || 'Check your connection and try again.');
-      navigation.goBack();
+      if (shownId.current !== orderId) return;
+      if (!mayBeGone || error.response?.status !== 404) {
+        showError("Couldn't load this gig", error, 'Check your connection and try again.');
+      }
+      if (!isLoginExpired(error)) navigation.goBack();
     }
     setIsLoading(false);
   };
 
   useEffect(() => {
+    shownId.current = orderId;
+    setOrder(null);
+    setShowEditForm(false);
     loadOrderDetail();
-    loadCurrentUser();
     getPaymentsConfig().then(setPayments).catch(() => {});
 
     // WebSocket listener for order status updates
@@ -167,10 +141,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             if (error.response?.data?.error === 'PAYOUTS_NOT_SET_UP') {
               promptPayoutSetup();
             } else if (!handleEmailNotVerified(error, navigation)) {
-              Alert.alert(
-                'Could not accept this gig',
-                error.response?.data?.message || 'Please try again.'
-              );
+              showError('Could not accept this gig', error);
+              // Most likely it was taken or cancelled in the meantime
+              if (error.response?.status === 400) await loadOrderDetail({ mayBeGone: true });
             }
           }
           setIsProcessing(false);
@@ -212,10 +185,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
                 await loadOrderDetail();
               }
             } catch (error: any) {
-              Alert.alert(
-                'Could not complete this gig',
-                error.response?.data?.message || 'Please try again.'
-              );
+              showError('Could not complete this gig', error);
             }
             setIsProcessing(false);
           },
@@ -229,7 +199,10 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
 
     const asksHelper = order.requester.id === currentUserId && order.status === 'ACCEPTED';
     const dropsOut = isHelper && order.status === 'ACCEPTED' && !order.disputedAt && !order.cancelRequestedAt;
-    const question = dropsOut
+    const givesUp = isHelper && order.status === 'ACCEPTED' && !dropsOut;
+    const question = givesUp
+      ? 'The requester is refunded and you will not be paid for this gig.'
+      : dropsOut
       ? "You won't be paid, and the gig opens again for other helpers."
       : asksHelper
       ? 'Your helper may already be working on this, so they need to agree. If they don\'t respond within 48 hours, the gig is cancelled and you are refunded.'
@@ -250,13 +223,10 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
                 geofencingService.stopMonitoring(orderId);
                 Alert.alert(dropsOut ? 'You dropped out' : 'Gig cancelled');
               }
-              await loadOrderDetail();
+              await loadOrderDetail({ mayBeGone: dropsOut });
             }
           } catch (error: any) {
-            Alert.alert(
-              'Could not cancel this gig',
-              error.response?.data?.message || 'Please try again.'
-            );
+            showError('Could not cancel this gig', error);
           }
           setIsProcessing(false);
         },
@@ -279,7 +249,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
           try {
             await api.post(`/orders/${orderId}/${path}`);
           } catch (error: any) {
-            Alert.alert('Error', error.response?.data?.message || 'Please try again');
+            showError('Error', error);
           }
           await loadOrderDetail();
           setIsProcessing(false);
@@ -322,7 +292,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
               await api.post(`/orders/${orderId}/cancel-request/${answer}`);
               if (approve) geofencingService.stopMonitoring(orderId);
             } catch (error: any) {
-              Alert.alert('Error', error.response?.data?.message || 'Please try again');
+              showError('Error', error);
             }
             await loadOrderDetail();
             setIsProcessing(false);
@@ -341,7 +311,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       setShowEditForm(false);
       await loadOrderDetail();
     } catch (error: any) {
-      Alert.alert('Could not save your changes', error.response?.data?.message || 'Please try again.');
+      showError('Could not save your changes', error);
     }
     setIsProcessing(false);
     return saved;
@@ -397,7 +367,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
 
   const other = isRequester ? order.helper : order.requester;
   const helperEarns = payments
-    ? `$${(Number(order.rewardAmount) * (1 - payments.platformFeePercentage / 100)).toFixed(2)}`
+    ? `$${helperShare(Number(order.rewardAmount), payments.platformFeePercentage).toFixed(2)}`
     : null;
 
   // What this gig is waiting for, most urgent first
