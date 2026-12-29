@@ -523,8 +523,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
   async acceptOrder(orderId: string, helperId: string, seen: AcceptOrderDto = {}): Promise<Order> {
     let isNew = true;
-    // Asks Stripe, so not while the gig is locked
-    await this.paymentsService.refreshPayoutsEnabled(helperId);
+    // Asks Stripe, so not while the gig is locked, and only if the gig is paid that way
+    if (await this.ordersRepository.existsBy({ id: orderId, paymentStatus: OrderPaymentStatus.PAID })) {
+      await this.paymentsService.refreshPayoutsEnabled(helperId);
+    }
     await this.dataSource.transaction(async (manager) => {
       // Locks the row, so of several helpers only the first gets it
       const order = await this.lockOrder(manager, orderId);
