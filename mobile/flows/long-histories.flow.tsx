@@ -95,6 +95,7 @@ test('a crowded list, refreshed again and again, stays complete and nearest firs
   await accept(ben);
   await ben.goBack();
   await ben.pullToRefresh();
+  await ben.doesNotSee('Chore 3');
   expect(await ben.readThrough(/^Chore \d+$/)).toEqual(titles.filter((title) => title !== 'Chore 3'));
 });
 
