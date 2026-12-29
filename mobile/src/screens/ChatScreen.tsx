@@ -6,14 +6,17 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Bubble, GiftedChat, IMessage, LinkMatcher, Send } from 'react-native-gifted-chat';
 import { io, Socket } from 'socket.io-client';
 import { API_BASE_URL } from '../../config/api.config';
-import api from '../services/api';
+import api, { authApi } from '../services/api';
 import { socketAuth } from '../services/websocket.service';
 import { chatDrafts } from '../services/chat-drafts';
 import { ChatOutbox } from '../services/chat-outbox';
+import { currentLogin } from '../services/login';
 import { isLoginExpired } from '../utils/showError';
 import { showSafetyMenu } from '../utils/safety';
 import { Button, Loading, Message } from '../components/ui';
 import { colors, fonts, radius } from '../theme';
+
+const CATCH_UP_AGAIN_MS = 1500;
 
 /** Unlike the library's own, leaves out what follows a link: "see x.com/menu，thanks" */
 const URL_MATCHER: LinkMatcher = {
@@ -104,6 +107,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
   useEffect(() => {
     let chatSocket: Socket | null = null;
     let closed = false;
+    let retry: ReturnType<typeof setTimeout>;
+    const login = currentLogin();
 
     const loadHistory = async () => {
       const response = await api.get(`/chat/${orderId}/messages`);
@@ -135,22 +140,35 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         if (closed) return;
 
         chatSocket = io(`${API_BASE_URL}/chat`, {
-          auth: socketAuth,
+          // Not with the login of whoever uses this phone next
+          auth: (callback) => (login === currentLogin() ? socketAuth(callback) : callback({})),
           transports: ['websocket', 'polling'],
           tryAllTransports: true,
         });
         outbox.current = new ChatOutbox(chatSocket, orderId);
 
         // Also after every reconnection: join again and catch up on what was missed
-        chatSocket.on('connect', () => {
-          chatSocket?.emit('join_chat', { orderId }, (response: any) => {
+        const join = () => {
+          clearTimeout(retry);
+          const again = () => {
+            clearTimeout(retry);
+            if (!closed) retry = setTimeout(join, CATCH_UP_AGAIN_MS);
+          };
+          if (!chatSocket?.connected) return;
+          chatSocket.emit('join_chat', { orderId }, (response: any) => {
             if (response.error) {
               console.error('Failed to join chat:', response.error);
+              if (response.error === 'Failed to join chat') again();
               return;
             }
-            loadHistory().catch((error) => console.error('Failed to catch up:', error));
+            loadHistory().catch((error) => {
+              console.error('Failed to catch up:', error);
+              // Without it, there would be a gap that nobody can see
+              if (!(error.response?.status < 500)) again();
+            });
           });
-        });
+        };
+        chatSocket.on('connect', join);
         chatSocket.on('new_message', (message: any) => {
           addMessages([message]);
           // A new helper may have taken over since this chat was opened
@@ -183,6 +201,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     // Cleanup on unmount
     return () => {
       closed = true;
+      clearTimeout(retry);
       // Messages on their way still get there, and still report a failure
       const leave = () => {
         chatSocket?.disconnect();
@@ -198,11 +217,15 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     async (newMessages: IMessage[] = []) => {
       const text = newMessages[0]?.text;
       if (!text || !outbox.current) return;
+      const login = currentLogin();
       unanswered.current += 1;
       const result = await outbox.current.send(text);
       unanswered.current -= 1;
       if (!unanswered.current) leaveWhenSent.current?.();
       if (result.status === 'sent') return;
+      const loggedOut = login !== currentLogin();
+      // Not something to tell the next person on this phone
+      if (loggedOut && (await authApi.getToken())) return;
       if (result.status === 'unknown') {
         // It may have arrived, so don't invite sending it twice
         Alert.alert(
@@ -211,9 +234,12 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         );
         return;
       }
-      // The field is already empty: put the text back unless there is a new one
-      if (!chatDrafts.get(orderId)) chatDrafts.set(orderId, text);
-      setDraft((current) => current || text);
+      // Put the text back in the field, after anything that is there already
+      if (!loggedOut) {
+        const texts = [chatDrafts.get(orderId), text].filter(Boolean).join('\n');
+        chatDrafts.set(orderId, texts);
+        setDraft(texts);
+      }
       // Refused, e.g. by a block or the content filter: say so, or it looks sent
       Alert.alert(
         'Message not sent',

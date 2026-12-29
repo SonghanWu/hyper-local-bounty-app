@@ -24,6 +24,8 @@ export interface PaymentGateway {
   cancelPaymentIntent(paymentIntentId: string): Promise<void>;
   getLatestChargeId(paymentIntentId: string): Promise<string | null>;
   refundPaymentIntent(paymentIntentId: string, orderId: string): Promise<string>;
+  /** Whether all of the money went back to the card. */
+  isRefunded(paymentIntentId: string): Promise<boolean>;
   createTransfer(args: {
     amountCents: number;
     destinationAccountId: string;
@@ -114,6 +116,11 @@ export class StripeGateway implements PaymentGateway {
       { idempotencyKey: `refund-${orderId}` },
     );
     return r.id;
+  }
+
+  async isRefunded(paymentIntentId: string) {
+    const pi = await this.stripe.paymentIntents.retrieve(paymentIntentId, { expand: ['latest_charge'] });
+    return !!(pi.latest_charge as Stripe.Charge | null)?.refunded;
   }
 
   async createTransfer({ amountCents, destinationAccountId, sourceChargeId, orderId, afterReversalId = undefined }) {
@@ -265,6 +272,9 @@ export class FakeStripeGateway implements PaymentGateway {
       this.refunds.push({ paymentIntentId, orderId });
       return `re_fake_${randomUUID()}`;
     });
+  }
+  async isRefunded(paymentIntentId: string) {
+    return this.refunds.some((refund) => refund.paymentIntentId === paymentIntentId);
   }
   async createTransfer({ amountCents, destinationAccountId, orderId, afterReversalId = undefined }) {
     return this.once(afterReversalId ? `payout-${orderId}-${afterReversalId}` : `payout-${orderId}`, () => {

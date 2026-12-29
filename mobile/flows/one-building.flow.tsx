@@ -150,8 +150,7 @@ test('the card on the map follows its gig: reworded, then taken by someone else'
   await bea.call('post', `/orders/${sofa}/accept`);
   await freshMap(hana, 1);
   await hana.doesNotSee('Lift two sofas');
-  expect(hana.reads('Sort the post')).toBe(false);
-  await press(hana, pins(hana)[0]);
+  // The other gig at this spot is still on the card
   await hana.sees('Sort the post');
   await hana.tap('Sort the post');
   await hana.sees('Accept for $10');

@@ -294,8 +294,13 @@ export class PaymentsService implements OnModuleInit {
       this.logger.error(`Could not switch ${helper.stripeAccountId} to manual payouts: ${error.message}`),
     );
     // Stripe forgets idempotency keys after a day, so look for an earlier try first
+    const earlier = await this.gw.findTransfer(order.id);
+    // A refund we haven't heard of yet: paying the helper too would be from our own money
+    if (!earlier && (await this.gw.isRefunded(order.paymentIntentId))) {
+      throw new BadRequestException('The payment for this gig was already refunded. Contact team@pin-gig.com.');
+    }
     order.stripeTransferId =
-      (await this.gw.findTransfer(order.id)) ??
+      earlier ??
       (await this.gw.createTransfer({
         amountCents: netCents,
         destinationAccountId: helper.stripeAccountId,

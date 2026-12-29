@@ -1,6 +1,7 @@
 import { Alert, Linking } from 'react-native';
 import { initStripe, initPaymentSheet, presentPaymentSheet } from '@stripe/stripe-react-native';
 import api from './api';
+import { currentLogin, ifStillOn } from './login';
 import { showError } from '../utils/showError';
 
 export interface PaymentsConfig {
@@ -27,7 +28,7 @@ let stripeReadyFor: string | null = null;
 export function getPaymentsConfig(): Promise<PaymentsConfig> {
   if (!configPromise) {
     configPromise = api
-      .get('/payments/config')
+      .get('/payments/config', { forAnyone: true })
       .then((r) => r.data as PaymentsConfig)
       .catch((e) => {
         configPromise = null;
@@ -63,6 +64,7 @@ async function waitUntilPaid(orderId: string) {
 
 /** Show Stripe's PaymentSheet for an unpaid order. */
 export async function payForOrder(orderId: string): Promise<PayResult> {
+  const login = currentLogin();
   try {
     const { data } = await api.post(`/payments/orders/${orderId}/payment-sheet`);
     if (!data.publishableKey) throw new Error('Payments are not configured');
@@ -76,6 +78,7 @@ export async function payForOrder(orderId: string): Promise<PayResult> {
       returnURL: 'pingig://stripe-redirect',
       allowsDelayedPaymentMethods: false,
     });
+    await ifStillOn(login, undefined);
     if (init.error) throw new Error(init.error.message);
 
     const { error } = await presentPaymentSheet();
@@ -98,19 +101,20 @@ export async function getPayoutStatus(): Promise<PayoutStatus> {
   return data;
 }
 
-let openingPayoutSetup = false;
+/** The login that is opening it. */
+let openingPayoutSetup: number | null = null;
 
 /** Opens Stripe's hosted onboarding so a helper can receive payouts. */
 export async function startPayoutOnboarding(): Promise<void> {
-  if (openingPayoutSetup) return;
-  openingPayoutSetup = true;
+  if (openingPayoutSetup === currentLogin()) return;
+  openingPayoutSetup = currentLogin();
   try {
     const { data } = await api.post('/payments/connect/onboard');
     await Linking.openURL(data.url);
   } catch (e: any) {
     showError('Could not open payout setup', e);
   } finally {
-    openingPayoutSetup = false;
+    openingPayoutSetup = null;
   }
 }
 

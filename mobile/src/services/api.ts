@@ -2,6 +2,16 @@ import axios, { AxiosError } from 'axios';
 import * as SecureStore from 'expo-secure-store';
 import { AuthResponse, RegisterRequest, LoginRequest, User } from '../types/user.types';
 import { API_BASE_URL } from '../../config/api.config';
+import { currentLogin, ifStillOn, loginChanged } from './login';
+
+declare module 'axios' {
+  export interface AxiosRequestConfig {
+    /** Not about anyone in particular, so the answer counts whoever is logged in by then. */
+    forAnyone?: boolean;
+    /** The login that asked. */
+    login?: number;
+  }
+}
 
 const API_URL = API_BASE_URL;
 
@@ -16,7 +26,9 @@ const api = axios.create({
 // Add token to requests automatically
 api.interceptors.request.use(
   async (config) => {
+    config.login = config.forAnyone ? undefined : currentLogin();
     const token = await SecureStore.getItemAsync('token');
+    await stillAsked(config);
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
     }
@@ -28,6 +40,9 @@ api.interceptors.request.use(
     return Promise.reject(error);
   }
 );
+
+/** Stops here for good if whoever asked has logged out since. */
+const stillAsked = (config?: { login?: number }) => ifStillOn(config?.login ?? currentLogin(), undefined);
 
 let onSessionExpired: (() => void) | null = null;
 let expiredToken: string | null = null;
@@ -51,7 +66,8 @@ async function dropExpiredSession(error: any) {
 
 // Add response interceptor for debugging
 api.interceptors.response.use(
-  (response) => {
+  async (response) => {
+    await stillAsked(response.config);
     // A public Wi-Fi's own login page answers instead of our server
     if (typeof response.data === 'string') {
       throw new AxiosError('Not an answer from PinGig', AxiosError.ERR_BAD_RESPONSE, response.config, response.request);
@@ -60,6 +76,7 @@ api.interceptors.response.use(
     return response;
   },
   async (error) => {
+    await stillAsked(error.config);
     if (error.response) {
       console.log(`[API Error] ${error.response.status} ${error.response.config.url}`);
       console.log('[API Error Data]', JSON.stringify(error.response.data, null, 2));
@@ -81,6 +98,7 @@ const quietly = axios.create({ baseURL: API_URL, timeout: 15000 });
 export const authApi = {
   register: async (data: RegisterRequest): Promise<AuthResponse> => {
     const response = await api.post<AuthResponse>('/auth/register', data);
+    loginChanged();
     // Store token securely
     await SecureStore.setItemAsync('token', response.data.token);
     return response.data;
@@ -88,6 +106,7 @@ export const authApi = {
 
   login: async (data: LoginRequest): Promise<AuthResponse> => {
     const response = await api.post<AuthResponse>('/auth/login', data);
+    loginChanged();
     // Store token securely
     await SecureStore.setItemAsync('token', response.data.token);
     return response.data;
@@ -100,22 +119,23 @@ export const authApi = {
 
   /** Whether the server has ended the login saved here, e.g. because the account is gone. */
   hasEnded: async (): Promise<boolean> => {
+    const login = currentLogin();
     const token = await SecureStore.getItemAsync('token');
-    return quietly
+    const ended = await quietly
       .get('/users/me', { headers: { Authorization: `Bearer ${token}` } })
       .then(() => false)
       .catch((error) => error.response?.status === 401);
+    return ifStillOn(login, ended);
   },
 
   /** Logs in again if this password is right. */
   accepts: async (data: LoginRequest): Promise<boolean> => {
-    try {
-      const { data: answer } = await quietly.post<AuthResponse>('/auth/login', data);
-      await SecureStore.setItemAsync('token', answer.token);
-      return true;
-    } catch {
-      return false;
-    }
+    const login = currentLogin();
+    const answer = await quietly.post<AuthResponse>('/auth/login', data).catch(() => null);
+    await ifStillOn(login, undefined);
+    if (!answer) return false;
+    await SecureStore.setItemAsync('token', answer.data.token);
+    return true;
   },
 
   /** A new login for this phone, e.g. after changing the password. */

@@ -366,6 +366,19 @@ describe('The script is killed halfway', () => {
     toldOnce('refunded the requester');
   });
 
+  it('during a refund: a payout is then refused, before Stripe tells us of the refund', async () => {
+    const order = await problemReported();
+    await script([order.id, 'refund'], dieAt('refundPaymentIntent'));
+    const payout = await script([order.id, 'payout']);
+    expect(payout.code).toBe(1);
+    expect(payout.err).toContain('already refunded');
+    expect(h.stripe.transfers.filter((t) => t.orderId === order.id)).toHaveLength(0);
+    toldNothing();
+
+    expect((await script([order.id, 'refund'])).code).toBe(0);
+    await ends(order, 'refund');
+  });
+
   it('during a payout: a refund is then refused, and a payout a day later pays once', async () => {
     const order = await problemReported();
     await script([order.id, 'payout'], dieAt('createTransfer'));

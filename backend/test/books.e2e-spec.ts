@@ -318,7 +318,10 @@ async function serverIn(zone: string) {
   const server = await Harness.start();
   zoned.push(server);
   likeStripe(server);
-  expect((await server.db.query('SHOW timezone'))[0].TimeZone).toBe(zone);
+  const [{ setconfig }] = await server.db.query(
+    `SELECT setconfig FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase WHERE d.datname = 'bounty_e2e_test'`,
+  );
+  expect(setconfig.join()).toBe(`TimeZone=${zone}`);
   await server.db.query('UPDATE orders SET "aiReviewedAt" = now() WHERE "aiReviewedAt" IS NULL');
   return server;
 }

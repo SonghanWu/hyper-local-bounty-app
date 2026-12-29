@@ -96,10 +96,11 @@ function paymentsFromOrders(orders: any[], userId: string, feePercentage: number
         type: 'ESCROW_HOLD',
         fromUserId: userId,
         toUserId: null,
-        description: `Paid: ${o.title}`,
+        description: `${o.refundFailedAt ? "Paid, refund didn't reach your card" : 'Paid'}: ${o.title}`,
         createdAt: o.createdAt,
       };
-      if (o.paymentStatus !== 'REFUNDED') return [payment];
+      const cameBack = (o.paymentStatus === 'REFUNDED' && !o.refundFailedAt) || o.returnedAt;
+      if (!cameBack) return [payment];
       return [
         {
           ...payment,
@@ -108,7 +109,7 @@ function paymentsFromOrders(orders: any[], userId: string, feePercentage: number
           fromUserId: null,
           toUserId: userId,
           description: `Refunded: ${o.title}`,
-          createdAt: o.updatedAt,
+          createdAt: o.returnedAt ?? o.updatedAt,
         },
         payment,
       ];

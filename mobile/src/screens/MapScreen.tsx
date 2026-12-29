@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState, useCallback } from 'react';
-import { ActivityIndicator, Alert, AppState, Linking, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -45,12 +45,26 @@ const RADIUS_OPTIONS = [500, 1000, 2000, 5000, 10000];
 const REFRESH_INTERVAL_MS = 10000;
 /** Moving less than this doesn't change which gigs are near. */
 const SAME_PLACE_METERS = 25;
+/** Pins closer than this cover each other however far one zooms in, so they are one pin. */
+const SAME_SPOT_METERS = 5;
 /** The map follows a corrected location only when it is visibly off. */
 const RECENTER_METERS = 200;
 
+function groupBySpot(orders: NearbyOrder[]) {
+  const groups: { spot: { latitude: number; longitude: number }; ids: string[] }[] = [];
+  for (const { id, latitude, longitude } of orders) {
+    // The API sends decimals as strings, which the native map can't take
+    const spot = { latitude: Number(latitude), longitude: Number(longitude) };
+    const group = groups.find((other) => distanceBetween(other.spot, spot) < SAME_SPOT_METERS);
+    if (group) group.ids.push(id);
+    else groups.push({ spot, ids: [id] });
+  }
+  return groups;
+}
+
 export default function MapScreen({ navigation }: Props) {
   const insets = useSafeAreaInsets();
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedIds, setSelectedIds] = useState<string[]>([]);
   const mapRef = useRef<MapView | null>(null);
   const [currentLocation, setCurrentLocation] = useState(() => locationService.getLatest());
   const [nearbyOrders, setNearbyOrders] = useState<NearbyOrder[]>([]);
@@ -169,13 +183,12 @@ export default function MapScreen({ navigation }: Props) {
   // Not again for every poll's spinner: each pin is a native view
   const pins = useMemo(
     () =>
-      nearbyOrders.map((order) => (
+      groupBySpot(nearbyOrders).map(({ spot, ids }) => (
         <Marker
-          key={order.id}
-          // The API sends decimals as strings, which the native map can't take
-          coordinate={{ latitude: Number(order.latitude), longitude: Number(order.longitude) }}
+          key={ids[0]}
+          coordinate={spot}
           pinColor={colors.gold}
-          onPress={() => setSelectedId(order.id)}
+          onPress={() => setSelectedIds(ids)}
         />
       )),
     [nearbyOrders],
@@ -200,7 +213,7 @@ export default function MapScreen({ navigation }: Props) {
       }
     : FALLBACK_REGION;
 
-  const selected = nearbyOrders.find((order) => order.id === selectedId);
+  const selected = nearbyOrders.filter((order) => selectedIds.includes(order.id));
 
   return (
     <View style={styles.container}>
@@ -261,18 +274,23 @@ export default function MapScreen({ navigation }: Props) {
           <Button label="Open Settings" onPress={() => Linking.openSettings()} />
         )}
 
-        {selected && (
+        {selected.length > 0 && (
           <View style={[styles.floating, styles.selected]}>
-            <GigRow
-              gig={selected}
-              meta={`${formatDistance(selected.distance)} away`}
-              onPress={() => navigation.navigate('OrderDetail', { orderId: selected.id })}
-            />
+            <ScrollView style={styles.selectedGigs}>
+              {selected.map((gig) => (
+                <GigRow
+                  key={gig.id}
+                  gig={gig}
+                  meta={`${formatDistance(gig.distance)} away`}
+                  onPress={() => navigation.navigate('OrderDetail', { orderId: gig.id })}
+                />
+              ))}
+            </ScrollView>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Close"
               style={styles.dismiss}
-              onPress={() => setSelectedId(null)}
+              onPress={() => setSelectedIds([])}
             >
               <Text style={styles.countText}>Close</Text>
             </Pressable>
@@ -316,5 +334,6 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   selected: { paddingTop: 4 },
+  selectedGigs: { flexGrow: 0, maxHeight: 280 },
   dismiss: { minHeight: 44, alignItems: 'center', justifyContent: 'center' },
 });

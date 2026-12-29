@@ -28,6 +28,10 @@ export class ChatService {
     message: string,
     id?: string,
   ): Promise<ChatMessage> {
+    // Sent again because our answer got lost: it is in the chat, whatever happened to the gig since
+    const earlier = id && (await this.chatMessagesRepository.findOneBy({ id, orderId, senderId }));
+    if (earlier) return earlier;
+
     // Verify order exists
     const order = await this.ordersRepository.findOne({
       where: { id: orderId },
@@ -106,6 +110,13 @@ export class ChatService {
       query.andWhere('m.createdAt >= o.acceptedAt');
     }
     return query.getMany();
+  }
+
+  /** Who may read this message: not a helper who took over after it was written. */
+  async getReaders({ orderId, createdAt }: ChatMessage): Promise<string[]> {
+    const order = await this.ordersRepository.findOneByOrFail({ id: orderId });
+    const isForHelper = order.helperId && order.acceptedAt && createdAt >= order.acceptedAt;
+    return isForHelper ? [order.requesterId, order.helperId] : [order.requesterId];
   }
 
   /**
