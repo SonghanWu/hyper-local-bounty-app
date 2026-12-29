@@ -134,6 +134,8 @@ describe('A crash between Stripe and the database', () => {
   });
 
   it('while a dispute is being judged: the restarted server still reviews it', async () => {
+    // A sweep takes ten at a time, and other files leave disputes behind
+    await h.db.query('UPDATE orders SET "aiReviewedAt" = now() WHERE "aiReviewedAt" IS NULL');
     const order = await h.disputedOrder(requester, helper);
     await h.say(order, requester, '[fake:refund]');
     // Never answers: the process is gone
