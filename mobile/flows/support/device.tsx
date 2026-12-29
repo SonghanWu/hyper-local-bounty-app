@@ -61,6 +61,8 @@ export interface DeviceState {
   notificationsAllowed: boolean;
   /** Where pushes reach this phone. Null is a simulator, which gets none. */
   pushToken: string | null;
+  /** Expo hands the token out only once this resolves, as on a slow network. */
+  pushTokenHeld: Promise<void> | null;
   /** The gig of the notification whose tap started the app. */
   startedFrom: string | null;
   /** Tap a notification while the app is running. */
@@ -94,6 +96,7 @@ jest.mock('./device-state', () => ({
     modalStuck: false,
     notificationsAllowed: true,
     pushToken: null,
+    pushTokenHeld: null,
     startedFrom: null,
     tapNotification: () => undefined,
     lastPayment: '',
@@ -174,7 +177,10 @@ jest.mock('expo-notifications', () => {
     setNotificationHandler: () => undefined,
     getPermissionsAsync: permission,
     requestPermissionsAsync: permission,
-    getExpoPushTokenAsync: async () => ({ data: device.pushToken }),
+    getExpoPushTokenAsync: async () => {
+      await device.pushTokenHeld;
+      return { data: device.pushToken };
+    },
     scheduleNotificationAsync: async ({ content }: any) => (device.notified.push(content), 'id'),
     AndroidImportance: { MAX: 5 },
     setNotificationChannelAsync: async (id: string) => void device.channels.push(id),

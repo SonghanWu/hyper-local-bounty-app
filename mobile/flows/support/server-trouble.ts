@@ -24,6 +24,8 @@ const PAGES: Record<number, [string, string]> = {
 export class ServerTrouble {
   private faults: Fault[] = [];
   private restarting = false;
+  /** The phones' address, as the load balancer reports it; limits per address go by it. */
+  from?: string;
   private readonly links = new Set<Socket>();
   private readonly server = http.createServer((request, response) => this.handle(request, response));
   /** Faults met so far, so a test knows its trouble really happened. */
@@ -91,7 +93,8 @@ export class ServerTrouble {
         return void request.on('end', () => fail(fault.status!));
       }
     }
-    const options = { port: this.port, path: request.url, method: request.method, headers: request.headers };
+    const headers = { ...request.headers, ...(this.from && { 'x-forwarded-for': this.from }) };
+    const options = { port: this.port, path: request.url, method: request.method, headers };
     const forward = http.request(options, (answer) => {
       if (fault?.status) {
         answer.resume();
