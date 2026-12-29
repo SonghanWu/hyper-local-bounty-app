@@ -143,6 +143,19 @@ describe('Chat', () => {
     }
   });
 
+  it('keeps a message that is sent again once, and never changes one through its id', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    const [a, b] = [await chat(ann), await chat(ben)];
+    const id = randomUUID();
+    const orderId = order.id;
+    expect(await ask(a, 'send_message', { id, orderId, message: 'On my way' })).toHaveProperty('success', true);
+    expect(await ask(a, 'send_message', { id, orderId, message: 'On my way' })).toHaveProperty('success', true);
+    expect(await ask(b, 'send_message', { id, orderId, message: 'Pay me double' })).toHaveProperty('error');
+    expect(await ask(a, 'send_message', { id: 'x', orderId, message: 'Hi' })).toHaveProperty('error');
+    const { body } = await h.http('GET', `/chat/${orderId}/messages`, { as: ann });
+    expect(body.messages.map((m: any) => m.message)).toEqual(['On my way']);
+  });
+
   it('a helper who dropped out hears nothing more, and the next one cannot read old messages', async () => {
     const { id: orderId } = await h.acceptedOrder(ann, ben);
     const [a, b] = [await chat(ann), await chat(ben)];
@@ -198,6 +211,6 @@ describe('Gig updates', () => {
     }
     await h.orders.acceptOrder(id, ben.id);
     await new Promise((resolve) => setTimeout(resolve, 200));
-    expect(heard).toEqual({ ann: [expect.objectContaining({ orderId: id, helperName: 'Ben' })], ben: [], cat: [] });
+    expect(heard).toEqual({ ann: [expect.objectContaining({ orderId: id, status: 'ACCEPTED' })], ben: [], cat: [] });
   });
 });

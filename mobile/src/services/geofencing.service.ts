@@ -84,7 +84,8 @@ class GeofencingService {
       longitude: orderLocation.longitude,
       maxDistance: maxDistance || this.settings.alertDistance,
       title,
-      lastAlertTime: 0,
+      // Looking at the gig again is no reason to warn again
+      lastAlertTime: this.monitoredOrders.get(orderId)?.lastAlertTime ?? 0,
     });
 
     console.log(`🎯 Started monitoring order ${orderId} (max distance: ${maxDistance || this.settings.alertDistance}m)`);

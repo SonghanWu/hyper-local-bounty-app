@@ -6,6 +6,8 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { TabNavigation } from '../navigation/types';
 import api from '../services/api';
 import { formatRelativeTime } from '../utils/dateFormatter';
+import { followGig } from '../utils/followGig';
+import geofencingService from '../services/geofencing.service';
 import { Button, Choices, GigRow, Loading, Message } from '../components/ui';
 import { colors, type } from '../theme';
 
@@ -25,6 +27,7 @@ interface Order {
   createdAt: string;
   acceptedAt?: string;
   completedAt?: string;
+  doneAt?: string | null;
   requester: {
     id: string;
     name: string;
@@ -47,9 +50,17 @@ export default function MyOrdersScreen({ navigation }: Props) {
   const loadMyOrders = useCallback(async () => {
     try {
       const user = await AsyncStorage.getItem('user');
-      if (user) setCurrentUserId(JSON.parse(user).id);
+      const userId = user ? JSON.parse(user).id : '';
+      setCurrentUserId(userId);
       const response = await api.get('/orders/my-orders');
-      setMyOrders(response.data.orders);
+      const orders: Order[] = response.data.orders;
+      setMyOrders(orders);
+      // Gigs may have ended, or gone to someone else, while the phone was offline
+      for (const id of geofencingService.getMonitoredOrders()) {
+        const gig = orders.find((order) => order.id === id);
+        if (gig && userId) followGig(gig, userId);
+        else geofencingService.stopMonitoring(id);
+      }
       setFailed(false);
     } catch (error) {
       console.error('Failed to load orders:', error);

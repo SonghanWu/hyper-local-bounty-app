@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { Alert, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -10,6 +10,7 @@ import api from '../services/api';
 import { payForOrder, promptPayoutSetup, getPaymentsConfig, PaymentsConfig } from '../services/payments';
 import { openInMaps } from '../utils/links';
 import { handleEmailNotVerified } from '../utils/verifyEmail';
+import { followGig } from '../utils/followGig';
 import { showSafetyMenu } from '../utils/safety';
 import websocketService from '../services/websocket.service';
 import geofencingService from '../services/geofencing.service';
@@ -71,57 +72,24 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const [payments, setPayments] = useState<PaymentsConfig | null>(null);
 
   const [showEditForm, setShowEditForm] = useState(false);
-
-  const loadCurrentUser = async () => {
-    try {
-      const user = await AsyncStorage.getItem('user');
-      if (user) {
-        const userData = JSON.parse(user);
-        setCurrentUserId(userData.id);
-      }
-    } catch (error) {
-      console.error('Failed to load user:', error);
-    }
-  };
+  const shownId = useRef(orderId);
 
   const loadOrderDetail = async ({ mayBeGone = false } = {}) => {
     setIsLoading(true);
     try {
       const response = await api.get(`/orders/${orderId}`);
+      const user = await AsyncStorage.getItem('user');
+      // A tapped notification may have put another gig on this screen meanwhile
+      if (shownId.current !== orderId) return;
       if (response.data.success) {
-        const orderData = response.data.order;
-        setOrder(orderData);
-
-        // The other person, or the 48-hour timeout, may have ended the order
-        if (orderData.status === 'CANCELLED' || orderData.status === 'COMPLETED') {
-          geofencingService.stopMonitoring(orderData.id);
-        }
-
-        // Start geofencing for requester if order is PENDING or ACCEPTED
-        if (currentUserId && orderData.requester.id === currentUserId) {
-          if (orderData.status === 'PENDING' || orderData.status === 'ACCEPTED') {
-            geofencingService.startMonitoring(
-              orderData.id,
-              { latitude: orderData.latitude, longitude: orderData.longitude },
-              orderData.title,
-              500
-            );
-            console.log(`🎯 Started geofencing for requester on order ${orderData.id}`);
-          }
-        }
-
-        // Start geofencing for helper if order is ACCEPTED
-        if (currentUserId && orderData.helper?.id === currentUserId && orderData.status === 'ACCEPTED') {
-          geofencingService.startMonitoring(
-            orderData.id,
-            { latitude: orderData.latitude, longitude: orderData.longitude },
-            orderData.title,
-            500
-          );
-          console.log(`🎯 Started geofencing for helper on order ${orderData.id}`);
-        }
+        const userId = user ? JSON.parse(user).id : '';
+        setCurrentUserId(userId);
+        setOrder(response.data.order);
+        // It may have been ended by the other person, or by the 48-hour timeout
+        followGig(response.data.order, userId);
       }
     } catch (error: any) {
+      if (shownId.current !== orderId) return;
       if (!mayBeGone || error.response?.status !== 404) {
         showError("Couldn't load this gig", error, 'Check your connection and try again.');
       }
@@ -131,8 +99,10 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   };
 
   useEffect(() => {
+    shownId.current = orderId;
+    setOrder(null);
+    setShowEditForm(false);
     loadOrderDetail();
-    loadCurrentUser();
     getPaymentsConfig().then(setPayments).catch(() => {});
 
     // WebSocket listener for order status updates
@@ -229,7 +199,10 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
 
     const asksHelper = order.requester.id === currentUserId && order.status === 'ACCEPTED';
     const dropsOut = isHelper && order.status === 'ACCEPTED' && !order.disputedAt && !order.cancelRequestedAt;
-    const question = dropsOut
+    const givesUp = isHelper && order.status === 'ACCEPTED' && !dropsOut;
+    const question = givesUp
+      ? 'The requester is refunded and you will not be paid for this gig.'
+      : dropsOut
       ? "You won't be paid, and the gig opens again for other helpers."
       : asksHelper
       ? 'Your helper may already be working on this, so they need to agree. If they don\'t respond within 48 hours, the gig is cancelled and you are refunded.'

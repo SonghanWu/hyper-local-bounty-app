@@ -179,9 +179,7 @@ export default function HomeScreen({ navigation }: Props) {
   const handlePostGig = async (draft: GigDraft): Promise<boolean> => {
     setIsPosting(true);
     // Helpers walk to this spot, so it can't be where the phone was a while ago
-    const location = currentLocation?.approximate
-      ? await locationService.getCurrentLocation()
-      : currentLocation;
+    const location = await locationService.getCurrentLocation();
     if (!location) {
       setIsPosting(false);
       if (currentLocation) {

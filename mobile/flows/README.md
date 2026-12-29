@@ -29,10 +29,20 @@ services. It also fails if the backend logged an error that no screen showed.
 | `account-life` | Forgotten password, changing it while another phone is mid-task, blocking mid-gig, deleting an account |
 | `money-cents` | Rewards with cents: what the helper is shown against what is really sent |
 | `payout-setup` | Leaving bank details half way, the help icon, coming back from the browser |
+| `chat-habits` | Quick and long messages on three phones, a refused one, a new helper, links, typing while the signal blinks |
+| `demo-accounts` | What an app reviewer does, testers sharing one account, far-away tester gigs, blocking |
+| `dispute-two-sides` | A verdict arriving while each person is somewhere else, and what each reads about the money |
 | `random-taps` | Seeded random tapping; no crash, no nonsense text, and the books must be right at the end |
+| `android` | Android phones: a whole gig, three-button dialogs, the back button on every screen, sheet and dialog |
+| `notification-taps` | Old notifications (gig cancelled, taken, another account's), and a tap while a sheet is open |
+| `moving-around` | Location off, refused for good or allowed late, going across town, distance alerts for gigs that ended |
 
 `support/phone.tsx` only does what a person can: tapping something hidden,
 disabled or behind a dialog fails. When a step fails, it prints what was on screen.
+
+`phoneFor(name, network, 'android')` gives an Android phone: React Native's real
+`Alert` (at most three buttons) and `BackHandler` run, `back()` and dialogs that
+can't be dismissed behave as there, and a modal's `onDismiss` never fires.
 
 ## What these can't catch
 

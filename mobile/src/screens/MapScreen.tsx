@@ -1,5 +1,5 @@
-import React, { useEffect, useMemo, useRef, useState, useCallback } from 'react';
-import { ActivityIndicator, Alert, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
+import React, { useMemo, useRef, useState, useCallback } from 'react';
+import { ActivityIndicator, Alert, AppState, Platform, Pressable, StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -117,37 +117,43 @@ export default function MapScreen({ navigation }: Props) {
     }
   }, []);
 
-  // Resolve the current location once on mount.
-  useEffect(() => {
-    let cancelled = false;
-    (async () => {
-      const hasPermission = await locationService.requestPermissions();
-      if (!hasPermission) {
-        if (!cancelled) setIsLoadingLocation(false);
-        Alert.alert(
-          'Turn on location',
-          'Enable location access to see nearby gigs on the map.',
-        );
-        return;
-      }
-      await locationService.locate((location) => {
-        if (cancelled) return;
-        locationRef.current = location;
-        setCurrentLocation(location);
+  // Each time the map opens or the app comes back: the phone may have moved, or
+  // location may have been allowed in Settings
+  const asked = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      let left = false;
+      const locate = async () => {
+        const isFirst = !asked.current;
+        asked.current = true;
+        const hasPermission = await (isFirst ? locationService.requestPermissions() : locationService.isAllowed());
+        if (hasPermission) {
+          await locationService.locate((location) => {
+            if (left) return;
+            locationRef.current = location;
+            setCurrentLocation(location);
+            setIsLoadingLocation(false);
+            const moved = searchFrom.current ? distanceBetween(searchFrom.current, location) : Infinity;
+            if (moved < SAME_PLACE_METERS) return;
+            searchFrom.current = location;
+            fetchNearbyOrders();
+            if (moved > RECENTER_METERS && !movedByHand.current) recenter();
+          });
+        } else if (isFirst) {
+          Alert.alert('Turn on location', 'Enable location access to see nearby gigs on the map.');
+        }
         setIsLoadingLocation(false);
-        const moved = searchFrom.current ? distanceBetween(searchFrom.current, location) : Infinity;
-        if (moved < SAME_PLACE_METERS) return;
-        const isCorrection = !!searchFrom.current;
-        searchFrom.current = location;
-        fetchNearbyOrders();
-        if (isCorrection && moved > RECENTER_METERS && !movedByHand.current) recenter();
+      };
+      locate();
+      const appState = AppState.addEventListener('change', (state) => {
+        if (state === 'active') locate();
       });
-      if (!cancelled) setIsLoadingLocation(false);
-    })();
-    return () => {
-      cancelled = true;
-    };
-  }, [fetchNearbyOrders, recenter]);
+      return () => {
+        left = true;
+        appState.remove();
+      };
+    }, [fetchNearbyOrders, recenter]),
+  );
 
   // Poll for nearby orders while the screen is focused.
   useFocusEffect(
@@ -181,6 +187,8 @@ export default function MapScreen({ navigation }: Props) {
     );
   }
 
+  // Accounts for testing the app see each other's gigs from anywhere
+  const hasFarGigs = nearbyOrders.some((order) => order.distance > searchRadius);
   const initialRegion = currentLocation
     ? {
         latitude: currentLocation.latitude,
@@ -227,7 +235,7 @@ export default function MapScreen({ navigation }: Props) {
               ? "Can't load gigs, trying again"
               : currentLocation && !hasLoaded
                 ? 'Looking for gigs'
-                : `${nearbyOrders.length} gig${nearbyOrders.length === 1 ? '' : 's'} within ${formatDistance(searchRadius)}`}
+                : `${nearbyOrders.length} gig${nearbyOrders.length === 1 ? '' : 's'}${hasFarGigs ? '' : ` within ${formatDistance(searchRadius)}`}`}
           </Text>
           {isFetchingOrders && <ActivityIndicator size="small" color={colors.navy} />}
         </View>
