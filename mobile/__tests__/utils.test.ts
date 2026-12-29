@@ -38,3 +38,16 @@ describe('Relative times', () => {
     expect(formatRelativeTime(new Date(NOW.getTime() - seconds * 1000).toISOString())).toBe(text);
   });
 });
+
+describe('formatTimestamp', () => {
+  const { formatTimestamp } = require('../src/utils/dateFormatter');
+
+  it("shows the date, hour and minute in the phone's time zone", () => {
+    const at = new Date(2026, 11, 25, 17, 7).toISOString();
+    expect(formatTimestamp(at)).toBe('Dec 25, 2026, 5:07 PM');
+  });
+
+  it('shows nothing for a bad date', () => {
+    expect(formatTimestamp('not a date')).toBe('');
+  });
+});
