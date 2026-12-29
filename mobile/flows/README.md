@@ -24,6 +24,11 @@ services. It also fails if the backend logged an error that no screen showed.
 | `slow-gps` | A phone that takes seconds to find itself: nothing waits for it, a wrong last known position gets corrected |
 | `weak-network` | Slow, lossy and broken connections (`support/network.ts`): in the chat, while paying, at the start, for longer than 20 seconds |
 | `interruptions` | App killed while paying or chatting, tapped notifications, refused permissions, expired logins, updating and reinstalling |
+| `busy-week` | One helper, two neighbours and a gig of their own: lists and wallets stay right without restarting |
+| `same-gig` | Acting on a gig that someone else is changing: cancelled, taken from the map, accepted while being edited, finished mid-chat |
+| `account-life` | Forgotten password, changing it while another phone is mid-task, blocking mid-gig, deleting an account |
+| `money-cents` | Rewards with cents: what the helper is shown against what is really sent |
+| `payout-setup` | Leaving bank details half way, the help icon, coming back from the browser |
 | `random-taps` | Seeded random tapping; no crash, no nonsense text, and the books must be right at the end |
 
 `support/phone.tsx` only does what a person can: tapping something hidden,

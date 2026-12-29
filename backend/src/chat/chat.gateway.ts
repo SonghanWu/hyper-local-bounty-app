@@ -272,6 +272,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
       if (!participants) {
         return { error: 'You do not have access to this chat' };
       }
+      if (await this.chatService.isBlocked(participants)) return { success: true };
       await this.emitToParticipants(
         orderId,
         participants,

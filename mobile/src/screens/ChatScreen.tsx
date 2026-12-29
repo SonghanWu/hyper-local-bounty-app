@@ -130,7 +130,13 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
             loadHistory().catch((error) => console.error('Failed to catch up:', error));
           });
         });
-        chatSocket.on('new_message', (message: any) => addMessages([message]));
+        chatSocket.on('new_message', (message: any) => {
+          addMessages([message]);
+          // A new helper may have taken over since this chat was opened
+          if (message.senderId !== currentUser.id) {
+            setOtherUser({ id: message.senderId, name: message.senderName });
+          }
+        });
         chatSocket.on('connect_error', (error) => {
           console.error('Chat connection error:', error.message);
         });

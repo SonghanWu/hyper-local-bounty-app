@@ -15,6 +15,7 @@ import { formatRelativeTime } from '../utils/dateFormatter';
 import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
 import { Button, Choices, GigRow, Loading, Message } from '../components/ui';
 import { colors, type } from '../theme';
+import { isLoginExpired } from '../utils/showError';
 
 interface Props {
   navigation: TabNavigation;
@@ -227,6 +228,7 @@ export default function HomeScreen({ navigation }: Props) {
         return true;
       }
     } catch (error: any) {
+      if (isLoginExpired(error)) return false;
       if (error.response?.data?.error === 'EMAIL_NOT_VERIFIED') {
         await closePostForm();
         handleEmailNotVerified(error, navigation);

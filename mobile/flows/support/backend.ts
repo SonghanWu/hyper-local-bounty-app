@@ -10,12 +10,23 @@ export async function stripeEvent(type: string, object: Record<string, unknown>)
   if (!response.ok) throw new Error(`The webhook answered ${response.status}`);
 }
 
-/** The newest 6-digit code mailed to this address. */
-export async function mailedCode(email: string): Promise<string> {
+/** What the backend really sent to the helper's Stripe account for this gig. */
+export async function sentToHelper(orderId: string): Promise<string> {
+  for (let i = 0; i < 100; i++) {
+    const log = fs.readFileSync(process.env.FLOW_BACKEND_LOG!, 'utf8');
+    const amount = log.match(new RegExp(`Stripe payout for order ${orderId}: (\\$[\\d.]+) to helper`))?.[1];
+    if (amount) return amount;
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  }
+  throw new Error(`Nothing was paid out for ${orderId}`);
+}
+
+/** The newest code mailed to this address: 6 digits, or 8 to reset a password. */
+export async function mailedCode(email: string, digits = 6): Promise<string> {
   for (let i = 0; i < 100; i++) {
     const log = fs.readFileSync(process.env.FLOW_BACKEND_LOG!, 'utf8');
     const mail = log.split('[MAIL:log] ').filter((m) => m.startsWith(`to=${email} `)).pop();
-    const code = mail?.match(/\b\d{6}\b/)?.[0];
+    const code = mail?.match(new RegExp(`\\b\\d{${digits}}\\b`))?.[0];
     if (code) return code;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }

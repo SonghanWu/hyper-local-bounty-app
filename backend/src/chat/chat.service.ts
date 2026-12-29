@@ -100,4 +100,9 @@ export class ChatService {
     if (!order || (userId !== order.requesterId && userId !== order.helperId)) return null;
     return [order.requesterId, order.helperId].filter(Boolean);
   }
+
+  /** Whether one of the two people in a chat blocked the other. */
+  async isBlocked([one, other]: string[]): Promise<boolean> {
+    return !!other && this.safetyService.isBlockedEitherWay(one, other);
+  }
 }

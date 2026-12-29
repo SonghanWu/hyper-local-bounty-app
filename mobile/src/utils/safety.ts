@@ -1,5 +1,6 @@
 import { ActionSheetIOS, Alert, Platform } from 'react-native';
 import api from '../services/api';
+import { showError } from './showError';
 
 type ReportReason = 'SPAM' | 'INAPPROPRIATE' | 'HARASSMENT' | 'SCAM' | 'SAFETY' | 'OTHER';
 
@@ -30,7 +31,7 @@ async function sendReport(target: SafetyTarget, reason: ReportReason) {
     });
     Alert.alert('Report sent', 'Thanks. Our team will review it within 24 hours.');
   } catch (error: any) {
-    Alert.alert('Could not send report', error.response?.data?.message || 'Please try again.');
+    showError('Could not send report', error);
   }
 }
 
@@ -84,7 +85,7 @@ function confirmBlock(target: SafetyTarget) {
             Alert.alert('Blocked', `${who} has been blocked.`);
             target.onBlocked?.();
           } catch (error: any) {
-            Alert.alert('Could not block', error.response?.data?.message || 'Please try again.');
+            showError('Could not block', error);
           }
         },
       },
