@@ -34,7 +34,7 @@ services. It also fails if the backend logged an error that no screen showed.
 | `demo-accounts` | What an app reviewer does, testers sharing one account, far-away tester gigs, blocking |
 | `dispute-two-sides` | A verdict arriving while each person is somewhere else, and what each reads about the money |
 | `random-taps` | Seeded random tapping; no crash, no nonsense text, and the books must be right at the end |
-| `model-days` | Three people live seeded random days, with lost answers, 502s and cut connections; a small model checks the server, the money and every screen (`support/faults.ts`) |
+| `model-days` | Three people, one of them on two phones, live seeded random days with lost answers, 502s and cut connections, days and months going by and late, repeated or out-of-order news from Stripe; a small model checks the server, the money and every screen (`support/model`) |
 | `model-days-found` | What `model-days` and its model turned up, each as a short fixed story |
 | `android` | Android phones: a whole gig, three-button dialogs, the back button on every screen, sheet and dialog |
 | `notification-taps` | Old notifications (gig cancelled, taken, another account's), and a tap while a sheet is open |
@@ -54,6 +54,9 @@ services. It also fails if the backend logged an error that no screen showed.
 | `first-day` | Clumsy sign-up, the mailed code late, wrong, expired or pasted, killed half way, forgotten password, a first gig |
 | `permissions-and-map` | Location refused, switched off, taken away or approximate, notifications allowed late, pins against the list |
 | `edits-and-double-taps` | A gig reworded while the helper reads it or takes it, and a second tap on every main button |
+| `all-day` | Hundreds of page changes and lost connections: nothing piles up; the location watch and the map's polling stop |
+| `news-on-screen` | News arriving at a list, a chat being typed in, an open question or a gig page |
+| `links-and-verify` | Links, mail addresses and stated rules against the website and server; verifying the email late |
 
 `support/phone.tsx` only does what a person can: tapping something hidden,
 disabled or behind a dialog fails. When a step fails, it prints what was on screen.

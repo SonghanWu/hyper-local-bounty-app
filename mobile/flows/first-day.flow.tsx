@@ -136,7 +136,7 @@ test('code late, wrong and expired, app killed half way, then a first gig up to 
   await enterCode(ben, await mailedCode(email));
   await ben.answer('Email verified');
 
-  await openNearbyGig(ben, 'First job');
+  // Back on the gig, not on the home screen
   await accept(ben);
   await ben.tap('Mark as done');
   await ben.answer('Work finished?', 'Mark as done');

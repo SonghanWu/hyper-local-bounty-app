@@ -25,7 +25,11 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
 
-  const goHome = () => navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
+  // Asked for while posting or accepting: back to that gig, with what was typed
+  const leave = () => {
+    if (navigation.getState().routes[0].name === 'Home') navigation.goBack();
+    else navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
+  };
 
   const verify = async () => {
     if (!/^\d{6}$/.test(code)) {
@@ -44,7 +48,7 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
         );
       }
       Alert.alert('Email verified', "You're all set.");
-      goHome();
+      leave();
     } catch (error: any) {
       setError(error.response?.data?.message || 'Could not verify the code. Please try again.');
     } finally {
@@ -99,7 +103,7 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
           onPress={resend}
           loading={resending}
         />
-        <Button kind="link" label="I'll do this later" style={styles.next} onPress={goHome} />
+        <Button kind="link" label="I'll do this later" style={styles.next} onPress={leave} />
       </ScrollView>
     </KeyboardAvoidingView>
   );

@@ -1,11 +1,11 @@
 import React, { useCallback, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect } from '@react-navigation/native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { TabNavigation } from '../navigation/types';
 import api from '../services/api';
 import { formatTimestamp } from '../utils/dateFormatter';
+import { useReload } from '../utils/useReload';
 import { followGig } from '../utils/followGig';
 import geofencingService from '../services/geofencing.service';
 import { Button, Choices, GigRow, Loading, Message } from '../components/ui';
@@ -69,11 +69,7 @@ export default function MyOrdersScreen({ navigation }: Props) {
   }, []);
 
   // Gigs change on other screens, so load them each time this tab opens
-  useFocusEffect(
-    useCallback(() => {
-      loadMyOrders();
-    }, [loadMyOrders]),
-  );
+  useReload(loadMyOrders);
 
   const posted = (myOrders ?? []).filter((order) => order.requester?.id === currentUserId);
   const helping = (myOrders ?? []).filter((order) => order.helper?.id === currentUserId);

@@ -137,6 +137,10 @@ export class Order {
   @Column({ type: 'timestamp', nullable: true })
   aiReviewedAt: Date | null;
 
+  // While a server is reviewing it. Runs out, in case that server stops halfway.
+  @Column({ type: 'timestamp', nullable: true })
+  aiClaimedAt: Date | null;
+
   // Posted by an App Review demo account: no money moves, and only other
   // demo accounts can see or accept it (see review-demo.ts).
   @Column({ type: 'boolean', default: false })
@@ -156,7 +160,7 @@ export class Order {
 
   // Runs whenever an order is sent to the app
   toJSON() {
-    const { closedDisputeIds, unsentTeamMail, ...rest } = this;
+    const { closedDisputeIds, unsentTeamMail, aiClaimedAt, ...rest } = this;
     return rest;
   }
 }

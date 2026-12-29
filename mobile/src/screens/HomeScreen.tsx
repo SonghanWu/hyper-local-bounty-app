@@ -16,6 +16,7 @@ import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
 import { Button, Choices, GigRow, Loading, Message } from '../components/ui';
 import { colors, type } from '../theme';
 import { isLoginExpired, showError } from '../utils/showError';
+import { useReload } from '../utils/useReload';
 import { uuid } from '../utils/uuid';
 
 interface Props {
@@ -128,7 +129,7 @@ export default function HomeScreen({ navigation }: Props) {
   );
 
   // Search again whenever this tab opens, the location is found or the distance changes
-  useFocusEffect(
+  useReload(
     useCallback(() => {
       if (searchFrom) loadGigs(searchFrom, searchRadius);
     }, [searchFrom, searchRadius, loadGigs]),

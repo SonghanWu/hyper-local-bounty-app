@@ -323,13 +323,16 @@ export class PaymentsService implements OnModuleInit {
     const helper = await manager.getRepository(User).findOne({ where: { id: order.helperId } });
     if (!helper?.stripeAccountId) throw new BadRequestException('The helper has no payout account');
     const amountCents = toCents(order.rewardAmount);
-    order.stripeTransferId = await this.gw.createTransfer({
-      amountCents: amountCents - this.feeCents(amountCents),
-      destinationAccountId: helper.stripeAccountId,
-      sourceChargeId: null,
-      orderId: order.id,
-      afterReversalId: order.stripeTransferReversalId,
-    });
+    // As in payoutOrder: an earlier try may have gone through
+    order.stripeTransferId =
+      (await this.gw.findTransfer(order.id, order.stripeTransferReversalId)) ??
+      (await this.gw.createTransfer({
+        amountCents: amountCents - this.feeCents(amountCents),
+        destinationAccountId: helper.stripeAccountId,
+        sourceChargeId: null,
+        orderId: order.id,
+        afterReversalId: order.stripeTransferReversalId,
+      }));
     order.stripeTransferReversalId = null;
   }
 
