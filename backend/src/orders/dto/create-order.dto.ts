@@ -20,7 +20,7 @@ export class CreateOrderDto {
 
   @IsNumber({ maxDecimalPlaces: 2 })
   @Min(0.01)
-  @Max(REWARD_MAX_USD)
+  @Max(REWARD_MAX_USD, { message: `The most you can offer is $${REWARD_MAX_USD.toLocaleString('en-US')}.` })
   rewardAmount: number;
 
   @IsNumber()

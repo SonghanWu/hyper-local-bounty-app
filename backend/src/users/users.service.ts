@@ -48,6 +48,17 @@ export class UsersService {
     return this.usersRepository.findOne({ where: { phone } });
   }
 
+  /** False if this payout was noted before: Stripe repeats its events. */
+  async noteReturnedPayout(userId: string, payoutId: string): Promise<boolean> {
+    const { affected } = await this.usersRepository
+      .createQueryBuilder()
+      .update()
+      .set({ returnedPayoutId: payoutId })
+      .where('id = :userId AND "returnedPayoutId" IS DISTINCT FROM :payoutId', { userId, payoutId })
+      .execute();
+    return affected > 0;
+  }
+
   async findByStripeAccount(stripeAccountId: string): Promise<User | null> {
     return this.usersRepository.findOne({ where: { stripeAccountId } });
   }
@@ -149,7 +160,7 @@ export class UsersService {
       );
       if (count > 0) {
         throw new BadRequestException(
-          `You have ${count} open order(s). Complete or cancel them before deleting your account.`,
+          `You have ${count} open gig(s). Complete or cancel them before deleting your account.`,
         );
       }
 

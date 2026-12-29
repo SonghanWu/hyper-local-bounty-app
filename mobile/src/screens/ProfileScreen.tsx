@@ -42,6 +42,8 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [changingPassword, setChangingPassword] = useState(false);
+  /** As last seen on the server. */
+  const saved = useRef({ name: '', notificationRadius: 2000 });
   const isLoaded = useRef(false);
   const [blocked, setBlocked] = useState<BlockedPerson[]>([]);
 
@@ -58,8 +60,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
   // People are blocked on other screens
   useFocusEffect(
     useCallback(() => {
-      // Until it worked once: later it would undo what is being typed
-      if (!isLoaded.current) loadUserProfile();
+      loadUserProfile();
       loadBlocked();
     }, [loadBlocked]),
   );
@@ -86,14 +87,20 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
       const response = await api.get('/users/me');
       if (response.data.success) {
         const user = response.data.user;
+        const before = saved.current;
+        const now = { name: user.name, notificationRadius: user.notificationRadius || 2000 };
+        saved.current = now;
         isLoaded.current = true;
-        setName(user.name);
+        // Whatever is being changed here stays
+        setName((name) => (name === before.name ? now.name : name));
         setEmail(user.email ?? '');
-        setNotificationRadius(user.notificationRadius || 2000);
+        setNotificationRadius((radius) =>
+          radius === before.notificationRadius ? now.notificationRadius : radius,
+        );
       }
     } catch (error: any) {
       console.error('Failed to load profile:', error);
-      Alert.alert("Couldn't load your profile", 'Check your connection and try again.');
+      if (!isLoaded.current) Alert.alert("Couldn't load your profile", 'Check your connection and try again.');
     }
     setIsLoading(false);
   };
@@ -127,9 +134,10 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
 
     setIsSaving(true);
     try {
+      // Only what was changed here: the rest may be newer on another phone
       const updateData: any = {
-        name: name.trim(),
-        ...(isLoaded.current && { notificationRadius }),
+        ...(name.trim() !== saved.current.name && { name: name.trim() }),
+        ...(notificationRadius !== saved.current.notificationRadius && { notificationRadius }),
       };
 
       if (currentPassword && newPassword) {
@@ -152,6 +160,9 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
         // Update local storage
         const user = response.data.user;
         await AsyncStorage.setItem('user', JSON.stringify(user));
+        saved.current = { name: user.name, notificationRadius: user.notificationRadius };
+        setName(user.name);
+        setNotificationRadius(user.notificationRadius);
 
         Alert.alert('Changes saved');
 
@@ -192,8 +203,6 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
         text: 'Log out',
         style: 'destructive',
         onPress: async () => {
-          // Tells the server to stop push notifications
-          await websocketService.logout();
           await clearSession();
           resetToLogin(navigation);
         },
@@ -233,6 +242,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
           <View style={styles.section}>
             <Field
               label="Name"
+              maxLength={50}
               value={name}
               onChangeText={setName}
               autoComplete="name"

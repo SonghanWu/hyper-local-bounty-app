@@ -14,6 +14,7 @@ import { CancelAnswer, OrdersService } from './orders.service';
 import { OrderStatus } from './order.entity';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
+import { AcceptOrderDto } from './dto/accept-order.dto';
 import { NearbyOrdersDto } from './dto/nearby-orders.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { EmailVerifiedGuard } from '../auth/guards/email-verified.guard';
@@ -80,8 +81,12 @@ export class OrdersController {
 
   @Post(':id/accept')
   @UseGuards(EmailVerifiedGuard)
-  async acceptOrder(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User) {
-    const order = await this.ordersService.acceptOrder(id, user.id);
+  async acceptOrder(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: User,
+    @Body() seen: AcceptOrderDto,
+  ) {
+    const order = await this.ordersService.acceptOrder(id, user.id, seen);
     return {
       success: true,
       message: 'Order accepted successfully',

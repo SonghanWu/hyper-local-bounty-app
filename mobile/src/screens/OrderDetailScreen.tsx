@@ -151,7 +151,12 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         onPress: async () => {
           setIsProcessing(true);
           try {
-            const response = await api.post(`/orders/${orderId}/accept`);
+            const response = await api.post(`/orders/${orderId}/accept`, {
+              // What they are saying yes to
+              title: order.title,
+              description: order.description ?? '',
+              rewardAmount: Number(order.rewardAmount),
+            });
             if (response.data.success) {
               Alert.alert('Gig accepted', 'Use the chat to agree on the details.');
               // Reload order detail (which will auto-start geofencing)
@@ -337,11 +342,11 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     );
   };
 
-  const handleEditOrder = async (draft: GigDraft): Promise<boolean> => {
+  const handleEditOrder = async (_: GigDraft, changed: Partial<GigDraft>): Promise<boolean> => {
     setIsProcessing(true);
     let saved = false;
     try {
-      await api.put(`/orders/${orderId}`, draft);
+      await api.put(`/orders/${orderId}`, changed);
       saved = true;
       setShowEditForm(false);
     } catch (error: any) {

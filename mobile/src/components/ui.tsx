@@ -1,6 +1,8 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import {
+  AccessibilityInfo,
   ActivityIndicator,
+  Platform,
   Pressable,
   StyleProp,
   StyleSheet,
@@ -130,6 +132,10 @@ export function Field({
 
 /** What went wrong, shown right above the button that caused it. */
 export function FormError({ message }: { message: string | null }) {
+  // VoiceOver doesn't read what appears by itself
+  useEffect(() => {
+    if (message && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
+  }, [message]);
   if (!message) return null;
   return (
     <View style={styles.formError} accessibilityRole="alert" accessibilityLiveRegion="polite">

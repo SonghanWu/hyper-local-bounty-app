@@ -17,7 +17,11 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   constructor(private configService: ConfigService) {}
 
   async onModuleInit() {
-    this.client = createClient(redisOptions(this.configService)) as RedisClientType;
+    this.client = createClient({
+      ...redisOptions(this.configService),
+      // While Redis is away, fail at once instead of leaving people waiting
+      disableOfflineQueue: true,
+    }) as RedisClientType;
 
     this.client.on('error', (err) => console.error('Redis Client Error', err));
     await this.client.connect();

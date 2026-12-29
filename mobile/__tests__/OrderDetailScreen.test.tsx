@@ -155,11 +155,9 @@ describe('Actions', () => {
     mockApi.put.mockResolvedValue({ data: { success: true } });
     await open('ann', { ...OPEN, description: null });
     fireEvent.press(screen.getByText('Edit gig'));
+    fireEvent.changeText(screen.getByLabelText('What do you need done?'), 'Carry crates');
     await act(async () => fireEvent.press(screen.getByText('Save changes')));
-    expect(mockApi.put).toHaveBeenCalledWith('/orders/o1', {
-      title: 'Carry boxes',
-      description: '',
-      rewardAmount: 20,
-    });
+    // Only what changed: the rest may be newer on another phone
+    expect(mockApi.put).toHaveBeenCalledWith('/orders/o1', { title: 'Carry crates' });
   });
 });

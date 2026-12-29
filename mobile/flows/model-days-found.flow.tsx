@@ -1,9 +1,9 @@
 /**
  * Found while building `model-days`. Each test says what should happen.
  */
-import { phoneFor, type Phone } from './support';
+import { phoneFor, pushedTo, type Phone } from './support';
 import { Faulty } from './support/faults';
-import { accept, emailFor, logIn, newcomer, openMyGig, openNearbyGig, postGig, somewhere } from './support/people';
+import { accept, emailFor, logIn, logOut, newcomer, openMyGig, openNearbyGig, postGig, somewhere } from './support/people';
 
 let link: Faulty;
 beforeEach(async () => {
@@ -102,4 +102,53 @@ test('confirming again on a second phone says what happened in plain words', asy
 
   await tablet.sees('Completed');
   expect(told.message).toBe('This gig is already completed.');
+});
+
+/** Ann, signed in on a second phone too. It can get notifications if given an address. */
+async function twoPhonesOfAnn(pushToken: string | null = null) {
+  const location = somewhere();
+  const email = emailFor('Ann');
+  const old = await newcomer(phoneFor('Ann'), location, email);
+  const current = phoneFor('Ann');
+  current.device.location = { ...location };
+  current.device.pushToken = pushToken;
+  await current.openApp();
+  await logIn(current, email);
+  await current.sees('Gigs near you');
+  return [old, current] as const;
+}
+
+// The next two were found while adding names, passwords and logins to the random days
+
+test('logging out on an old phone leaves notifications on for the phone in use', async () => {
+  const token = `ExponentPushToken[${Math.random().toString(36).slice(2, 14)}]`;
+  const [old, current] = await twoPhonesOfAnn(token);
+  for (let i = 0; i < 30 && !pushedTo(token).length; i++) await current.rest();
+  expect(pushedTo(token)).toEqual(['Ann']);
+
+  await logOut(old);
+  for (let i = 0; i < 10; i++) await old.rest();
+
+  expect(pushedTo(token)).toEqual(['Ann']);
+});
+
+test('saving on a phone that showed the old name does not put that name back', async () => {
+  const [tablet, phone] = await twoPhonesOfAnn();
+  // The tablet has its Profile screen open from earlier
+  await tablet.tap('Profile');
+  await tablet.sees('Save changes');
+  await tablet.tap('Nearby');
+
+  await phone.tap('Profile');
+  await phone.type('Name', 'Annie');
+  await phone.tap('Save changes');
+  await phone.answer('Changes saved');
+
+  // Later they only change how far away they hear about gigs
+  await tablet.tap('Profile');
+  await tablet.tap('5 km');
+  await tablet.tap('Save changes');
+  await tablet.answer('Changes saved');
+
+  expect((await phone.call('get', '/users/me')).user.name).toBe('Annie');
 });

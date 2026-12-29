@@ -101,13 +101,6 @@ class WebSocketService {
   }
 
   /**
-   * Logout (disable push notifications)
-   */
-  async logout(): Promise<boolean> {
-    return !!(await this.ask('logout', {}))?.success;
-  }
-
-  /**
    * Disconnect WebSocket. Listeners stay for the next connection.
    */
   disconnect() {

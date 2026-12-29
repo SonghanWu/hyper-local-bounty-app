@@ -12,6 +12,7 @@ import { Server, Socket } from 'socket.io';
 import { UseGuards } from '@nestjs/common';
 import { RedisService } from '../redis/redis.service';
 import { JwtService } from '@nestjs/jwt';
+import { admitSocket } from '../auth/socket-login';
 import { UsersService } from '../users/users.service';
 
 interface LocationUpdatePayload {
@@ -40,40 +41,15 @@ export class LocationGateway
   ) {}
 
   afterInit() {
-    this.usersService.sessionsEnded.subscribe((userId) => this.server.in(userId).disconnectSockets());
+    this.usersService.sessionsEnded.subscribe((userId) => {
+      this.server.in(userId).disconnectSockets();
+      // The line above needs Redis, also for people on this server
+      this.server.local.in(userId).disconnectSockets();
+    });
   }
 
   async handleConnection(client: Socket) {
-    try {
-      // Extract JWT token from handshake
-      const token = client.handshake.auth?.token || client.handshake.headers?.authorization?.split(' ')[1];
-
-      if (!token) {
-        client.disconnect();
-        return;
-      }
-
-      // Verify JWT
-      const payload = this.jwtService.verify(token);
-      const userId = payload.sub;
-
-      // Store userId in socket data
-      client.data.userId = userId;
-
-      // Join user-specific room for targeted notifications
-      client.join(userId);
-
-      console.log(`✅ User ${userId} connected via WebSocket`);
-
-      // The token outlives a deleted account
-      const user = await this.usersService.findById(userId);
-      if (!user?.acceptsTokenFrom(payload.iat)) {
-        client.disconnect();
-      }
-    } catch (error) {
-      console.error('WebSocket authentication failed:', error.message);
-      client.disconnect();
-    }
+    await admitSocket(client, this.jwtService, this.usersService, (userId) => userId);
   }
 
   async handleDisconnect(client: Socket) {
@@ -89,6 +65,7 @@ export class LocationGateway
     }
   }
 
+  /** Only from older apps: they don't say which phone it is. Newer ones use /auth/forget-phone. */
   @SubscribeMessage('logout')
   async handleLogout(@ConnectedSocket() client: Socket) {
     const userId = client.data.userId;
@@ -143,7 +120,9 @@ export class LocationGateway
 
     try {
       // Update location in Redis (for real-time queries)
-      await this.redisService.updateUserLocation(userId, longitude, latitude);
+      await this.redisService
+        .updateUserLocation(userId, longitude, latitude)
+        .catch((error) => console.error('Location not in Redis:', error.message));
 
       // Update location in PostgreSQL (for persistent storage and push notifications)
       await this.usersService.updateUserLocation(userId, {

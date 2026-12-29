@@ -1,6 +1,6 @@
 import { mailedCode, phoneFor, stripeEvent, type Phone } from '.';
 
-const PASSWORD = 'Sunny123day';
+export const PASSWORD = 'Sunny123day';
 
 /** A spot of its own for each test, so nobody sees another test's gigs. */
 export function somewhere() {

@@ -41,6 +41,8 @@ export interface PaymentGateway {
   setManualPayouts(accountId: string): Promise<void>;
   getAvailableBalanceCents(accountId: string): Promise<number>;
   createPayout(accountId: string, amountCents: number, idempotencyKey: string): Promise<string>;
+  /** Was a payout made whose idempotency key starts like this? */
+  hasPayout(accountId: string, keyStart: string): Promise<boolean>;
   createExpressAccount(email: string | null, userId: string): Promise<string>;
   createAccountLink(accountId: string, refreshUrl: string, returnUrl: string): Promise<string>;
   getAccountStatus(accountId: string): Promise<{ payoutsEnabled: boolean; detailsSubmitted: boolean }>;
@@ -156,10 +158,15 @@ export class StripeGateway implements PaymentGateway {
 
   async createPayout(accountId: string, amountCents: number, idempotencyKey: string) {
     const p = await this.stripe.payouts.create(
-      { amount: amountCents, currency: 'usd', metadata: { reason: 'monthly' } },
+      { amount: amountCents, currency: 'usd', metadata: { reason: 'monthly', key: idempotencyKey } },
       { stripeAccount: accountId, idempotencyKey },
     );
     return p.id;
+  }
+
+  async hasPayout(accountId: string, keyStart: string) {
+    const { data } = await this.stripe.payouts.list({ limit: 20 }, { stripeAccount: accountId });
+    return data.some((p) => p.metadata?.key?.startsWith(keyStart));
   }
 
   async createExpressAccount(email: string | null, userId: string) {
@@ -215,7 +222,7 @@ export class FakeStripeGateway implements PaymentGateway {
   readonly transfers: Array<{ id: string; amount: number; destination: string; orderId: string; afterReversalId?: string }> = [];
   readonly accounts = new Map<string, { payoutsEnabled: boolean; manualPayouts?: boolean }>();
   readonly reversals: Array<{ transferId: string; orderId: string }> = [];
-  readonly payouts: Array<{ accountId: string; amount: number }> = [];
+  readonly payouts: Array<{ accountId: string; amount: number; key: string }> = [];
   /** Test hook: each account's available Stripe balance in cents. */
   readonly balances = new Map<string, number>();
   private readonly usedKeys = new Map<string, string>();
@@ -287,10 +294,13 @@ export class FakeStripeGateway implements PaymentGateway {
   }
   async createPayout(accountId: string, amountCents: number, idempotencyKey: string) {
     return this.once(idempotencyKey, () => {
-      this.payouts.push({ accountId, amount: amountCents });
+      this.payouts.push({ accountId, amount: amountCents, key: idempotencyKey });
       this.balances.set(accountId, (this.balances.get(accountId) ?? 0) - amountCents);
       return `po_fake_${randomUUID()}`;
     });
+  }
+  async hasPayout(accountId: string, keyStart: string) {
+    return this.payouts.some((p) => p.accountId === accountId && p.key.startsWith(keyStart));
   }
   async createExpressAccount() {
     const id = `acct_fake_${randomUUID().slice(0, 8)}`;

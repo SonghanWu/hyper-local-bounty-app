@@ -103,6 +103,7 @@ export default function RegisterScreen({ navigation }: Props) {
 
         <Field
           label="Name"
+          maxLength={50}
           value={name}
           onChangeText={setName}
           autoComplete="name"

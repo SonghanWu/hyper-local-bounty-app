@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   KeyboardAvoidingView,
   Modal,
@@ -33,7 +33,7 @@ interface Props {
   rewardLocked?: boolean;
   note?: string;
   /** Resolve true once saved, so the next new gig starts empty. */
-  onSubmit: (draft: GigDraft) => Promise<boolean>;
+  onSubmit: (draft: GigDraft, changed: Partial<GigDraft>) => Promise<boolean>;
   onClose: () => void;
   /** iOS only: the closing animation has finished. */
   onDismiss?: () => void;
@@ -59,6 +59,7 @@ export default function GigFormSheet({
   const [description, setDescription] = useState('');
   const [reward, setReward] = useState('');
   const [error, setError] = useState<string | null>(null);
+  const opened = useRef<Partial<GigDraft>>({});
 
   useEffect(() => {
     if (!visible) return;
@@ -67,6 +68,11 @@ export default function GigFormSheet({
       setTitle(initial.title);
       setDescription(initial.description ?? '');
       setReward(String(Number(initial.rewardAmount)));
+      opened.current = {
+        title: initial.title,
+        description: initial.description ?? '',
+        rewardAmount: Number(initial.rewardAmount),
+      };
     }
     // Only when the sheet opens: later changes must not overwrite typing
   }, [visible]);
@@ -76,11 +82,12 @@ export default function GigFormSheet({
     if (!title.trim()) return setError('Give your gig a title.');
     if (rewardAmount === null) return setError('Enter a reward in dollars.');
     setError(null);
-    const saved = await onSubmit({
-      title: title.trim(),
-      description: description.trim(),
-      rewardAmount,
-    });
+    const draft: GigDraft = { title: title.trim(), description: description.trim(), rewardAmount };
+    // The rest may have been changed on another phone meanwhile
+    const changed: Partial<GigDraft> = Object.fromEntries(
+      Object.entries(draft).filter(([field, value]) => value !== opened.current[field as keyof GigDraft]),
+    );
+    const saved = await onSubmit(draft, changed);
     if (saved) {
       setTitle('');
       setDescription('');

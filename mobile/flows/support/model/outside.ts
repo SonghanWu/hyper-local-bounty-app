@@ -41,7 +41,7 @@ async function deliver(type: string, object: Record<string, unknown>) {
 
 /** As if everything about these people's gigs had happened this much earlier. */
 function letPass(days: Days, hours: number) {
-  const ids = NAMES.map((name) => days.ids[name]);
+  const ids = [...NAMES.map((name) => days.ids[name]), ...days.gone.keys()];
   const columns = ['createdAt', 'acceptedAt', 'doneAt', 'completedAt', 'cancelRequestedAt', 'cancelDeclinedAt', 'disputedAt', 'chargebackAt'];
   const back = 'make_interval(hours => $1::int)';
   database(
@@ -60,18 +60,19 @@ let months = 0;
 /** The first of a new month: everyone with enough is paid out to their bank. */
 async function monthEnd(days: Days) {
   const date = new Date(Date.UTC(2031, months++, 1, 12)).toISOString();
-  const earners = NAMES.filter((name) => days.balance[name] > 0);
+  const everyone = [...NAMES.map((name) => [name, days.ids[name]]), ...[...days.gone].map(([id, ghost]) => [ghost, id])];
   // The fake Stripe forgets bank details once the wallet asked about them
-  for (const name of earners) await setUpPayouts(days.phones[name]);
-  const due = earners.filter((name) => days.balance[name] >= 2500);
-  const before = NAMES.map((name) => bankPayouts(days.ids[name]));
+  for (const name of NAMES.filter((name) => days.balance[name] > 0)) await setUpPayouts(days.phones[name]);
+  // A deleted account can't earn the rest of the minimum, so it gets whatever is left
+  const due = everyone.filter(([name]) => days.balance[name] >= (name.startsWith('Gone') ? 1 : 2500)).map(([name]) => name);
+  const before = everyone.map(([, id]) => bankPayouts(id));
   const done = () => fs.readFileSync(process.env.FLOW_BACKEND_LOG!, 'utf8').includes(`FLOW month end done: ${date}`);
   fs.writeFileSync(process.env.FLOW_MONTH_FILE!, date);
   await days.until(done, () => 'the month end never ran');
   fs.rmSync(process.env.FLOW_MONTH_FILE!);
-  NAMES.forEach((name, i) => {
+  everyone.forEach(([name, id], i) => {
     const expected = due.includes(name) ? [days.balance[name]] : [];
-    expect([name, 'sent to the bank', bankPayouts(days.ids[name]).slice(before[i].length)]).toEqual([name, 'sent to the bank', expected]);
+    expect([name, 'sent to the bank', bankPayouts(id).slice(before[i].length)]).toEqual([name, 'sent to the bank', expected]);
     if (expected.length) days.balance[name] = 0;
   });
 }
@@ -205,7 +206,8 @@ export async function liveNews(days: Days, news: News, number: number) {
   const mails = swept.forAPerson.map((g) => needsPersonMails(days.orderIds.get(keyOf(g))!));
 
   // Someone may have one of the gigs open while it changes
-  const told = changes.flatMap(({ gig, told }) => told.map((name) => ({ name, gig })));
+  // Someone who deleted their account is told nothing
+  const told = changes.flatMap(({ gig, told }) => told.filter((name) => NAMES.includes(name)).map((name) => ({ name, gig })));
   const watching = told.length && days.roll(3) ? days.pick(told) : undefined;
   for (const name of NAMES) await days.home(name);
   if (watching) {

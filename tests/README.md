@@ -14,6 +14,7 @@ Comprehensive automated tests for all phases of the hyper-local bounty app.
 | Random weeks of gigs with the books checked after every step; demo, blocked and deleted accounts on every way two people can meet | `backend/test/{money-journeys,isolation}.e2e-spec.ts` | same |
 | App: payments, every screen × every way a request can fail, sessions, store permissions | `mobile/__tests__` | `cd mobile && npm test` |
 | Click-through: two people tapping through whole gigs in the real app, against a real backend | `mobile/flows` ([how it works](../mobile/flows/README.md)) | `cd mobile && npm run test:flows` |
+| Website: links, promises against the source, fit on a phone (the last needs Playwright, else skipped) | `tests/test-website.js` | `node tests/test-website.js` |
 | HTTP and socket tests against a running server | `tests/*.js` (this folder) | see below |
 
 CI runs all of them on every pull request, the last group in both payment modes.

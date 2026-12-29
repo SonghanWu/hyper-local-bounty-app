@@ -28,7 +28,7 @@ export const normalizePhone = (value: unknown) => {
 export class RegisterDto {
   // Email is required: it's how accounts are verified (no SMS costs).
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))
-  @IsEmail()
+  @IsEmail({}, { message: 'Check your email address, for example name@example.com.' })
   email: string;
 
   // '' means "not given"; stored as-is it would collide on the unique index
@@ -41,6 +41,6 @@ export class RegisterDto {
   @StrongPassword()
   password: string;
 
-  @CleanText({ min: 2, max: 50 })
+  @CleanText({ min: 1, max: 50, message: 'Enter a name of up to 50 characters.' })
   name: string;
 }
