@@ -5,6 +5,7 @@ import {
   BadRequestException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
+import { User } from '../users/user.entity';
 import { UsersService } from '../users/users.service';
 import { normalizePhone, RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
@@ -77,29 +78,19 @@ export class AuthService {
     const { identifier, password } = loginDto;
     await this.rateLimit.assertLoginAllowed(identifier, ip);
 
-    // Find user by email or phone
-    let user = await this.usersService.findByEmail(identifier.trim().toLowerCase());
+    // Older accounts kept the capitals of their address, and may have a twin
+    // without them: the password tells which one is meant
+    const accounts = identifier.includes('@')
+      ? await this.usersService.findAllByEmail(identifier.trim())
+      : [
+          await this.usersService.findByPhone(identifier.trim()),
+          await this.usersService.findByPhone(normalizePhone(identifier) as string),
+        ];
+    let user: User | null = null;
+    for (const account of accounts) {
+      if (!user && account && (await bcrypt.compare(password, account.password))) user = account;
+    }
     if (!user) {
-      user = await this.usersService.findByEmail(identifier.trim());
-    }
-    if (!user && identifier.includes('@')) {
-      // An older account kept the capitals of its address
-      user = await this.usersService.findByEmailInAnyCase(identifier.trim());
-    }
-    if (!user && !identifier.includes('@')) {
-      user =
-        (await this.usersService.findByPhone(identifier.trim())) ??
-        (await this.usersService.findByPhone(normalizePhone(identifier) as string));
-    }
-
-    if (!user) {
-      await this.rateLimit.recordLoginFailure(identifier, ip);
-      throw new UnauthorizedException('Invalid credentials');
-    }
-
-    // Verify password
-    const isPasswordValid = await bcrypt.compare(password, user.password);
-    if (!isPasswordValid) {
       await this.rateLimit.recordLoginFailure(identifier, ip);
       throw new UnauthorizedException('Invalid credentials');
     }

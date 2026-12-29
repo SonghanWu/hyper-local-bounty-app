@@ -34,13 +34,14 @@ export class UsersService {
       .getExists();
   }
 
-  /** The same account that a password reset picks: the oldest one. */
-  async findByEmailInAnyCase(email: string): Promise<User | null> {
-    return this.usersRepository
+  /** Everyone with this address in any letter case: first the one written like this, then the oldest. */
+  async findAllByEmail(email: string): Promise<User[]> {
+    const users = await this.usersRepository
       .createQueryBuilder('u')
       .where('LOWER(u.email) = LOWER(:email) AND u.deletedAt IS NULL', { email })
       .orderBy('u.createdAt', 'ASC')
-      .getOne();
+      .getMany();
+    return users.sort((a, b) => Number(b.email === email) - Number(a.email === email));
   }
 
   async findByPhone(phone: string): Promise<User | null> {

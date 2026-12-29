@@ -1,0 +1,119 @@
+/** One phone's connection that fails on demand, at exactly the request a test means. */
+import http from 'http';
+import net, { type AddressInfo, type Socket } from 'net';
+
+/** For the next request that changes something. */
+export type Fault =
+  | 'lost' // done by the server, but the answer never arrives
+  | '502' // a gateway page, nothing done
+  | '502 late'; // a gateway page after the server did it
+
+export class Faulty {
+  next: Fault | null = null;
+  /** Requests met by `next`, so a test knows its trouble really happened. */
+  hits = 0;
+  private down = false;
+  private inFlight = 0;
+  private lastRequest = 0;
+  private live = 0;
+  private readonly links = new Set<Socket>();
+  private readonly server = http.createServer((request, response) => this.handle(request, response));
+
+  static async start() {
+    const faulty = new Faulty();
+    faulty.server.on('connection', (link) => faulty.track(link));
+    faulty.server.on('upgrade', (request, link, head) => faulty.upgrade(request, link as Socket, head));
+    await new Promise<void>((resolve) => faulty.server.listen(0, '127.0.0.1', resolve));
+    return faulty;
+  }
+
+  get url() {
+    return `http://localhost:${(this.server.address() as AddressInfo).port}`;
+  }
+
+  cut() {
+    this.down = true;
+    for (const link of this.links) link.destroy();
+  }
+
+  restore() {
+    this.down = false;
+  }
+
+  stop() {
+    this.cut();
+    this.server.close();
+  }
+
+  /** Nothing is being asked, and hasn't been for this long. */
+  quietFor(ms: number) {
+    return this.inFlight === 0 && Date.now() - this.lastRequest >= ms;
+  }
+
+  /** The app's live connection is up. */
+  get listening() {
+    return this.live > 0;
+  }
+
+  private get port() {
+    return Number(new URL(process.env.FLOW_URL!).port);
+  }
+
+  private track(link: Socket) {
+    this.links.add(link);
+    link.on('error', () => undefined);
+    link.on('close', () => this.links.delete(link));
+  }
+
+  private handle(request: http.IncomingMessage, response: http.ServerResponse) {
+    if (this.down) return void request.socket.destroy();
+    // The live connection's long polls stay open for as long as the app does
+    if (!request.url!.startsWith('/socket.io')) {
+      this.inFlight += 1;
+      this.lastRequest = Date.now();
+      response.on('close', () => {
+        this.inFlight -= 1;
+        this.lastRequest = Date.now();
+      });
+    }
+    let fault: Fault | null = null;
+    if (this.next && request.method !== 'GET' && !request.url!.startsWith('/socket.io')) {
+      fault = this.next;
+      this.next = null;
+      this.hits += 1;
+    }
+    const badGateway = () =>
+      response.writeHead(502, { 'Content-Type': 'text/html' }).end('<html><body>502 Bad Gateway</body></html>');
+    if (fault === '502') {
+      request.resume();
+      return void request.on('end', badGateway);
+    }
+    const options = { port: this.port, path: request.url, method: request.method, headers: request.headers };
+    const forward = http.request(options, (answer) => {
+      if (fault) {
+        answer.resume();
+        return void answer.on('end', () => (fault === 'lost' ? request.socket.destroy() : badGateway()));
+      }
+      response.writeHead(answer.statusCode!, answer.headers);
+      answer.pipe(response);
+    });
+    forward.on('error', () => response.destroy());
+    request.pipe(forward);
+  }
+
+  private upgrade(request: http.IncomingMessage, link: Socket, head: Buffer) {
+    this.track(link);
+    if (this.down) return void link.destroy();
+    const backend = net.connect(this.port, 'localhost', () => {
+      const headers = request.rawHeaders.reduce((all, part, i) => all + part + (i % 2 ? '\r\n' : ': '), '');
+      backend.write(`${request.method} ${request.url} HTTP/1.1\r\n${headers}\r\n`);
+      backend.write(head);
+      link.pipe(backend).pipe(link);
+      this.live += 1;
+      link.once('close', () => (this.live -= 1));
+    });
+    this.track(backend);
+    link.on('close', () => backend.destroy());
+    backend.on('close', () => link.destroy());
+  }
+}

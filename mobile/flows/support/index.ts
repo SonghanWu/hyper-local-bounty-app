@@ -3,7 +3,7 @@ import type { Phone } from './phone';
 export type { Phone };
 export { Network } from './network';
 export { ServerTrouble } from './server-trouble';
-export { mailedCode, pushedTo, sentToHelper, stripeEvent } from './backend';
+export { database, mailedCode, mailsTo, pushedTo, sentToHelper, stripeEvent } from './backend';
 
 const phones: Phone[] = [];
 afterEach(async () => {

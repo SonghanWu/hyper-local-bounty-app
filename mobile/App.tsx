@@ -12,7 +12,7 @@ import ChatScreen from './src/screens/ChatScreen';
 import { RootStackParamList } from './src/navigation/types';
 import notificationService from './src/services/notification.service';
 import AsyncStorage from '@react-native-async-storage/async-storage';
-import { Alert, View } from 'react-native';
+import { Alert, AppState, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -107,6 +107,10 @@ export default function App() {
     // The tap that started the app may have come before the listener
     openTapped(notificationService.getLastResponse());
 
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active') notificationService.registerIfAllowed().catch(() => {});
+    });
+
     setSessionExpiredHandler(async () => {
       // At launch, restoreSession decides where to go
       if (!navigationRef.isReady()) return;
@@ -123,6 +127,7 @@ export default function App() {
       if (responseListener.current) {
         responseListener.current.remove();
       }
+      appState.remove();
       setSessionExpiredHandler(null);
     };
   }, []);

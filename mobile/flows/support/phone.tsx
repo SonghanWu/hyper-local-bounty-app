@@ -268,6 +268,15 @@ export class Phone {
     await this.until(() => field()?.props.value === typed, `to see "${typed}" in ${label}`);
   }
 
+  /** Paste from another app: the field cuts it to its length before the app sees it. */
+  async paste(label: Match, text: string) {
+    const field = () =>
+      this.nodes().find((n) => isA(n, 'TextInput') && matches(n.props.accessibilityLabel, label));
+    await this.until(() => !this.isCovered() && !!field(), `to paste in ${label}`);
+    fireEvent.changeText(field()!, text.slice(0, field()!.props.maxLength ?? Infinity));
+    await this.settle();
+  }
+
   /** Read the dialog on screen and press one of its buttons. */
   async answer(title: Match, button = 'OK') {
     let dialog: Dialog | undefined;

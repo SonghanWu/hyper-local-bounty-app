@@ -9,6 +9,7 @@ cd mobile
 npm run test:flows                                # needs PostgreSQL and Redis on localhost
 npx jest -c jest.flows.config.js cancel           # one file, without rebuilding the backend
 SEEDS=7,8,9 STEPS=600 npx jest -c jest.flows.config.js random   # other random walks
+SEEDS=7,8,9 STEPS=40 npx jest -c jest.flows.config.js model-days   # other random days
 ROUNDS=20 npx jest -c jest.flows.config.js lifecycle            # more gigs in a row
 ```
 
@@ -33,6 +34,8 @@ services. It also fails if the backend logged an error that no screen showed.
 | `demo-accounts` | What an app reviewer does, testers sharing one account, far-away tester gigs, blocking |
 | `dispute-two-sides` | A verdict arriving while each person is somewhere else, and what each reads about the money |
 | `random-taps` | Seeded random tapping; no crash, no nonsense text, and the books must be right at the end |
+| `model-days` | Three people live seeded random days, with lost answers, 502s and cut connections; a small model checks the server, the money and every screen (`support/faults.ts`) |
+| `model-days-found` | What `model-days` and its model turned up, each as a short fixed story |
 | `android` | Android phones: a whole gig, three-button dialogs, the back button on every screen, sheet and dialog |
 | `notification-taps` | Old notifications (gig cancelled, taken, another account's), and a tap while a sheet is open |
 | `moving-around` | Location off, refused for good or allowed late, going across town, distance alerts for gigs that ended |
@@ -48,6 +51,9 @@ services. It also fails if the backend logged an error that no screen showed.
 | `paying-again` | Cards declined, sheets closed, lost answers, gigs cancelled elsewhere: nobody pays twice |
 | `handing-over` | Wallet and payout setup offline, logging out offline, the next person on the same phone |
 | `screen-reader` | Every screen and sheet read aloud (`support/walker.ts`): labels, roles, no two alike, busy states |
+| `first-day` | Clumsy sign-up, the mailed code late, wrong, expired or pasted, killed half way, forgotten password, a first gig |
+| `permissions-and-map` | Location refused, switched off, taken away or approximate, notifications allowed late, pins against the list |
+| `edits-and-double-taps` | A gig reworded while the helper reads it or takes it, and a second tap on every main button |
 
 `support/phone.tsx` only does what a person can: tapping something hidden,
 disabled or behind a dialog fails. When a step fails, it prints what was on screen.

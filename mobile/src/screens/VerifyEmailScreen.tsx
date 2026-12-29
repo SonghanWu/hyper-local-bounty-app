@@ -87,7 +87,6 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
           keyboardType="number-pad"
           textContentType="oneTimeCode"
           autoComplete="one-time-code"
-          maxLength={6}
           autoFocus
         />
 
