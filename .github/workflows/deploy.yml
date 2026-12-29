@@ -160,8 +160,9 @@ jobs:
 
       - name: Wait for services to be healthy
         run: |
+          # Over TCP, because the image's setup phase already answers on the socket
           echo "Waiting for PostgreSQL..."
-          until docker exec bounty-postgres pg_isready -U bounty_user -d bounty_db; do sleep 2; done
+          until docker exec bounty-postgres pg_isready -h localhost -U bounty_user -d bounty_db; do sleep 2; done
           echo "Waiting for Redis..."
           until docker exec bounty-redis redis-cli ping; do sleep 2; done
 
