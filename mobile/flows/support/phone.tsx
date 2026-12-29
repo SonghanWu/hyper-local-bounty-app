@@ -1,5 +1,5 @@
 import React from 'react';
-import { ActionSheetIOS, Alert, Linking } from 'react-native';
+import { ActionSheetIOS, Alert, AppState, Linking, type AppStateStatus } from 'react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { fireEvent, render, type RenderResult } from '@testing-library/react-native';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -52,6 +52,7 @@ export class Phone {
   private view?: RenderResult;
   private crash?: Error;
   private readonly measured = new WeakSet();
+  private readonly appStateListeners = new Set<(state: AppStateStatus) => void>();
 
   constructor(readonly owner: string) {
     jest.spyOn(Alert, 'alert').mockImplementation((title, message, buttons) => {
@@ -66,6 +67,10 @@ export class Phone {
     jest.spyOn(Linking, 'openURL').mockImplementation(async (url) => {
       device.openedLinks.push(url);
       return true;
+    });
+    jest.spyOn(AppState, 'addEventListener').mockImplementation((type, listener) => {
+      if (type === 'change') this.appStateListeners.add(listener as any);
+      return { remove: () => this.appStateListeners.delete(listener as any) } as any;
     });
     // Stripe's webhook names the gig, but its sheet only gets a client secret
     const gigFor = new Map<string, string>();
@@ -90,6 +95,14 @@ export class Phone {
       </CrashReporter>,
     );
     await this.settle();
+  }
+
+  /** Over to the browser or another app, and back again. */
+  async leaveAndReturn() {
+    for (const state of ['background', 'active'] as const) {
+      this.appStateListeners.forEach((listener) => listener(state));
+      await this.settle();
+    }
   }
 
   /** Swipe the app away. The saved login stays, as on a real phone. */

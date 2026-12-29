@@ -1,0 +1,10 @@
+import { Alert } from 'react-native';
+
+/** The login ended, which App.tsx already explains on the login screen. */
+export const isLoginExpired = (error: any): boolean =>
+  error?.response?.status === 401 && !!error.config?.headers?.Authorization;
+
+/** Say what went wrong, in the server's words if it answered. */
+export function showError(title: string, error: any, fallback = 'Please try again.') {
+  if (!isLoginExpired(error)) Alert.alert(title, error?.response?.data?.message || fallback);
+}

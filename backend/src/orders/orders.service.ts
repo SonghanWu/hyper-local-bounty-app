@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   Logger,
   NotFoundException,
@@ -404,10 +405,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       .getRawAndEntities();
 
     // Combine raw distance data with entities
-    return orders.entities.map((order, index) => ({
-      ...order,
-      distance: parseFloat(orders.raw[index].distance),
-    }));
+    return orders.entities.map((order, index) =>
+      Object.assign(order, { distance: parseFloat(orders.raw[index].distance) }),
+    );
   }
 
   async findOrderById(orderId: string): Promise<Order> {
@@ -462,7 +462,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       // Validate order status
       if (order.status !== OrderStatus.PENDING) {
         throw new BadRequestException(
-          `Order is already ${order.status.toLowerCase()}. Only PENDING orders can be accepted.`,
+          order.status === OrderStatus.CANCELLED
+            ? 'This gig was cancelled.'
+            : 'Someone else already took this gig.',
         );
       }
 
@@ -726,7 +728,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
    * Chargebacks and refunds made outside the app. A chargeback freezes the
    * money (PaymentsService refuses to move it) until the bank decides.
    */
-  private async handlePaymentIssue({ kind, paymentIntentId }: PaymentIssue): Promise<void> {
+  private async handlePaymentIssue({ kind, paymentIntentId, disputeId }: PaymentIssue): Promise<void> {
     const updates: OrderUpdate[] = [];
     let mail: string | null = null;
     let found: Order | null = null;
@@ -750,6 +752,16 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         tell(order.requesterId, 'CANCELLED', message);
         tell(order.helperId, 'CANCELLED', message);
       };
+
+      // Stripe can repeat events and send them out of order
+      if (disputeId && order.closedDisputeIds.includes(disputeId)) return;
+      if (disputeId && kind === 'chargeback_lost' && !order.chargebackAt) {
+        // Fails the webhook, so Stripe sends it again after the opening
+        throw new ConflictException('This chargeback has not been opened yet');
+      }
+      if (disputeId && kind !== 'chargeback_opened') {
+        order.closedDisputeIds = [...order.closedDisputeIds, disputeId];
+      }
 
       switch (kind) {
         case 'chargeback_opened':
@@ -780,7 +792,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           }
           break;
         case 'chargeback_won':
-          if (!order.chargebackAt) return;
+          if (!order.chargebackAt) break;
           order.chargebackAt = null;
           if (order.stripeTransferReversalId) {
             // An error here fails the webhook, so Stripe retries it.
@@ -909,6 +921,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
       if (wasCancelled) {
         order.status = OrderStatus.PENDING;
+        order.helperId = null;
+        order.acceptedAt = null;
+        order.cancelRequestedAt = null;
+        order.cancelDeclinedAt = null;
+        order.doneAt = null;
+        order.disputedAt = null;
       }
       if (updateOrderDto.title !== undefined) {
         order.title = updateOrderDto.title;

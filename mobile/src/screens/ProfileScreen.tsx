@@ -20,6 +20,7 @@ import { openLink, PRIVACY_URL, SUPPORT_URL, TERMS_URL } from '../utils/links';
 import { formatDistance } from '../utils/format';
 import { Button, Choices, Field, Loading } from '../components/ui';
 import { colors, type } from '../theme';
+import { showError } from '../utils/showError';
 
 const RADII = [500, 1000, 2000, 5000];
 
@@ -118,10 +119,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
       }
     } catch (error: any) {
       console.error('Failed to update profile:', error);
-      Alert.alert(
-        'Could not save your changes',
-        error.response?.data?.message || 'Check your connection and try again.',
-      );
+      showError('Could not save your changes', error, 'Check your connection and try again.');
     }
     setIsSaving(false);
   };
@@ -132,10 +130,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
       await api.delete('/users/me');
     } catch (error: any) {
       setIsDeleting(false);
-      Alert.alert(
-        'Could not delete account',
-        error.response?.data?.message || 'Please try again later.',
-      );
+      showError('Could not delete account', error, 'Please try again later.');
       return;
     }
 

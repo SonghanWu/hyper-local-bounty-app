@@ -17,6 +17,8 @@ import { toCents } from '../wallet/wallet.service';
 export type PaymentIssue = {
   kind: 'chargeback_opened' | 'chargeback_won' | 'chargeback_lost' | 'refunded' | 'partly_refunded' | 'refund_failed';
   paymentIntentId: string;
+  /** Which chargeback, for telling a new one from a repeated event */
+  disputeId?: string;
 };
 
 const CHARGEBACK_HOLD =
@@ -337,7 +339,8 @@ export class PaymentsService implements OnModuleInit {
       try {
         await this.gw.setManualPayouts(helper.stripeAccountId);
         const available = await this.gw.getAvailableBalanceCents(helper.stripeAccountId);
-        if (available < this.minPayoutCents) continue;
+        // Someone who deleted their account can't earn the rest of the minimum
+        if (available < (helper.deletedAt ? 1 : this.minPayoutCents)) continue;
         await this.gw.createPayout(helper.stripeAccountId, available, `monthly-${helper.stripeAccountId}-${month}`);
         paid += 1;
         this.logger.log(`Monthly payout of $${(available / 100).toFixed(2)} to helper ${helper.id}`);
@@ -421,7 +424,8 @@ export class PaymentsService implements OnModuleInit {
   private async reportIssue(kind: PaymentIssue['kind'], object: any) {
     const pi = object.payment_intent;
     const paymentIntentId = typeof pi === 'string' ? pi : pi?.id;
-    if (paymentIntentId) await this.onPaymentIssue?.({ kind, paymentIntentId });
+    const disputeId = kind.startsWith('chargeback') ? object.id : undefined;
+    if (paymentIntentId) await this.onPaymentIssue?.({ kind, paymentIntentId, disputeId });
   }
 
   private async markPaid(orderId: string | undefined, paymentIntentId: string, chargeId: string | null) {

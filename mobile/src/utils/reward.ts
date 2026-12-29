@@ -4,3 +4,9 @@ export function parseReward(text: string): number | null {
   const amount = match ? Number(`${match[1]}.${match[2] ?? 0}`) : 0;
   return amount > 0 ? amount : null;
 }
+
+/** What the helper gets after PinGig's fee, rounded to the cent like the server does. */
+export function helperShare(reward: number, feePercentage: number): number {
+  const cents = Math.round(reward * 100);
+  return (cents - Math.round((cents * feePercentage) / 100)) / 100;
+}

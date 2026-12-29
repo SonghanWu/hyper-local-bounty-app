@@ -18,6 +18,8 @@ import { formatMoney } from '../utils/format';
 import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
 import { Button, Coin, Loading, Message, StatusPill } from '../components/ui';
 import { colors, fonts, radius, type } from '../theme';
+import { helperShare } from '../utils/reward';
+import { isLoginExpired, showError } from '../utils/showError';
 
 type OrderDetailScreenNavigationProp = NativeStackNavigationProp<
   RootStackParamList,
@@ -82,7 +84,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     }
   };
 
-  const loadOrderDetail = async () => {
+  const loadOrderDetail = async ({ mayBeGone = false } = {}) => {
     setIsLoading(true);
     try {
       const response = await api.get(`/orders/${orderId}`);
@@ -120,8 +122,10 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         }
       }
     } catch (error: any) {
-      Alert.alert("Couldn't load this gig", error.response?.data?.message || 'Check your connection and try again.');
-      navigation.goBack();
+      if (!mayBeGone || error.response?.status !== 404) {
+        showError("Couldn't load this gig", error, 'Check your connection and try again.');
+      }
+      if (!isLoginExpired(error)) navigation.goBack();
     }
     setIsLoading(false);
   };
@@ -167,10 +171,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             if (error.response?.data?.error === 'PAYOUTS_NOT_SET_UP') {
               promptPayoutSetup();
             } else if (!handleEmailNotVerified(error, navigation)) {
-              Alert.alert(
-                'Could not accept this gig',
-                error.response?.data?.message || 'Please try again.'
-              );
+              showError('Could not accept this gig', error);
+              // Most likely it was taken or cancelled in the meantime
+              if (error.response?.status === 400) await loadOrderDetail({ mayBeGone: true });
             }
           }
           setIsProcessing(false);
@@ -212,10 +215,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
                 await loadOrderDetail();
               }
             } catch (error: any) {
-              Alert.alert(
-                'Could not complete this gig',
-                error.response?.data?.message || 'Please try again.'
-              );
+              showError('Could not complete this gig', error);
             }
             setIsProcessing(false);
           },
@@ -250,13 +250,10 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
                 geofencingService.stopMonitoring(orderId);
                 Alert.alert(dropsOut ? 'You dropped out' : 'Gig cancelled');
               }
-              await loadOrderDetail();
+              await loadOrderDetail({ mayBeGone: dropsOut });
             }
           } catch (error: any) {
-            Alert.alert(
-              'Could not cancel this gig',
-              error.response?.data?.message || 'Please try again.'
-            );
+            showError('Could not cancel this gig', error);
           }
           setIsProcessing(false);
         },
@@ -279,7 +276,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
           try {
             await api.post(`/orders/${orderId}/${path}`);
           } catch (error: any) {
-            Alert.alert('Error', error.response?.data?.message || 'Please try again');
+            showError('Error', error);
           }
           await loadOrderDetail();
           setIsProcessing(false);
@@ -322,7 +319,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
               await api.post(`/orders/${orderId}/cancel-request/${answer}`);
               if (approve) geofencingService.stopMonitoring(orderId);
             } catch (error: any) {
-              Alert.alert('Error', error.response?.data?.message || 'Please try again');
+              showError('Error', error);
             }
             await loadOrderDetail();
             setIsProcessing(false);
@@ -341,7 +338,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       setShowEditForm(false);
       await loadOrderDetail();
     } catch (error: any) {
-      Alert.alert('Could not save your changes', error.response?.data?.message || 'Please try again.');
+      showError('Could not save your changes', error);
     }
     setIsProcessing(false);
     return saved;
@@ -397,7 +394,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
 
   const other = isRequester ? order.helper : order.requester;
   const helperEarns = payments
-    ? `$${(Number(order.rewardAmount) * (1 - payments.platformFeePercentage / 100)).toFixed(2)}`
+    ? `$${helperShare(Number(order.rewardAmount), payments.platformFeePercentage).toFixed(2)}`
     : null;
 
   // What this gig is waiting for, most urgent first
