@@ -1,6 +1,8 @@
 import type { Phone } from './support';
 import { accept, chat, neighbours, openMyGig, openNearbyGig, postGig } from './support/people';
 
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+
 const rows = (phone: Phone, pattern: RegExp) => phone.lines().filter((line) => pattern.test(line));
 
 /** Accept, both open the chat, say one thing each, and go back to the gig. */
@@ -69,7 +71,9 @@ test('the same errand six times, roles swapping: counts, chats, wallets and list
       await phone.tap('Wallet');
       await phone.sees(history.get(phone)![0]);
       await phone.pullToRefresh();
-      expect(rows(phone, /^[−+]\$/)).toEqual(history.get(phone));
+      const amounts = () => rows(phone, /^[−+]\$/);
+      for (let i = 0; i < 50 && amounts().length < history.get(phone)!.length; i++) await sleep(100);
+      expect(amounts()).toEqual(history.get(phone));
       await phone.tap('Nearby');
       await phone.pullToRefresh();
       await phone.sees(/^No gigs within/);

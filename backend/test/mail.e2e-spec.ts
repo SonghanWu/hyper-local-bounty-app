@@ -129,19 +129,25 @@ describe('The mail provider is down', () => {
     expect(h.teamMails('Dispute needs a person').filter((m) => m.text.includes(order.id))).toHaveLength(1);
   });
 
-  it('a failed refund still reaches the team after the mail comes back', async () => {
+  it.each([
+    ['a failed refund', 'refund.failed', 'refund failed', true],
+    ['a chargeback', 'charge.dispute.created', 'chargeback opened', false],
+  ])('%s still reaches the team after the mail comes back, once', async (_, type, subject, cancelled) => {
     const order = await h.paidOrder(requester);
-    await h.orders.cancelOrder(order.id, requester.id);
+    if (cancelled) await h.orders.cancelOrder(order.id, requester.id);
     await later();
-    const event = { id: `re_${order.id}`, payment_intent: order.paymentIntentId };
+    const event = { id: `x_${order.id}`, payment_intent: order.paymentIntentId };
     const restore = teamMailDownOnce();
-    const status = await h.webhook('refund.failed', event);
-    await later();
-    // Stripe sends an event again only if we did not answer 200
-    if (status !== 200) await h.webhook('refund.failed', event);
-    await later();
+    expect(await h.webhook(type, event)).toBe(200);
+    expect(h.teamMails(subject)).toHaveLength(0);
+    await h.orders.retryTeamMails();
+    await h.orders.retryTeamMails();
     restore();
-    expect(h.teamMails('refund failed')).toHaveLength(1);
+    const mails = h.teamMails(subject);
+    expect(mails).toHaveLength(1);
+    expect(mails[0].text).toContain(order.id);
+    const { body } = await h.http('GET', `/orders/${order.id}`, { token: h.token(requester) });
+    expect(JSON.stringify(body)).not.toMatch(/unsentTeamMail/);
   });
 });
 

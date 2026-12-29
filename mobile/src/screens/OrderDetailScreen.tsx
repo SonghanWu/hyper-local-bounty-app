@@ -93,6 +93,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     } catch (error: any) {
       if (shownId.current !== orderId) return;
       const gone = error.response?.status === 404;
+      // Said once, even if the gig was being loaded twice
+      if (gone) shownId.current = '';
       if (quietly && !gone) return setIsLoading(false);
       if (gone && quietly && !mayBeGone) {
         Alert.alert('No longer available', 'This gig was taken by someone else or cancelled.');
@@ -131,7 +133,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   // notification may be about the gig that is already open
   const { tappedAt } = route.params;
   useEffect(() => {
-    if (tappedAt) loadOrderDetail({ quietly: true });
+    // Another gig, or the first one, is being loaded already
+    if (tappedAt && order?.id === orderId) loadOrderDetail({ quietly: true });
     const appState = AppState.addEventListener('change', (state) => {
       if (state === 'active') loadOrderDetail({ quietly: true });
     });

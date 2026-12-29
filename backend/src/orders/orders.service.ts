@@ -112,6 +112,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           .then(() => this.payUnansweredOrders())
           .then(() => this.monthlyHelperPayouts())
           .then(() => this.settleDisputes())
+          .then(() => this.retryTeamMails())
           .catch((error) => this.logger.error(`Order deadline sweep failed: ${error.message}`)),
       CANCEL_SWEEP_MS,
     );
@@ -902,6 +903,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           );
           break;
       }
+      if (mail) {
+        const news = `Payment problem: ${kind.replace(/_/g, ' ')}\n\n${mail}\n\nOrder: ${order.id}\nReward: $${order.rewardAmount}\nStripe payment: ${paymentIntentId}`;
+        order.unsentTeamMail = [order.unsentTeamMail, news].filter(Boolean).join('\n\n');
+      }
       await manager.save(Order, order);
     });
     if (!found) {
@@ -911,12 +916,25 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     updates.forEach((update) => this.notifyOrderUpdate(update, { email: true }));
     if (mail) {
       this.logger.warn(`PAYMENT_ISSUE ${kind} order=${found.id}`);
-      // An error fails the webhook, so Stripe sends it again
-      await this.tellTeam(
-        `Payment problem: ${kind.replace(/_/g, ' ')}`,
-        `${mail}\n\nOrder: ${found.id}\nReward: $${found.rewardAmount}\nStripe payment: ${paymentIntentId}`,
-      );
+      await this.sendUnsentTeamMail(found);
     }
+  }
+
+  /** A repeated Stripe event changes nothing, so news that could not be mailed waits for the sweep. */
+  private async sendUnsentTeamMail({ id, unsentTeamMail }: Order): Promise<void> {
+    const [subject] = unsentTeamMail.split('\n');
+    try {
+      await this.tellTeam(subject, unsentTeamMail);
+      // Not if more news was added meanwhile
+      await this.ordersRepository.update({ id, unsentTeamMail }, { unsentTeamMail: null });
+    } catch (error) {
+      this.logger.error(`Could not mail the team about order ${id}: ${error.message}`);
+    }
+  }
+
+  async retryTeamMails(): Promise<void> {
+    const orders = await this.ordersRepository.find({ where: { unsentTeamMail: Not(IsNull()) }, take: 20 });
+    for (const order of orders) await this.sendUnsentTeamMail(order);
   }
 
   /** The bank sent a helper's withdrawal back, most likely because the account is closed. */

@@ -383,8 +383,9 @@ export default function HomeScreen({ navigation }: Props) {
         note={currentLocation ? 'Your gig will be placed at your current location.' : undefined}
         onSubmit={handlePostGig}
         onClose={() => {
-          // The next time they fill in the form, it is a new gig
-          posting.current = null;
+          // The next time they fill in the form it is a new gig, unless this
+          // one is still on its way and may have to be sent again
+          if (!isPosting) posting.current = null;
           setShowPostForm(false);
         }}
         onDismiss={() => sheetDismissed.current?.()}
