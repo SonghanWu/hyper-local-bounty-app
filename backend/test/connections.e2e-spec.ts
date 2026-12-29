@@ -1,6 +1,5 @@
-import { ChildProcess, spawn } from 'child_process';
 import { randomUUID } from 'crypto';
-import { AddressInfo, createServer } from 'net';
+import { AddressInfo, createConnection, createServer, Socket as NetSocket } from 'net';
 import { io, Socket } from 'socket.io-client';
 import { ChatGateway } from '../src/chat/chat.gateway';
 import { NotificationsService } from '../src/notifications/notifications.service';
@@ -10,11 +9,10 @@ import { UsersService } from '../src/users/users.service';
 import { Harness } from './harness';
 import { secondServer } from './two-servers';
 
-/** Live connections when things go wrong, on a Redis of our own that may be stopped. */
+/** Live connections when things go wrong, with a Redis that can go away. */
 let a: Harness;
 let b: Harness;
-let redis: ChildProcess;
-let port: number;
+let port = 0;
 const oldPort = process.env.REDIS_PORT;
 const open: Socket[] = [];
 /** What each server's push service was asked to send. */
@@ -30,31 +28,32 @@ const until = async (what: () => unknown, ms = 15000) => {
 const within = <T>(ms: number, work: Promise<T>) =>
   Promise.race([work, pause(ms).then(() => 'no answer' as const)]);
 
-const freePort = () =>
-  new Promise<number>((resolve) => {
-    const s = createServer().listen(0, () => {
-      const { port } = s.address() as AddressInfo;
-      s.close(() => resolve(port));
-    });
-  });
+/** The way to Redis, which can be cut. */
+const wires = new Set<NetSocket>();
+const way = createServer((near) => {
+  const far = createConnection(Number(oldPort ?? 6379), process.env.REDIS_HOST ?? 'localhost');
+  for (const [from, to] of [[near, far], [far, near]]) {
+    wires.add(from);
+    from.pipe(to);
+    from.on('error', () => undefined);
+    from.on('close', () => (wires.delete(from), to.destroy()));
+  }
+});
+const openWay = () => new Promise<void>((resolve) => way.listen(port, resolve));
 const ready = () => [a, b].map((s) => s.get(RedisService).getClient().isReady);
-function startRedis() {
-  redis = spawn('redis-server', ['--port', `${port}`, '--save', '', '--dir', '/tmp'], { stdio: 'ignore' });
-}
 async function stopRedis() {
-  const gone = new Promise((r) => redis.once('exit', r));
-  redis.kill();
-  await gone;
+  way.close();
+  wires.forEach((wire) => wire.destroy());
   await until(() => ready().every((up) => !up));
 }
 async function restoreRedis() {
-  if (redis.exitCode !== null || redis.signalCode !== null) startRedis();
+  if (!way.listening) await openWay();
   await until(() => ready().every(Boolean));
 }
 
 beforeAll(async () => {
-  port = await freePort();
-  startRedis();
+  await openWay();
+  port = (way.address() as AddressInfo).port;
   process.env.REDIS_PORT = `${port}`;
   a = await Harness.start();
   b = await secondServer(a);
@@ -70,7 +69,7 @@ afterAll(async () => {
   await restoreRedis();
   await b.stop();
   await a.stop();
-  redis.kill();
+  way.close();
   if (oldPort === undefined) delete process.env.REDIS_PORT;
   else process.env.REDIS_PORT = oldPort;
 });
