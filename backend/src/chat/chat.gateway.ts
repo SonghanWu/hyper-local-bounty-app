@@ -12,6 +12,7 @@ import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
 import { admitSocket } from '../auth/socket-login';
 import { isUUID } from 'class-validator';
+import { ChatMessage } from './chat-message.entity';
 import { ChatService } from './chat.service';
 import { UsersService } from '../users/users.service';
 import { RateLimitService } from '../redis/rate-limit.service';
@@ -201,24 +202,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
 
     try {
       await this.rateLimit.countRequest('chat', userId, 300);
-      // Save message to database
-      const savedMessage = await this.chatService.saveMessage(
-        orderId,
-        userId,
-        text,
-        id,
-      );
-
-      const readers = await this.chatService.getReaders(savedMessage);
-      const sender = await this.usersService.findById(userId);
-      this.emitToParticipants(orderId, readers, 'new_message', {
-        id: savedMessage.id,
-        orderId: savedMessage.orderId,
-        senderId: savedMessage.senderId,
-        senderName: sender?.name,
-        message: savedMessage.message,
-        createdAt: savedMessage.createdAt,
-      });
+      const savedMessage = await this.post(orderId, userId, text, id);
 
       console.log(`💬 Message sent in room ${orderId} by user ${userId}`);
 
@@ -231,6 +215,22 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
       console.error('Failed to send message:', error);
       return { error: error.message || 'Failed to send message' };
     }
+  }
+
+  /** Saves a message and shows it to whoever has the chat open. */
+  async post(orderId: string, userId: string, text: string, id?: string): Promise<ChatMessage> {
+    const savedMessage = await this.chatService.saveMessage(orderId, userId, text, id);
+    const readers = await this.chatService.getReaders(savedMessage);
+    const sender = await this.usersService.findById(userId);
+    this.emitToParticipants(orderId, readers, 'new_message', {
+      id: savedMessage.id,
+      orderId: savedMessage.orderId,
+      senderId: savedMessage.senderId,
+      senderName: sender?.name,
+      message: savedMessage.message,
+      createdAt: savedMessage.createdAt,
+    });
+    return savedMessage;
   }
 
   /**
