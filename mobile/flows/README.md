@@ -10,6 +10,7 @@ npm run test:flows                                # needs PostgreSQL and Redis o
 npx jest -c jest.flows.config.js cancel           # one file, without rebuilding the backend
 SEEDS=7,8,9 STEPS=600 npx jest -c jest.flows.config.js random   # other random walks
 SEEDS=7,8,9 STEPS=40 npx jest -c jest.flows.config.js model-days   # other random days
+SEEDS=7,8,9 STEPS=200 npx jest -c jest.flows.config.js neighbourhood   # five people, SHRINK=1 to cut a failure down
 ROUNDS=20 npx jest -c jest.flows.config.js lifecycle            # more gigs in a row
 ```
 
@@ -70,6 +71,8 @@ services. It also fails if the backend logged an error that no screen showed.
 | `old-news` | Buttons tapped late on screens the world has moved past: the refusal is in plain words, says "gig", and the screen then shows the truth |
 | `deploy-midway` | The backend really killed and started again, or replaced by a new one, while a message, Accept, a cancel request, Mark as done or Confirm is half way (`support/deploys.ts`, a backend of the file's own) |
 | `dropped-midway` | Outages, a failed or hanging request and a changed password while two people accept, finish, cancel and chat: each thing happens once, and both screens end up right |
+| `neighbourhood` | Five people on four phones (two share one and swap logins) post, find, accept, chat, finish, argue, block and look at their money, while signals drop, apps sleep or are killed and answers are slow or lost. Screens are left open while others act. A small model checks the server, pop-ups, open screens, every list and the books; a failing run can be replayed and cut down to the steps that matter |
+| `neighbourhood-found` | What `neighbourhood` turned up, each as a short fixed story |
 
 `support/phone.tsx` only does what a person can: tapping something hidden,
 disabled or behind a dialog fails. When a step fails, it prints what was on screen.

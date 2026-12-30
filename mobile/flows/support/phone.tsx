@@ -14,6 +14,7 @@ import App from '../../App';
 import api from '../../src/services/api';
 import locationService from '../../src/services/location.service';
 import geofencingService from '../../src/services/geofencing.service';
+import { chatDrafts } from '../../src/services/chat-drafts';
 import type { Dialog } from './device';
 import { device } from './device-state';
 import { stripeEvent } from './backend';
@@ -116,10 +117,14 @@ export class Phone {
 
   /** Over to the browser or another app, and back again. */
   async leaveAndReturn() {
-    for (const state of ['background', 'active'] as const) {
-      this.appStateListeners.forEach((listener) => listener(state));
-      await this.settle();
-    }
+    await this.goTo('background');
+    await this.goTo('active');
+  }
+
+  /** Leave the app for a while ('background'), or come back to it ('active'). */
+  async goTo(state: 'background' | 'active') {
+    this.appStateListeners.forEach((listener) => listener(state));
+    await this.settle();
   }
 
   /** Swipe the app away. The saved login stays, as on a real phone. */
@@ -135,6 +140,7 @@ export class Phone {
       watchSubscription: null,
     });
     geofencingService.stopAllMonitoring();
+    chatDrafts.clear();
     device.watchers.clear();
     device.dialogs.length = 0;
     device.modalOnScreen = device.modalStuck = false;
@@ -353,28 +359,33 @@ export class Phone {
    * once. A real list only keeps what is near the screen.
    */
   async readThrough(pattern: RegExp): Promise<string[]> {
-    const size = { width: 390, height: 700 };
     const read = new Set<string>();
     const look = () => this.lines().forEach((line) => pattern.test(line) && read.add(line));
-    const scrollTo = async (y: number) => {
-      const list = this.nodes().find((n) => isA(n, 'RCTScrollView') && n.props.onScroll);
-      if (!list) throw new Error(`${this.owner} has nothing to scroll here`);
-      const contentSize = { width: size.width, height: Math.max(y, 0) + 2 * size.height };
-      list.props.onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, ...size } } });
-      list.props.onContentSizeChange?.(contentSize.width, contentSize.height);
-      list.props.onScroll({
-        nativeEvent: { layoutMeasurement: size, contentSize, contentOffset: { x: 0, y } },
-        timeStamp: Date.now(),
-      });
-      await this.settle();
-      // Cells are filled in a few at a time
-      await sleep(80);
-      look();
-    };
     look();
-    for (let y = 0; y <= 12_000; y += size.height / 2) await scrollTo(y);
-    await scrollTo(0);
+    for (let y = 0; y <= 12_000; y += 350) {
+      await this.scrollTo(y);
+      look();
+    }
+    await this.scrollTo(0);
+    look();
     return [...read];
+  }
+
+  /** Move the list on screen so that this many points are above it. */
+  async scrollTo(y: number) {
+    const size = { width: 390, height: 700 };
+    const list = this.nodes().find((n) => isA(n, 'RCTScrollView') && n.props.onScroll);
+    if (!list) throw new Error(`${this.owner} has nothing to scroll here`);
+    const contentSize = { width: size.width, height: Math.max(y, 0) + 2 * size.height };
+    list.props.onLayout?.({ nativeEvent: { layout: { x: 0, y: 0, ...size } } });
+    list.props.onContentSizeChange?.(contentSize.width, contentSize.height);
+    list.props.onScroll({
+      nativeEvent: { layoutMeasurement: size, contentSize, contentOffset: { x: 0, y } },
+      timeStamp: Date.now(),
+    });
+    await this.settle();
+    // Cells are filled in a few at a time
+    await sleep(80);
   }
 
   async pullToRefresh() {
