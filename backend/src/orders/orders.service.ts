@@ -60,6 +60,7 @@ const STOP_WAIT_MS = 10_000;
 /** For everything that keeps failing: a reminder to the team this often. */
 const REMIND_TEAM = '7 days';
 /** Between two pieces of news in unsentTeamMail. */
+const NOT_AVAILABLE = 'This gig is no longer available';
 const NEXT_NEWS = '\n\n=====\n\n';
 const CANCEL_SWEEP_MS = numberSetting('CANCEL_SWEEP_SECONDS', 600, { min: 1 }) * 1000;
 /** How long both sides get to explain in the chat before the automatic review. */
@@ -539,7 +540,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
    * it doesn't exist.
    */
   async findOrderForViewer(orderId: string, viewerId: string): Promise<Order> {
-    const order = await this.findOrderById(orderId);
+    const order = await this.ordersRepository.findOne({ where: { id: orderId }, relations: ['requester', 'helper'] });
+    if (!order) throw new NotFoundException(NOT_AVAILABLE);
     if (order.requesterId === viewerId) {
       const earlierHelpers = await this.findEarlierHelpers(order);
       // lastHelper is for apps from before earlierHelpers
@@ -556,7 +558,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       demoGroupOfOrder(order) !== (await this.demoGroupOfUser(viewerId)) ||
       (await this.safetyService.isBlockedEitherWay(order.requesterId, viewerId))
     ) {
-      throw new NotFoundException('This gig is no longer available');
+      throw new NotFoundException(NOT_AVAILABLE);
     }
     return Object.assign(order, publicSpot(order), {
       isApproximate: true,
@@ -1121,6 +1123,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           order.refundFailedAt = new Date();
           order.returnedAt = null;
           mail = "The refund did not reach the requester's card. Arrange another way to return the money.";
+          if (await manager.existsBy(User, { id: order.requesterId, deletedAt: Not(IsNull()) })) {
+            mail += ' They have deleted their PinGig account; Stripe still shows the email address with the payment.';
+          }
           tell(
             order.requesterId,
             'REFUND_FAILED',

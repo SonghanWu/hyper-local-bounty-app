@@ -77,7 +77,7 @@ export class UsersController {
       }
       changes.password = await bcrypt.hash(dto.newPassword, 10);
       // Logs out every other phone; this one goes on with the new token below
-      changes.sessionsValidFrom = User.nextSession();
+      changes.sessionsValidFrom = User.nextSession(req.user.sessionsValidFrom);
       changes.expoPushToken = null;
       changes.passwordResetCodeHash = null;
     }

@@ -11,6 +11,8 @@ import { Report } from './report.entity';
 import { UserBlock } from './user-block.entity';
 import { CreateReportDto } from './dto/create-report.dto';
 import { User } from '../users/user.entity';
+import { Order } from '../orders/order.entity';
+import { ChatMessage } from '../chat/chat-message.entity';
 
 /** How long an identical report counts as the same one */
 const SAME_REPORT_MS = 10 * 60 * 1000;
@@ -57,7 +59,7 @@ export class SafetyService {
     if (same) return same;
 
     const report = await this.reportsRepository.save(
-      this.reportsRepository.create({ ...dto, reporterId }),
+      this.reportsRepository.create({ ...dto, reporterId, content: await this.reportedWords(dto) }),
     );
 
     // Reports are reviewed by hand, within the 24 hours that the app promises
@@ -69,6 +71,14 @@ export class SafetyService {
     void this.mailReport(report.id);
 
     return report;
+  }
+
+  private async reportedWords({ orderId, messageId }: CreateReportDto): Promise<string | null> {
+    const { manager } = this.dataSource;
+    const gig = orderId && (await manager.findOneBy(Order, { id: orderId }));
+    const message = messageId && (await manager.findOneBy(ChatMessage, { id: messageId }));
+    const words = [message && `Message: ${message.message}`, gig && `Gig: ${gig.title}\n${gig.description ?? ''}`.trim()];
+    return words.filter(Boolean).join('\n\n') || null;
   }
 
   /** Mail can be down, and nobody else hears of a report. */
@@ -92,7 +102,7 @@ export class SafetyService {
           `Someone reported content. Review it within 24 hours.\n\n` +
             `Report: ${report.id}\nReason: ${report.reason}\nReported by: ${report.reporterId}\n` +
             `User: ${report.reportedUserId ?? '-'}\nGig: ${report.orderId ?? '-'}\n` +
-            `Message: ${report.messageId ?? '-'}\n\nDetails:\n${report.details ?? '-'}`,
+            `Message: ${report.messageId ?? '-'}\n\nDetails:\n${report.details ?? '-'}\n\nWhat was reported:\n${report.content ?? '-'}`,
         );
         await manager.update(Report, id, { mailedAt: new Date() });
       });

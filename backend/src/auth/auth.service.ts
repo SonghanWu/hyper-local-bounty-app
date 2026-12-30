@@ -95,13 +95,15 @@ export class AuthService {
   }
 
   async login(loginDto: LoginDto, ip: string) {
+    // Before the password is read, so that a change of it meanwhile ends this login too
+    const askedAt = Date.now();
     const { identifier, password } = loginDto;
     const account = (!identifier.includes('@') && (normalizePhone(identifier) as string)) || identifier;
     const user = await this.rateLimit.login(account, ip, () => this.findByPassword(identifier, password));
     if (!user) throw new UnauthorizedException('Invalid credentials');
 
     // Generate JWT token
-    const token = this.jwtService.sign(user.tokenPayload());
+    const token = this.jwtService.sign(user.tokenPayload(askedAt));
 
     return {
       user: this.publicUser(user),

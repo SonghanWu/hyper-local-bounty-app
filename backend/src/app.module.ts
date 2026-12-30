@@ -15,6 +15,9 @@ import { SafetyModule } from './safety/safety.module';
 import { MailModule } from './mail/mail.module';
 import { PaymentsModule } from './payments/payments.module';
 
+// Times are stored without a zone, so every server has to mean the same one
+process.env.TZ = 'UTC';
+
 @Module({
   imports: [
     // Load environment variables

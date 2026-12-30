@@ -114,15 +114,16 @@ export class UsersService {
   }
 
   async savePushToken(userId: string, expoPushToken: string): Promise<void> {
-    // A phone belongs to whoever signed in last; otherwise the previous
-    // account's notifications keep arriving on it.
-    await this.usersRepository.update(
-      { expoPushToken, id: Not(userId) },
-      { expoPushToken: null },
-    );
-    await this.usersRepository.update(stillHere(userId), {
-      expoPushToken,
-      pushNotificationsEnabled: true, // Auto-enable when token is registered
+    await this.dataSource.transaction(async (manager) => {
+      const users = manager.getRepository(User);
+      await manager.query(`SELECT pg_advisory_xact_lock(hashtext('push-token'), hashtext($1))`, [expoPushToken]);
+      // A phone belongs to whoever signed in last; otherwise the previous
+      // account's notifications keep arriving on it.
+      await users.update({ expoPushToken, id: Not(userId) }, { expoPushToken: null });
+      await users.update(stillHere(userId), {
+        expoPushToken,
+        pushNotificationsEnabled: true, // Auto-enable when token is registered
+      });
     });
   }
 
