@@ -12,6 +12,9 @@ export class Network {
   /** Some offices and schools only let ordinary requests through. */
   blocksWebSockets = false;
   private online = true;
+  /** Its own, since the server counts some requests per address. Only Linux has these without setting them up. */
+  private readonly address =
+    process.platform === 'linux' ? `127.${[0, 0, 0].map(() => 1 + Math.floor(Math.random() * 250)).join('.')}` : undefined;
   private readonly links = new Set<Socket>();
   private readonly server = net.createServer((phone) => this.relay(phone));
 
@@ -42,7 +45,11 @@ export class Network {
 
   private relay(phone: Socket) {
     if (!this.online || Math.random() < this.loss) return phone.destroy();
-    const backend = net.connect(Number(new URL(process.env.FLOW_URL!).port), 'localhost');
+    const backend = net.connect({
+      port: Number(new URL(process.env.FLOW_URL!).port),
+      host: '127.0.0.1',
+      localAddress: this.address,
+    });
     for (const [from, to] of [[phone, backend], [backend, phone]]) {
       this.links.add(from);
       from.on('data', (data) => {
