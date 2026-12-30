@@ -96,5 +96,6 @@ Stand-ins replace the native parts (`support/device.tsx`): Stripe's sheet, the
 map, GPS, push, and iOS's own animations. The rule that a modal gets stuck when
 the payment sheet opens too early is copied from a real iPhone, but layout,
 touch areas and native crashes still need a look on a device.
+| `walked-away` | A button tapped, then on to something else before the server answers: no pop-up about the wrong gig, no payment sheet over other work, nothing typed is lost |
 | `anything-goes` | Seeded random walks on three phones (one Android, one account on two) where the signal, the server, the app, storage, the Keychain, location, the card and the login go wrong between taps; then everything is repaired and phones, server and money are compared (`SEEDS`, `STEPS`) |
 | `anything-goes-found` | What `anything-goes` turned up, each as a short fixed story |
