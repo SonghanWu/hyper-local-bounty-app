@@ -48,7 +48,8 @@ export interface DeviceState {
   /** Where the system last saw this phone, if it remembers. */
   lastKnown: { latitude: number; longitude: number } | null;
   /** What the person does on Stripe's sheet. */
-  card: 'pay' | 'cancel' | 'decline';
+  /** 'wait': the sheet stays open, untouched. */
+  card: 'pay' | 'cancel' | 'decline' | 'wait';
   /** Dialogs on screen, newest last. */
   dialogs: Dialog[];
   openedLinks: string[];
@@ -310,6 +311,7 @@ jest.mock('@stripe/stripe-react-native', () => {
     presentPaymentSheet: async () => {
       if (device.modalOnScreen && device.os === 'ios') device.modalStuck = true;
       device.sheetsShown += 1;
+      if (device.card === 'wait') return new Promise(() => undefined);
       if (device.card === 'cancel') return { error: { code: 'Canceled', message: 'Canceled' } };
       if (device.card === 'decline') {
         return { error: { code: 'Failed', message: 'Your card was declined.' } };
