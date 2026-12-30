@@ -81,6 +81,7 @@ services. It also fails if the backend logged an error that no screen showed.
 | `neighbourhood-found` | What `neighbourhood` turned up, each as a short fixed story |
 | `many-hands` | One gig through three or four helpers, dropped, cancelled and reopened: old notifications, second phones, open chats, problems and pushes never reach the next helper's gig; an earlier helper can still be blocked |
 | `both-sides` | Two people who each work for the other, over two weeks: buttons, chats, lists, wallets, pushes and deadlines stay with their own gig and role, through blocking, late payout setup and account deletion |
+| `kept-on-the-phone` | What stays in storage and the Keychain: left by an older version, cut off, missing, restored onto a new phone, unreadable at startup, a full disk, the app killed midway, a login that expired weeks ago |
 
 `support/phone.tsx` only does what a person can: tapping something hidden,
 disabled or behind a dialog fails. When a step fails, it prints what was on screen.
@@ -95,3 +96,6 @@ Stand-ins replace the native parts (`support/device.tsx`): Stripe's sheet, the
 map, GPS, push, and iOS's own animations. The rule that a modal gets stuck when
 the payment sheet opens too early is copied from a real iPhone, but layout,
 touch areas and native crashes still need a look on a device.
+| `walked-away` | A button tapped, then on to something else before the server answers: no pop-up about the wrong gig, no payment sheet over other work, nothing typed is lost |
+| `anything-goes` | Seeded random walks on three phones (one Android, one account on two) where the signal, the server, the app, storage, the Keychain, location, the card and the login go wrong between taps; then everything is repaired and phones, server and money are compared (`SEEDS`, `STEPS`) |
+| `anything-goes-found` | What `anything-goes` turned up, each as a short fixed story |

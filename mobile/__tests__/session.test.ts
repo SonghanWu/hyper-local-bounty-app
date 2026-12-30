@@ -53,9 +53,15 @@ describe('A login the server no longer accepts', () => {
     expect(await token()).toBe(mine);
     expect(expired).not.toHaveBeenCalled();
   });
-  it('does not end a newer login', async () => {
-    refuseWith(401, () => authApi.saveToken('newer'));
-    await api.get('/users/me').catch(() => {});
+  it('does not end a newer login, which gets the answer instead', async () => {
+    api.defaults.adapter = async (config) => {
+      const status = config.headers.Authorization === 'Bearer newer' ? 200 : 401;
+      await authApi.saveToken('newer');
+      const response = { status, data: { success: true }, config, statusText: '', headers: {} } as any;
+      if (status === 401) throw new AxiosError('refused', 'ERR', config, {}, response);
+      return response;
+    };
+    expect((await api.get('/users/me')).data).toEqual({ success: true });
     expect(await token()).toBe('newer');
     expect(expired).not.toHaveBeenCalled();
   });

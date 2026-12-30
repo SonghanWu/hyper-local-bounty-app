@@ -37,6 +37,8 @@ class LocationService {
   private isTracking = false;
   private latest: UserLocation | null = null;
   private pendingFix: Promise<UserLocation | null> | null = null;
+  /** For a phone that can't store SWITCHED_OFF, e.g. because it is full. */
+  private switchedOff = false;
   private pendingRoughFix: Promise<UserLocation | null> | null = null;
   private nextReport?: ReturnType<typeof setTimeout>;
   /** Switched off by hand: the server has to forget the last position too, as soon as it can be reached. */
@@ -182,7 +184,7 @@ class LocationService {
 
       this.isTracking = true;
       websocketService.off('connect', this.takeBack);
-      await AsyncStorage.removeItem(SWITCHED_OFF);
+      await this.forgetChoice().catch(() => undefined);
       websocketService.on('connect', this.handleConnect);
       console.log('✅ Location tracking started');
       return true;
@@ -243,12 +245,14 @@ class LocationService {
 
   /** Switched off by hand, until switched on again. */
   async stopSharing() {
-    await AsyncStorage.setItem(SWITCHED_OFF, '1');
+    this.switchedOff = true;
+    await AsyncStorage.setItem(SWITCHED_OFF, '1').catch(() => undefined);
     await this.forgetPosition();
   }
 
   async isSwitchedOff(): Promise<boolean> {
-    return !!(await AsyncStorage.getItem(SWITCHED_OFF));
+    // If in doubt, share nothing
+    return this.switchedOff || !!(await AsyncStorage.getItem(SWITCHED_OFF).catch(() => '1'));
   }
 
   /** The server forgets where they are, for now. */
@@ -273,6 +277,7 @@ class LocationService {
 
   /** The next person on this phone decides for themselves. */
   async forgetChoice() {
+    this.switchedOff = false;
     await AsyncStorage.removeItem(SWITCHED_OFF);
   }
 

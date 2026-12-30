@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AppState, FlatList, Linking, Platform, RefreshControl, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { me } from '../services/me';
 import { TabNavigation } from '../navigation/types';
 import websocketService from '../services/websocket.service';
 import locationService, { UserLocation } from '../services/location.service';
@@ -14,7 +14,7 @@ import { getPaymentsConfig, payForOrder, PaymentsConfig } from '../services/paym
 import { handleEmailNotVerified } from '../utils/verifyEmail';
 import { formatDistance } from '../utils/format';
 import { distanceBetween } from '../utils/distance';
-import { followGig } from '../utils/followGig';
+import { followMyGigs } from '../utils/followGig';
 import { formatRelativeTime } from '../utils/dateFormatter';
 import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
 import { Button, Choices, GigRow, Loading, Message } from '../components/ui';
@@ -85,11 +85,14 @@ export default function HomeScreen({ navigation }: Props) {
       // The phone may have found itself before the connection was up
       locationService.reportLatest();
       if (!starting.current && !locationRef.current) locate();
+      followMine();
     };
     locationService.isSwitchedOff().then((off) => setWantsAlerts(!off));
     websocketService.on('connect', handleConnect);
     const appState = AppState.addEventListener('change', (state) => {
-      if (state === 'active') locateAgain();
+      if (state !== 'active') return;
+      locateAgain();
+      followMine();
     });
 
     return () => {
@@ -219,12 +222,20 @@ export default function HomeScreen({ navigation }: Props) {
       return;
     }
     setWantsAlerts(true);
-    // Distance alerts for gigs from before the app was opened
+    followMine();
+  };
+
+  /** Distance alerts for gigs from before the app was opened, and none for those given up elsewhere. */
+  const followMine = async () => {
+    if (!locationService.isLocationTracking()) return;
     const login = currentLogin();
-    const user = await AsyncStorage.getItem('user');
-    const mine = await api.get('/orders/my-orders').catch(() => null);
-    if (!user || !mine || login !== currentLogin()) return;
-    mine.data.orders.forEach((gig: any) => followGig(gig, JSON.parse(user).id));
+    const followed = geofencingService.getMonitoredOrders();
+    try {
+      const [{ data }, { id }] = await Promise.all([api.get('/orders/my-orders'), me()]);
+      if (login === currentLogin()) followMyGigs(data.orders, id, followed);
+    } catch (error) {
+      console.log('Could not look up the gigs to follow:', error);
+    }
   };
 
   // iOS can't present Stripe's PaymentSheet (or an alert) while our own sheet
@@ -293,7 +304,7 @@ export default function HomeScreen({ navigation }: Props) {
 
         await closePostForm();
         if (createdOrder.paymentStatus === 'REQUIRES_PAYMENT') {
-          const result = await payForOrder(createdOrder.id);
+          const result = await payForOrder(createdOrder.id, navigation.isFocused);
           if (result === 'paid') {
             Alert.alert('Gig posted', 'Payment received. Your gig is now visible to helpers nearby.');
           } else if (result === 'confirming') {
@@ -301,7 +312,7 @@ export default function HomeScreen({ navigation }: Props) {
           } else {
             Alert.alert(
               'Payment needed',
-              'Your gig is saved but hidden until you pay. Open it from My gigs to finish paying.',
+              `"${createdOrder.title}" is saved but hidden until you pay. Open it from My gigs to finish paying.`,
             );
           }
         } else {

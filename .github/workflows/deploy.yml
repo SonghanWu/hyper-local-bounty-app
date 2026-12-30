@@ -82,8 +82,13 @@ jobs:
   # The real app on simulated phones, tapping its way through whole gigs
   # against a real backend with the in-memory Stripe.
   click-through:
-    name: Click-through Tests
+    name: Click-through Tests (${{ matrix.part }})
     runs-on: ubuntu-latest
+    # About 25 minutes on one machine
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3]
 
     steps:
       - name: Checkout
@@ -116,7 +121,7 @@ jobs:
 
       - name: Click-through tests
         working-directory: mobile
-        run: npm run test:flows
+        run: npm run test:flows -- --shard=${{ matrix.part }}/3
 
   # ── CI: Integration Tests ─────────────────────────────────────────────
   # The same server in both payment modes. Stripe mode uses the in-memory

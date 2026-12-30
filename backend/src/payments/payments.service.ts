@@ -226,12 +226,24 @@ export class PaymentsService implements OnModuleInit {
       if (await this.helperWasPaid(order)) {
         throw new BadRequestException('The helper was already paid for this gig. Contact team@pin-gig.com.');
       }
-      order.stripeRefundId = await this.gw.refundPaymentIntent(order.paymentIntentId, order.id);
+      order.stripeRefundId = await this.refundPayment(order);
       order.paymentStatus = OrderPaymentStatus.REFUNDED;
     } else if (order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT && order.paymentIntentId) {
       await this.voidUnpaidOrder(order);
     } else if (order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT) {
       order.paymentStatus = OrderPaymentStatus.CANCELLED;
+    }
+  }
+
+  /** Stripe forgets idempotency keys after a day, and then refuses what an earlier try has done already. */
+  private async refundPayment({ paymentIntentId, id }: Order): Promise<string> {
+    try {
+      return await this.gw.refundPaymentIntent(paymentIntentId, id);
+    } catch (error) {
+      const done = isRefusal(error) && (await this.gw.isRefunded(paymentIntentId));
+      const earlier = done && (await this.gw.findRefund(paymentIntentId));
+      if (!earlier) throw error;
+      return earlier;
     }
   }
 
@@ -246,7 +258,7 @@ export class PaymentsService implements OnModuleInit {
     } catch (error) {
       const { status } = await this.gw.getPaymentIntent(order.paymentIntentId);
       if (status === 'succeeded') {
-        order.stripeRefundId = await this.gw.refundPaymentIntent(order.paymentIntentId, order.id);
+        order.stripeRefundId = await this.refundPayment(order);
         order.paymentStatus = OrderPaymentStatus.REFUNDED;
         return;
       }
@@ -336,8 +348,10 @@ export class PaymentsService implements OnModuleInit {
       order.stripeTransferReversalId = await this.gw.reverseTransfer(order.stripeTransferId, order.id);
       return true;
     } catch (error) {
-      const refused = isRefusal(error);
-      if (!refused) throw error;
+      if (!isRefusal(error)) throw error;
+      // An earlier try may have gone through, with its answer lost and its key forgotten since
+      order.stripeTransferReversalId = await this.gw.findReversal(order.stripeTransferId);
+      if (order.stripeTransferReversalId) return true;
       this.logger.error(`Could not reverse transfer for order ${order.id}: ${error.message}`);
       return false;
     }
@@ -502,7 +516,7 @@ export class PaymentsService implements OnModuleInit {
       } else if (order.paymentStatus === OrderPaymentStatus.CANCELLED) {
         // Paid after the requester cancelled: give the money back.
         refundLateCancel = true;
-        order.stripeRefundId = await this.gw.refundPaymentIntent(paymentIntentId, order.id);
+        order.stripeRefundId = await this.refundPayment(order);
         order.paymentStatus = OrderPaymentStatus.REFUNDED;
         await manager.save(Order, order);
       }

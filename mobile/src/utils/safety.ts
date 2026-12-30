@@ -15,7 +15,7 @@ interface SafetyTarget {
   userName?: string;
   orderId?: string;
   /** Called after the user was blocked, e.g. to leave the screen. */
-  onBlocked?: () => void;
+  onBlocked?: () => unknown;
 }
 
 const REASONS: Array<{ label: string; value: ReportReason }> = [
@@ -103,7 +103,7 @@ interface SafetyMenu {
   people: Person[];
   orderId: string;
   /** Called after the first of them was blocked, e.g. to leave the screen. */
-  onBlocked: () => void;
+  onBlocked: () => unknown;
 }
 
 /** Report / block menu required by App Store guideline 1.2. */

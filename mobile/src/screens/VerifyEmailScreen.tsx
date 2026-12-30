@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useHeaderHeight } from '@react-navigation/elements';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { me, rememberMe } from '../services/me';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../navigation/types';
@@ -43,13 +43,10 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
     setVerifying(true);
     try {
       await api.post('/auth/verify-email', { code });
-      const stored = await AsyncStorage.getItem('user');
-      if (stored) {
-        await AsyncStorage.setItem(
-          'user',
-          JSON.stringify({ ...JSON.parse(stored), emailVerified: true }),
-        );
-      }
+      await me().then(
+        (user) => rememberMe({ ...user, emailVerified: true }),
+        () => undefined,
+      );
       Alert.alert('Email verified', "You're all set.");
       leave();
     } catch (error: any) {

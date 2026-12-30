@@ -41,7 +41,13 @@ jest.mock('@react-navigation/native', () => ({
 }));
 jest.mock('react-native-gifted-chat', () => ({ GiftedChat: () => null, Bubble: () => null, Send: () => null }));
 jest.mock('socket.io-client', () => ({
-  io: () => ({ on: jest.fn(), emit: jest.fn(), disconnect: jest.fn(), connected: true }),
+  io: () => ({
+    on: jest.fn(),
+    emit: jest.fn(),
+    disconnect: jest.fn(),
+    connected: true,
+    io: { reconnectionDelayMax: jest.fn() },
+  }),
 }));
 jest.mock('react-native-maps', () => {
   const { View } = require('react-native');
@@ -117,7 +123,7 @@ const OK: Record<string, unknown> = {
 };
 const works: Answer = (config) => answer(200, OK[config.url!])(config);
 
-const navigation: any = { navigate: jest.fn(), goBack: jest.fn(), reset: jest.fn(), setOptions: jest.fn() };
+const navigation: any = { navigate: jest.fn(), goBack: jest.fn(), isFocused: () => true, reset: jest.fn(), setOptions: jest.fn() };
 let alert: jest.SpyInstance;
 beforeEach(async () => {
   jest.clearAllMocks();

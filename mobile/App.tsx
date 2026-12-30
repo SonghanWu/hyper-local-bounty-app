@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import LoginScreen from './src/screens/LoginScreen';
 import RegisterScreen from './src/screens/RegisterScreen';
@@ -11,7 +12,6 @@ import OrderDetailScreen from './src/screens/OrderDetailScreen';
 import ChatScreen from './src/screens/ChatScreen';
 import { RootStackParamList } from './src/navigation/types';
 import notificationService from './src/services/notification.service';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert, AppState, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
@@ -23,6 +23,8 @@ import { Loading } from './src/components/ui';
 import { colors, fonts } from './src/theme';
 import { authApi, setSessionExpiredHandler } from './src/services/api';
 import { clearSession, forgetPreviousInstall } from './src/services/session';
+import { rememberMe } from './src/services/me';
+import { untilReadable } from './src/utils/untilReadable';
 
 /** How long the first screen waits for the server to confirm the saved login. */
 const CHECK_LOGIN_MS = 1000;
@@ -83,21 +85,21 @@ export default function App() {
   useEffect(() => {
     // Stay signed in between launches while the saved token is still valid
     const restoreSession = async () => {
-      await forgetPreviousInstall();
-      const token = await authApi.getToken();
+      await untilReadable(forgetPreviousInstall);
+      const token = await untilReadable(authApi.getToken);
       if (!token) {
-        notificationService.finishForgetting();
+        notificationService.finishLoggingOut().catch(() => {});
         return setInitialRoute('Login');
       }
       const hasEnded = authApi
         .getProfile()
-        .then((user) => AsyncStorage.setItem('user', JSON.stringify(user)))
+        .then(rememberMe)
         .then(() => false)
         // Offline or server trouble: keep the session, screens show their own errors
         .catch((error) => error.response?.status === 401);
       // On a slow network, don't make them look at a spinner: a login that turns
       // out to have ended later is handled as at any other time
-      const isKnown = !!(await AsyncStorage.getItem('user'));
+      const isKnown = !!(await AsyncStorage.getItem('user').catch(() => null));
       const patience = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), CHECK_LOGIN_MS));
       if (await (isKnown ? Promise.race([hasEnded, patience]) : hasEnded)) {
         await clearSession();

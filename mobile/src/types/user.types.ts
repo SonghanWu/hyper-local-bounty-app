@@ -6,6 +6,8 @@ export interface User {
   avatar?: string;
   rating: number;
   emailVerified?: boolean;
+  /** A practice account: no money moves */
+  demo?: boolean;
 }
 
 export interface AuthResponse {

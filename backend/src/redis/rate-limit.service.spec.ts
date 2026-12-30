@@ -4,14 +4,15 @@ function setup({ down = false } = {}) {
   const counts = new Map<string, number>();
   const ttls = new Map<string, number>();
   const client = {
-    mGet: async (keys: string[]) => keys.map((key) => counts.get(key) ?? null),
+    del: async (keys: string[]) => keys.forEach((key) => counts.delete(key)),
     multi: () => {
       let key: string;
+      let by: number;
       const chain = {
-        incr: (k: string) => ((key = k), chain),
+        incrBy: (k: string, n: number) => ((key = k), (by = n), chain),
         set: (k: string, _: number, { EX }: { EX: number }) => (ttls.has(k) || ttls.set(k, EX), chain),
         exec: async () => {
-          counts.set(key, (counts.get(key) ?? 0) + 1);
+          counts.set(key, (counts.get(key) ?? 0) + by);
           return [null, counts.get(key)];
         },
       };
@@ -26,25 +27,35 @@ function setup({ down = false } = {}) {
 }
 
 const fail = async (throttle: RateLimitService, times: number, id = 'a@test.com', ip = '1.1.1.1') => {
-  for (let i = 0; i < times; i++) await throttle.recordLoginFailure(id, ip);
+  for (let i = 0; i < times; i++) await throttle.login(id, ip, async () => null);
 };
+const succeed = (throttle: RateLimitService, id: string, ip: string) => throttle.login(id, ip, async () => 'them');
 
 describe('Rate limits', () => {
   it('refuses after 10 failures, for 15 minutes', async () => {
     const { throttle, ttls } = setup();
     await fail(throttle, 9);
-    await expect(throttle.assertLoginAllowed('a@test.com', '1.1.1.1')).resolves.toBeUndefined();
+    await expect(succeed(throttle, 'a@test.com', '1.1.1.1')).resolves.toBe('them');
     await fail(throttle, 1);
-    await expect(throttle.assertLoginAllowed('a@test.com', '1.1.1.1')).rejects.toMatchObject({ status: 429 });
+    await expect(succeed(throttle, 'a@test.com', '1.1.1.1')).rejects.toMatchObject({ status: 429 });
     expect(new Set(ttls.values())).toEqual(new Set([900]));
   });
 
   it("can't be dodged with capitals or spaces, and doesn't lock out the owner elsewhere", async () => {
     const { throttle } = setup();
     await fail(throttle, 10);
-    await expect(throttle.assertLoginAllowed(' A@Test.com ', '1.1.1.1')).rejects.toMatchObject({ status: 429 });
-    await expect(throttle.assertLoginAllowed('a@test.com', '2.2.2.2')).resolves.toBeUndefined();
-    await expect(throttle.assertLoginAllowed('b@test.com', '1.1.1.1')).resolves.toBeUndefined();
+    await expect(succeed(throttle, ' A@Test.com ', '1.1.1.1')).rejects.toMatchObject({ status: 429 });
+    await expect(succeed(throttle, 'a@test.com', '2.2.2.2')).resolves.toBe('them');
+    await expect(succeed(throttle, 'b@test.com', '1.1.1.1')).resolves.toBe('them');
+  });
+
+  it('does not count logins that went well, or that the server could not check', async () => {
+    const { throttle } = setup();
+    await fail(throttle, 9);
+    for (let i = 0; i < 20; i++) await succeed(throttle, 'a@test.com', '1.1.1.1');
+    const broken = throttle.login('a@test.com', '1.1.1.1', () => Promise.reject(new Error('Database')));
+    await expect(broken).rejects.toThrow('Database');
+    await expect(succeed(throttle, 'a@test.com', '1.1.1.1')).resolves.toBe('them');
   });
 
   it('keeps addresses out of Redis key names', async () => {
@@ -56,6 +67,6 @@ describe('Rate limits', () => {
   it('lets people log in while Redis is down', async () => {
     const { throttle } = setup({ down: true });
     await fail(throttle, 20);
-    await expect(throttle.assertLoginAllowed('a@test.com', '1.1.1.1')).resolves.toBeUndefined();
+    await expect(succeed(throttle, 'a@test.com', '1.1.1.1')).resolves.toBe('them');
   });
 });

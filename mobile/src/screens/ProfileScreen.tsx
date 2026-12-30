@@ -11,9 +11,9 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { rememberMe } from '../services/me';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import api, { authApi } from '../services/api';
+import api, { authApi, whileLoginChanges } from '../services/api';
 import { resetToLogin, TabNavigation } from '../navigation/types';
 import notificationService from '../services/notification.service';
 import websocketService from '../services/websocket.service';
@@ -149,21 +149,25 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
       }
 
       let passwordNews: string | undefined;
-      const response = await api.patch('/users/me', updateData).catch(async (error) => {
+      const save = () => api.patch('/users/me', updateData, { changesLogin: true }).catch(async (error) => {
         if (!isAnswerLost(error)) throw error;
         unsure.current = { name: 'name' in updateData, notificationRadius: 'notificationRadius' in updateData };
         // A new password ends this login, so find out before it does
         if (!updateData.newPassword || !email) throw error;
         if (!(await authApi.accepts({ identifier: email, password: updateData.newPassword }))) throw error;
         passwordNews = 'Your new password is the one to use from now on.';
-        const now = await api.get('/users/me');
+        const now = await api.get('/users/me', { changesLogin: true });
         return { data: { ...now.data, token: await authApi.getToken() } };
+      });
+      const response = await whileLoginChanges(async () => {
+        const answer = await save();
+        // A new password ends every older login, including the one saved here
+        if (answer.data.token) await authApi.saveToken(answer.data.token);
+        return answer;
       });
 
       if (response.data.success) {
-        // A new password ends every older login, including the one saved here
         if (response.data.token) {
-          await authApi.saveToken(response.data.token);
           // The server hung up on the old login
           websocketService.connect();
           // and forgot where to send notifications
@@ -172,7 +176,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
 
         // Update local storage
         const user = response.data.user;
-        await AsyncStorage.setItem('user', JSON.stringify(user));
+        await rememberMe(user);
         saved.current = { name: user.name, notificationRadius: user.notificationRadius };
         unsure.current = { name: false, notificationRadius: false };
         // Whatever was changed in the meantime stays
@@ -198,18 +202,19 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
   const deleteAccount = async () => {
     setIsDeleting(true);
     try {
-      await api.delete('/users/me');
+      await whileLoginChanges(async () => {
+        await api.delete('/users/me', { changesLogin: true }).catch(async (error) => {
+          // It may be gone although the answer never came
+          if (!isAnswerLost(error) || !(await authApi.hasEnded())) throw error;
+        });
+        // Same cleanup as logout
+        await clearSession();
+      });
     } catch (error: any) {
-      // It may be gone although the answer never came
-      if (!isAnswerLost(error) || !(await authApi.hasEnded())) {
-        setIsDeleting(false);
-        showError('Could not delete account', error, 'Please try again later.');
-        return;
-      }
+      setIsDeleting(false);
+      showError('Could not delete account', error, 'Please try again later.');
+      return;
     }
-
-    // Same cleanup as logout
-    await clearSession();
 
     Alert.alert('Account deleted', 'Your account and personal data have been deleted.');
     resetToLogin(navigation);

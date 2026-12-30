@@ -25,3 +25,12 @@ export function followGig(gig: Gig, userId: string) {
     500,
   );
 }
+
+/** `followed`: the gigs followed when this list of all their gigs was asked for. */
+export function followMyGigs(gigs: Gig[], userId: string, followed: string[]) {
+  gigs.forEach((gig) => followGig(gig, userId));
+  // Some may have gone to someone else while the phone was offline
+  for (const id of followed) {
+    if (!gigs.some((gig) => gig.id === id)) geofencingService.stopMonitoring(id);
+  }
+}

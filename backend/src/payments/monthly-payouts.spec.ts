@@ -83,7 +83,7 @@ describe('Chargebacks after the helper was paid', () => {
 
     expect(await service.reverseHelperTransfer(order)).toBe(true);
     expect(await service.reverseHelperTransfer(order)).toBe(false);
-    expect(gateway.reversals).toEqual([{ transferId: 'tr_1', orderId: ORDER_ID }]);
+    expect(gateway.reversals).toMatchObject([{ transferId: 'tr_1', orderId: ORDER_ID }]);
 
     await service.repayHelperAfterReversal(manager, order);
     expect(order.stripeTransferReversalId).toBeNull();
