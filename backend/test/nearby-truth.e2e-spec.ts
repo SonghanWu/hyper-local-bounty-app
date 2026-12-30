@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { io, Socket } from 'socket.io-client';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { publicSpot } from '../src/orders/public-spot';
+import { UsersService } from '../src/users/users.service';
 import { User } from '../src/users/user.entity';
 import { Harness } from './harness';
 
@@ -280,7 +281,7 @@ describe.each(SEEDS)('A random neighbourhood, seed %d', (seed) => {
       const at = R.next() < 0.1 ? null : somewhere(6000);
       const radius = R.pick([500, 1000, 2000, 5000]);
       const off = R.next() < 0.15;
-      const age = R.pick([0, 1, 10, 28, 31, 45, 600]);
+      const age = R.pick([0, 1, 31, 600, 1438, 1442, 3000]);
       const noToken = R.next() < 0.1;
       const user = await person(at, {
         notificationRadius: radius,
@@ -290,7 +291,7 @@ describe.each(SEEDS)('A random neighbourhood, seed %d', (seed) => {
       });
       const blocked = R.next() < 0.1;
       if (blocked) await (R.next() < 0.5 ? block(user, poster) : block(poster, user));
-      people.push({ user, at, radius, fit: !!at && !off && !noToken && age < 30, blocked });
+      people.push({ user, at, radius, fit: !!at && !off && !noToken && age < 24 * 60, blocked });
     }
     for (const email of [REVIEW[0], TESTER[0]]) {
       const user = (await usersTable().findOneBy({ email })) ?? (await demo(email));
@@ -347,7 +348,7 @@ describe('Hard places on the globe', () => {
     ];
     const told = await announce(centre, poster, [inside, outside]);
     expect([wrong, [...told.keys()]]).toEqual([[], [inside.id]]);
-    await usersTable().update([inside.id, outside.id], { lastLocationUpdatedAt: ago(60) });
+    await usersTable().update([inside.id, outside.id], { lastLocationUpdatedAt: ago(25 * 60) });
     await h.db.query(`UPDATE orders SET status = 'CANCELLED' WHERE id = ANY($1)`, [[...own]]);
   });
 
@@ -425,7 +426,7 @@ describe('The list follows what happens to a gig', () => {
 });
 
 describe('Who hears of a new gig, as they move', () => {
-  it('follows the phone: moved away, moved back, sharing off, sharing on, app closed, half an hour later', async () => {
+  it('follows the phone: moved away, moved back, sharing off, sharing on, app closed, a day later', async () => {
     const [centre, away] = [newSpot(), newSpot()];
     const [poster, ben] = [await h.user('Pat'), await person(null)];
     const socket = await app(ben);
@@ -439,14 +440,30 @@ describe('Who hears of a new gig, as they move', () => {
     await share(socket, centre);
     socket.disconnect();
     expect(await told(centre)).toBe(true);
-    await usersTable().update(ben.id, { lastLocationUpdatedAt: ago(30.1) });
+    await usersTable().update(ben.id, { lastLocationUpdatedAt: ago(24 * 60 + 0.1) });
     expect(await told(centre)).toBe(false);
-    await usersTable().update(ben.id, { lastLocationUpdatedAt: ago(29.5) });
+    await usersTable().update(ben.id, { lastLocationUpdatedAt: ago(24 * 60 - 0.5) });
     expect(await told(centre)).toBe(true);
     await h.http('PATCH', '/users/me', { as: ben, body: { notificationRadius: 500 } });
     expect(await told(exactly(centre, 600, 0))).toBe(false);
     await h.http('PATCH', '/users/me', { as: ben, body: { notificationRadius: 1000 } });
     expect(await told(exactly(centre, 600, 0))).toBe(true);
+  });
+
+  it('a slow position sent just before switching off does not come back afterwards', async () => {
+    const ben = await person(null);
+    const socket = await app(ben);
+    const users = h.get(UsersService);
+    const update = users.updateUserLocation.bind(users);
+    const slow = jest.spyOn(users, 'updateUserLocation').mockImplementationOnce(async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return update(...args);
+    });
+    const reported = share(socket, newSpot());
+    expect((await socket.timeout(5000).emitWithAck('stop_sharing', {})).success).toBe(true);
+    await reported;
+    slow.mockRestore();
+    expect((await usersTable().findOneByOrFail({ id: ben.id })).lastLatitude).toBeNull();
   });
 
   it('every push about a posted gig is for a gig that person finds in the list, at the same distance', async () => {

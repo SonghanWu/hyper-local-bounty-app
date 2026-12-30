@@ -52,6 +52,8 @@ export default function HomeScreen({ navigation }: Props) {
   const [isConnected, setIsConnected] = useState(false);
   const [isStarting, setIsStarting] = useState(true);
   const [isTracking, setIsTracking] = useState(false);
+  /** Whether the server may know where they last opened the app. */
+  const [wantsAlerts, setWantsAlerts] = useState(true);
   const [currentLocation, setCurrentLocation] = useState<UserLocation | null>(null);
   const locationRef = useRef<UserLocation | null>(null);
   // Where the list was searched from; stays put while the phone does
@@ -80,9 +82,12 @@ export default function HomeScreen({ navigation }: Props) {
     // Also when the connection only succeeds later, e.g. after a start offline
     const handleConnect = () => {
       setIsConnected(true);
+      // The phone may have found itself before the connection was up
+      locationService.reportLatest();
       if (!starting.current && !locationRef.current) locate();
       followMine();
     };
+    locationService.isSwitchedOff().then((off) => setWantsAlerts(!off));
     websocketService.on('connect', handleConnect);
     const appState = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
@@ -104,7 +109,10 @@ export default function HomeScreen({ navigation }: Props) {
     setIsStarting(true);
     // The list needs no live connection, so neither waits for the other
     const connecting = websocketService.connect().then(setIsConnected);
-    await geofencingService.initialize();
+    // Neither for notifications, except when the phone still has to ask about
+    // both: one question at a time
+    const askingForNotifications = geofencingService.initialize();
+    if (!(await locationService.isAllowed())) await askingForNotifications;
     await Promise.all([connecting, locate()]);
     starting.current = false;
     setIsStarting(false);
@@ -114,26 +122,35 @@ export default function HomeScreen({ navigation }: Props) {
   const locateAgain = async () => {
     if (starting.current) return;
     if (await locationService.isAllowed()) return void locate();
-    // Taken away in Settings
-    if (locationService.isLocationTracking()) stopSharing();
+    forgetPosition();
+  };
+
+  /** Location was taken away in Settings. */
+  const forgetPosition = () => {
+    locationService.forgetPosition();
+    setIsTracking(false);
   };
 
   const stopSharing = () => {
     locationService.stopSharing();
     setIsTracking(false);
+    setWantsAlerts(false);
   };
 
-  const locate = async ({ report = false } = {}) => {
+  const locate = async () => {
     const hasPermission = await locationService.requestPermissions();
     setLocationDenied(!hasPermission);
-    if (!hasPermission) return null;
+    if (!hasPermission) {
+      forgetPosition();
+      return null;
+    }
     return locationService.locate((location) => {
       locationRef.current = location;
       setCurrentLocation(location);
       setSearchFrom((from) =>
         from && distanceBetween(from, location) < SAME_PLACE_METERS ? from : location,
       );
-      if (report && !location.approximate) locationService.reportOnce(location);
+      if (!location.approximate) locationService.reportOnce(location);
     });
   };
 
@@ -175,7 +192,7 @@ export default function HomeScreen({ navigation }: Props) {
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
-    const location = await locate({ report: isConnected });
+    const location = await locate();
     if (location) await loadGigs(location, searchRadius);
     setIsRefreshing(false);
   };
@@ -184,6 +201,13 @@ export default function HomeScreen({ navigation }: Props) {
     setIsStarting(true);
     await locate();
     setIsStarting(false);
+  };
+
+  const handleAlertsChange = async (on: boolean) => {
+    if (!on) return stopSharing();
+    setWantsAlerts(true);
+    await locationService.forgetChoice();
+    await locate();
   };
 
   const handleTrackingChange = async (on: boolean) => {
@@ -197,6 +221,7 @@ export default function HomeScreen({ navigation }: Props) {
       Alert.alert('Location not available', 'Check location access in Settings.');
       return;
     }
+    setWantsAlerts(true);
     followMine();
   };
 
@@ -318,8 +343,9 @@ export default function HomeScreen({ navigation }: Props) {
   };
 
   const emptyState = () => {
-    if (isStarting) return <Loading label="Looking for gigs near you" />;
-    if (!isConnected) {
+    const isLoaded = !!gigs && gigsRadius === searchRadius;
+    if (isStarting && !isLoaded) return <Loading label="Looking for gigs near you" />;
+    if (!isConnected && !isStarting) {
       return (
         <Message
           icon="cloud-offline-outline"
@@ -349,7 +375,7 @@ export default function HomeScreen({ navigation }: Props) {
         </Message>
       );
     }
-    if (!gigs || gigsRadius !== searchRadius) return <Loading label="Looking for gigs near you" />;
+    if (!isLoaded) return <Loading label="Looking for gigs near you" />;
     return (
       <Message
         icon="compass-outline"
@@ -403,17 +429,32 @@ export default function HomeScreen({ navigation }: Props) {
         ListHeaderComponent={
           ready ? (
             <View style={styles.alerts}>
-              <View style={styles.alertsText}>
-                <Text style={type.strong}>Share my location</Text>
-                <Text style={type.small}>Hear about new gigs nearby while the app is open</Text>
+              <View style={styles.setting}>
+                <View style={styles.settingText}>
+                  <Text style={type.strong}>Alerts for new gigs</Text>
+                  <Text style={type.small}>Near where you last opened PinGig, for 24 hours</Text>
+                </View>
+                <Switch
+                  accessibilityLabel="Alerts for new gigs"
+                  value={wantsAlerts}
+                  onValueChange={handleAlertsChange}
+                  trackColor={{ true: colors.navy, false: colors.line }}
+                  thumbColor={colors.white}
+                />
               </View>
-              <Switch
-                accessibilityLabel="Share my location"
-                value={isTracking}
-                onValueChange={handleTrackingChange}
-                trackColor={{ true: colors.navy, false: colors.line }}
-                thumbColor={colors.white}
-              />
+              <View style={styles.setting}>
+                <View style={styles.settingText}>
+                  <Text style={type.strong}>Share my location</Text>
+                  <Text style={type.small}>Keep it up to date while the app is open</Text>
+                </View>
+                <Switch
+                  accessibilityLabel="Share my location"
+                  value={isTracking}
+                  onValueChange={handleTrackingChange}
+                  trackColor={{ true: colors.navy, false: colors.line }}
+                  thumbColor={colors.white}
+                />
+              </View>
             </View>
           ) : null
         }
@@ -477,16 +518,15 @@ const styles = StyleSheet.create({
   list: { flex: 1, backgroundColor: colors.white, borderTopWidth: 1, borderTopColor: colors.line },
   listContent: { flexGrow: 1 },
   alerts: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
+    gap: 14,
     paddingHorizontal: 20,
     paddingVertical: 14,
     backgroundColor: colors.paper,
     borderBottomWidth: 1,
     borderBottomColor: colors.line,
   },
-  alertsText: { flex: 1 },
+  setting: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  settingText: { flex: 1 },
   footer: {
     paddingHorizontal: 20,
     paddingVertical: 12,

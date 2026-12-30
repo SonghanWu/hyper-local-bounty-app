@@ -94,14 +94,6 @@ export class AuthController {
   @Get('me')
   @UseGuards(JwtAuthGuard)
   async getProfile(@Req() req) {
-    return {
-      id: req.user.id,
-      email: req.user.email,
-      phone: req.user.phone,
-      name: req.user.name,
-      avatar: req.user.avatar,
-      rating: req.user.rating,
-      emailVerified: !!req.user.emailVerified,
-    };
+    return this.authService.publicUser(req.user);
   }
 }

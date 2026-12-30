@@ -65,6 +65,13 @@ export class LocationGateway
     }
   }
 
+  /** One at a time per phone, in the order sent: a slow update must not undo a "stop sharing" after it. */
+  private inTurn<T>(client: Socket, work: () => Promise<T>): Promise<T> {
+    const mine: Promise<T> = (client.data.locationTurn ?? Promise.resolve()).then(work);
+    client.data.locationTurn = mine.catch(() => undefined);
+    return mine;
+  }
+
   /** Only from older apps: they don't say which phone it is. Newer ones use /auth/forget-phone. */
   @SubscribeMessage('logout')
   async handleLogout(@ConnectedSocket() client: Socket) {
@@ -118,6 +125,10 @@ export class LocationGateway
       return { error: 'Invalid coordinates' };
     }
 
+    return this.inTurn(client, () => this.keepLocation(userId, latitude, longitude));
+  }
+
+  private async keepLocation(userId: string, latitude: number, longitude: number) {
     try {
       // Update location in Redis (for real-time queries)
       await this.redisService
@@ -148,6 +159,10 @@ export class LocationGateway
   async handleStopSharing(@ConnectedSocket() client: Socket) {
     const userId = client.data.userId;
     if (!userId) return { error: 'Unauthorized' };
+    return this.inTurn(client, () => this.forgetLocation(userId));
+  }
+
+  private async forgetLocation(userId: string) {
     try {
       await this.redisService
         .removeUserLocation(userId)

@@ -6,8 +6,6 @@ const preset = require('jest-expo/jest-preset');
 
 module.exports = {
   preset: 'jest-expo',
-  // Workers keep some of every file they ran; without this they grow to 3 GB each
-  workerIdleMemoryLimit: '1GB',
   testMatch: ['<rootDir>/flows/**/*.flow.ts?(x)'],
   globalSetup: '<rootDir>/flows/support/start-backend.js',
   globalTeardown: '<rootDir>/flows/support/stop-backend.js',
@@ -35,4 +33,7 @@ module.exports = {
     '^engine.io-client$': '<rootDir>/node_modules/engine.io-client/build/cjs/index.js',
   },
   testTimeout: 120000,
+  // Every simulated phone loads its own copy of the app, and not all of that is
+  // freed. A worker that has grown starts afresh instead of running out (4 GB).
+  workerIdleMemoryLimit: '2GB',
 };
