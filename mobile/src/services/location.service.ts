@@ -260,7 +260,8 @@ class LocationService {
 
   /** Opening the app tells the server where to look for gigs for them, unless they have switched that off. */
   async reportOnce({ latitude, longitude }: UserLocation) {
-    if (await this.isSwitchedOff()) return;
+    // Without a connection there is nobody to tell: reportLatest does once it is up
+    if (!websocketService.getConnectionStatus() || (await this.isSwitchedOff())) return;
     websocketService.off('connect', this.takeBack);
     await websocketService.updateLocation(latitude, longitude);
   }
