@@ -1,7 +1,7 @@
 import { MigrationInterface, QueryRunner } from 'typeorm';
 
-export class AddAgentKeys1812000000000 implements MigrationInterface {
-  name = 'AddAgentKeys1812000000000';
+export class AddAgentKeys1817000000000 implements MigrationInterface {
+  name = 'AddAgentKeys1817000000000';
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`
