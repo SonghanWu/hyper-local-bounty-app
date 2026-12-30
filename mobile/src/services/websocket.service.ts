@@ -2,10 +2,13 @@ import { io, Socket } from 'socket.io-client';
 import * as SecureStore from 'expo-secure-store';
 import geofencingService from './geofencing.service';
 import { API_BASE_URL } from '../../config/api.config';
+import { isLoginExpired } from '../utils/showError';
+import api from './api';
 
 const BACKEND_URL = API_BASE_URL; // Backend server URL
 /** An answer that takes longer is lost: the connection probably dropped. */
 const ANSWER_TIMEOUT_MS = 5000;
+const COME_BACK_MS = 2000;
 
 export interface LocationUpdate {
   latitude: number;
@@ -61,7 +64,11 @@ class WebSocketService {
           geofencingService.stopMonitoring(data.orderId);
         }
       });
-      socket.on('disconnect', (reason) => console.log('⚠️ WebSocket disconnected:', reason));
+      socket.on('disconnect', (reason) => {
+        console.log('⚠️ WebSocket disconnected:', reason);
+        // It comes back by itself, except when the server hung up
+        if (reason === 'io server disconnect') setTimeout(() => this.comeBack(socket), COME_BACK_MS);
+      });
       this.listeners.forEach((callbacks, event) =>
         callbacks.forEach((callback) => socket.on(event, callback)),
       );
@@ -79,6 +86,16 @@ class WebSocketService {
       console.error('❌ Failed to connect WebSocket:', error);
       return false;
     }
+  }
+
+  /** The server hung up: this login has ended, which any request finds out, or it had trouble checking it. */
+  private async comeBack(socket: Socket) {
+    if (this.socket !== socket) return;
+    const ended = await api
+      .get('/users/me')
+      .then(() => false)
+      .catch(isLoginExpired);
+    if (!ended && this.socket === socket) socket.connect();
   }
 
   /** Send and wait for the answer; never waits forever. */

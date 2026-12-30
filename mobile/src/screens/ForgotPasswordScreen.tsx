@@ -72,7 +72,8 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
         throw error;
       }
       Alert.alert('Password changed', 'Log in with your new password.');
-      navigation.goBack();
+      // They may have moved on while it took its time
+      if (navigation.isFocused()) navigation.goBack();
     });
   };
 

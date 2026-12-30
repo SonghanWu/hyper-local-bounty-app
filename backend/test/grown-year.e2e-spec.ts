@@ -77,8 +77,7 @@ async function aYear() {
   await run.query(`
     INSERT INTO chat_messages ("orderId", "senderId", message, "createdAt")
     SELECT id, CASE WHEN n % 2 = 0 THEN "requesterId" ELSE "helperId" END, 'On my way, five minutes.', "acceptedAt" + n * interval '1 minute'
-    FROM orders, generate_series(1, 4) n WHERE "helperId" IS NOT NULL AND right(title, 2) <> '99' AND id <> pg_temp.uid('order303')
-    LIMIT 290000`);
+    FROM orders, generate_series(1, 4) n WHERE "helperId" IS NOT NULL AND right(title, 2) <> '99' AND id <> pg_temp.uid('order303')`);
   // One gig that somebody talked and talked about
   await run.query(`
     INSERT INTO chat_messages ("orderId", "senderId", message, "createdAt")

@@ -8,6 +8,9 @@ import { User } from '../users/user.entity';
 import { ModerationService } from '../moderation/moderation.service';
 import { SafetyService } from '../safety/safety.service';
 
+/** Messages sent to the app when a chat opens. */
+const MAX_HISTORY = 2000;
+
 @Injectable()
 export class ChatService {
   constructor(
@@ -104,12 +107,13 @@ export class ChatService {
       .innerJoinAndSelect('m.sender', 'sender')
       .innerJoin('m.order', 'o')
       .where('m.orderId = :orderId', { orderId })
-      .orderBy('m.createdAt', 'ASC');
+      .orderBy('m.createdAt', 'DESC')
+      .limit(MAX_HISTORY);
     if (userId !== order.requesterId) {
       // A helper who took over must not read what was said to the previous one
       query.andWhere('m.createdAt >= o.acceptedAt');
     }
-    return query.getMany();
+    return (await query.getMany()).reverse();
   }
 
   /** Who may read this message: not a helper who took over after it was written. */

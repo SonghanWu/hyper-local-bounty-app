@@ -28,6 +28,8 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
 
   // Asked for while posting or accepting: back to that gig, with what was typed
   const leave = () => {
+    // They may have moved on while the answer took its time
+    if (!navigation.isFocused()) return;
     if (navigation.getState().routes[0].name === 'Home') navigation.goBack();
     else navigation.reset({ index: 0, routes: [{ name: 'Home' }] });
   };
