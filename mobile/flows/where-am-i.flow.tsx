@@ -117,8 +117,8 @@ test('back in the app after going across town, the list and the map give the sam
 });
 
 test.each([
-  ['either side of the date line', { latitude: -16.5, longitude: 179.998 }, { latitude: -16.5, longitude: -179.998 }, '427 m'],
-  ['across the North Pole', { latitude: 89.998, longitude: 10 }, { latitude: 89.998, longitude: -170 }, '447 m'],
+  ['either side of the date line', { latitude: -16.5, longitude: 179.998 }, { latitude: -16.5, longitude: -179.998 }, '390 m'],
+  ['across the North Pole', { latitude: 89.998, longitude: 10 }, { latitude: 89.998, longitude: -170 }, '335 m'],
 ])('%s: list and map find the gig and agree on how far it is', async (_, there, here, distance) => {
   const ann = await newcomer(phoneFor('Ann'), there);
   const title = `Far-flung ${distance}`;

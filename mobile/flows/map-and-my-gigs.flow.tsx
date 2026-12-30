@@ -258,3 +258,28 @@ test('weeks of gigs: newest first, the counts add up, and every row says what it
   await ann.sees(/^For Ben, posted /);
   expect(list()).toEqual([[8, 'In progress']]);
 });
+
+test('the way to a gig: about where it is before accepting, the exact place after', async () => {
+  const spot = somewhere();
+  const home = { latitude: spot.latitude + 0.0005, longitude: spot.longitude + 0.0005 };
+  const [ann, ben] = [await newcomer(phoneFor('Ann'), home), await newcomer(phoneFor('Ben'), home)];
+  const place = async (phone: Phone) => {
+    phone.device.openedLinks.length = 0;
+    await phone.tap(/^Open in Maps/);
+    for (let i = 0; i < 100 && !phone.device.openedLinks.length; i++) await phone.rest();
+    const [, latitude, longitude] = phone.device.openedLinks[0].match(/(-?\d+\.\d+),(-?\d+\.\d+)/)!;
+    return Math.hypot(Number(latitude) - home.latitude, Number(longitude) - home.longitude) * 111_000;
+  };
+  const about = 'Shows about where it is. You get the exact place when you accept.';
+  await postGig(ann, 'Water the plants');
+  await openMyGig(ann, 'Water the plants');
+  await ann.doesNotSee(about);
+  expect(await place(ann)).toBeLessThan(1);
+
+  await openNearbyGig(ben, 'Water the plants');
+  await ben.sees(about);
+  expect(await place(ben)).toBeCloseTo(78.5, 0);
+  await accept(ben);
+  await ben.doesNotSee(about);
+  expect(await place(ben)).toBeLessThan(1);
+});

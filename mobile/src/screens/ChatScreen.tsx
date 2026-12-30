@@ -9,6 +9,8 @@ import { API_BASE_URL } from '../../config/api.config';
 import api, { authApi } from '../services/api';
 import websocketService, { socketAuth } from '../services/websocket.service';
 import { chatDrafts, onDraftReturned, returnToDraft } from '../services/chat-drafts';
+import { useFocusEffect } from '@react-navigation/native';
+import { openChat } from '../services/open-chat';
 import { ChatOutbox } from '../services/chat-outbox';
 import { currentLogin } from '../services/login';
 import { isLoginExpired } from '../utils/showError';
@@ -57,6 +59,14 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     chatDrafts.set(orderId, text);
     setDraft(text);
   };
+  useFocusEffect(
+    useCallback(() => {
+      openChat.orderId = orderId;
+      return () => {
+        if (openChat.orderId === orderId) openChat.orderId = '';
+      };
+    }, [orderId]),
+  );
   // It may have been sent from here before the chat was left and opened again
   useEffect(() => onDraftReturned(orderId, setDraft), [orderId]);
   const unanswered = useRef(0);
@@ -252,11 +262,13 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       const loggedOut = login !== currentLogin();
       // Not something to tell the next person on this phone
       if (loggedOut && (await authApi.getToken())) return;
+      // They may be looking at something else by now
+      const about = openChat.orderId === orderId ? '' : `About "${orderTitle}": `;
       if (result.status === 'unknown') {
         // It may have arrived, so don't invite sending it twice
         Alert.alert(
           'Slow connection',
-          "We couldn't confirm that your message was sent. Check the chat before you send it again.",
+          `${about}We couldn't confirm that your message was sent. Check the chat before you send it again.`,
         );
         return;
       }
@@ -265,7 +277,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       // Refused, e.g. by a block or the content filter: say so, or it looks sent
       Alert.alert(
         'Message not sent',
-        result.status === 'refused' ? result.reason : 'No connection. Please try again in a moment.',
+        about + (result.status === 'refused' ? result.reason : 'No connection. Please try again in a moment.'),
       );
     },
     [],

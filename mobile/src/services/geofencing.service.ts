@@ -51,16 +51,6 @@ class GeofencingService {
         return false;
       }
 
-      // Configure notification handler
-      Notifications.setNotificationHandler({
-        handleNotification: async () => ({
-          shouldShowBanner: true,
-          shouldShowList: true,
-          shouldPlaySound: true,
-          shouldSetBadge: false,
-        }),
-      });
-
       console.log('✅ Geofencing notifications initialized');
       return true;
     } catch (error) {

@@ -6,6 +6,7 @@ import { ChatMessage } from './chat-message.entity';
 import { Order, OrderStatus } from '../orders/order.entity';
 import { User } from '../users/user.entity';
 import { ModerationService } from '../moderation/moderation.service';
+import { NotificationsService } from '../notifications/notifications.service';
 import { SafetyService } from '../safety/safety.service';
 
 /** Messages sent to the app when a chat opens. */
@@ -20,6 +21,7 @@ export class ChatService {
     private ordersRepository: Repository<Order>,
     private moderationService: ModerationService,
     private safetyService: SafetyService,
+    private notificationsService: NotificationsService,
   ) {}
 
   /**
@@ -73,12 +75,32 @@ export class ChatService {
     try {
       // Not save(), which would overwrite a message that has this id
       await this.chatMessagesRepository.insert(chatMessage);
+      void this.tellReader(order, senderId, otherUserId);
       return chatMessage;
     } catch (error) {
       if (error.code !== '23505') throw error;
       const earlier = await this.chatMessagesRepository.findOneBy({ id, orderId, senderId });
       if (!earlier) throw new BadRequestException('Invalid message');
       return earlier;
+    }
+  }
+
+  /**
+   * Whether they have the chat open is for the app to know: a phone that was
+   * just put away still looks connected here. Without the words, which would
+   * show on a locked screen.
+   */
+  private async tellReader(order: Order, senderId: string, readerId: string): Promise<void> {
+    try {
+      const sender = await this.ordersRepository.manager.findOneBy(User, { id: senderId });
+      await this.notificationsService.sendToUser(
+        readerId,
+        'New message',
+        `${sender.name} sent you a message about "${order.title}"`,
+        { type: 'CHAT_MESSAGE', orderId: order.id },
+      );
+    } catch (error) {
+      console.error('Could not announce a message:', error.message);
     }
   }
 

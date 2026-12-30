@@ -78,14 +78,15 @@ test('a crowded list, refreshed again and again, stays complete and nearest firs
   const ann = await newcomer(phoneFor('Ann'), location);
   const ben = await newcomer(phoneFor('Ben'), location);
   const titles = Array.from({ length: 30 }, (_, i) => `Chore ${i + 1}`);
-  // Each a bit further north than the one before, posted in a jumbled order
+  // Each a block further north than the one before, posted in a jumbled order
   for (let n = 0; n < 30; n++) {
     const i = (n * 7) % 30;
-    ann.device.location = { ...location, latitude: location.latitude + i * 0.0001 };
+    ann.device.location = { ...location, latitude: location.latitude + i * 0.002 };
     await paidGig(ann, titles[i]);
   }
 
   await ben.tap('Nearby');
+  await ben.tap('10 km');
   for (let i = 0; i < 6; i++) await ben.pullToRefresh();
   await ben.sees('Chore 1');
   expect(await ben.readThrough(/^Chore \d+$/)).toEqual(titles);

@@ -6,7 +6,7 @@
  */
 import fs from 'fs';
 import { database, Network, phoneFor, pushedTo, ServerTrouble, type Phone } from './support';
-import { emailFor, logIn, logOut, newcomer, PASSWORD, somewhere } from './support/people';
+import { accept, chat, emailFor, logIn, logOut, newcomer, openNearbyGig, PASSWORD, postGig, somewhere } from './support/people';
 import { paidGig, setUpPayouts } from './support/seed';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -337,4 +337,33 @@ test('location taken away in Settings while sharing: the switch no longer says i
   await sam.goTo('active');
   for (let i = 0; i < 20; i++) await sam.rest();
   expect(sharing(sam)).toBe(false);
+});
+
+test('a chat message reaches the other phone without its words, and is not shown over the chat itself', async () => {
+  const location = somewhere();
+  const ann = realPhone('Ann', undefined, location);
+  await newcomer(ann, location);
+  const ben = await newcomer(realPhone('Ben', undefined, location), location);
+  const [annsPhone, bensPhone] = [ann.device.pushToken!, ben.device.pushToken!];
+  await until(() => pushedTo(annsPhone).length + pushedTo(bensPhone).length === 2);
+  await postGig(ann, 'Hang the shelves');
+  await openNearbyGig(ben, 'Hang the shelves');
+  await accept(ben);
+  await ben.tap('Chat with Ann');
+  await chat(ben, 'The door code is 4711');
+
+  const news = () => pushesTo(annsPhone).filter((p) => p.data.type === 'CHAT_MESSAGE');
+  await until(() => news().length > 0);
+  expect(news().map((p) => p.body)).toEqual(['Ben sent you a message about "Hang the shelves"']);
+  expect(pushesTo(bensPhone).filter((p) => p.data.type === 'CHAT_MESSAGE')).toEqual([]);
+  const { data } = news()[0];
+  expect(await ann.device.showsNotification(data)).toBe(true);
+
+  ann.device.tapNotification(data.orderId);
+  await ann.tap('Chat with Ben');
+  await ann.sees('The door code is 4711');
+  expect(await ann.device.showsNotification(data)).toBe(false);
+  expect(await ann.device.showsNotification({ ...data, orderId: 'another gig' })).toBe(true);
+  await ann.goBack();
+  expect(await ann.device.showsNotification(data)).toBe(true);
 });

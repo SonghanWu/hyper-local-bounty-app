@@ -8,12 +8,14 @@ import { ChatController } from './chat.controller';
 import { ChatMessage } from './chat-message.entity';
 import { UsersModule } from '../users/users.module';
 import { Order } from '../orders/order.entity';
+import { NotificationsModule } from '../notifications/notifications.module';
 import { RedisModule } from '../redis/redis.module';
 
 @Module({
   imports: [
     TypeOrmModule.forFeature([ChatMessage, Order]),
     UsersModule,
+    NotificationsModule,
     RedisModule,
     JwtModule.registerAsync({
       imports: [ConfigModule],

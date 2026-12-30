@@ -37,15 +37,15 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
   const [isSaving, setIsSaving] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
-  const [notificationRadius, setNotificationRadius] = useState(2000);
+  const [notificationRadius, setNotificationRadius] = useState(0);
   const [currentPassword, setCurrentPassword] = useState('');
   const [newPassword, setNewPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [changingPassword, setChangingPassword] = useState(false);
   /** As last seen on the server. */
-  const saved = useRef({ name: '', notificationRadius: 2000 });
-  /** A change was sent, but the answer never came: the server may have either. */
-  const unsure = useRef(false);
+  const saved = useRef({ name: '', notificationRadius: 0 });
+  /** Changes that were sent, but the answer never came: the server may have either. */
+  const unsure = useRef({ name: false, notificationRadius: false });
   const isLoaded = useRef(false);
   const [blocked, setBlocked] = useState<BlockedPerson[]>([]);
 
@@ -92,7 +92,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
         const before = saved.current;
         const now = { name: user.name, notificationRadius: user.notificationRadius || 2000 };
         saved.current = now;
-        unsure.current = false;
+        unsure.current = { name: false, notificationRadius: false };
         isLoaded.current = true;
         // Whatever is being changed here stays
         setName((name) => (name === before.name ? now.name : name));
@@ -139,8 +139,8 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
     try {
       // Only what was changed here: the rest may be newer on another phone
       const updateData: any = {
-        ...((unsure.current || name.trim() !== saved.current.name) && { name: name.trim() }),
-        ...((unsure.current || notificationRadius !== saved.current.notificationRadius) && { notificationRadius }),
+        ...((unsure.current.name || name.trim() !== saved.current.name) && { name: name.trim() }),
+        ...((unsure.current.notificationRadius || notificationRadius !== saved.current.notificationRadius) && { notificationRadius }),
       };
 
       if (currentPassword && newPassword) {
@@ -151,7 +151,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
       let passwordNews: string | undefined;
       const response = await api.patch('/users/me', updateData).catch(async (error) => {
         if (!isAnswerLost(error)) throw error;
-        unsure.current = true;
+        unsure.current = { name: 'name' in updateData, notificationRadius: 'notificationRadius' in updateData };
         // A new password ends this login, so find out before it does
         if (!updateData.newPassword || !email) throw error;
         if (!(await authApi.accepts({ identifier: email, password: updateData.newPassword }))) throw error;
@@ -174,17 +174,19 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
         const user = response.data.user;
         await AsyncStorage.setItem('user', JSON.stringify(user));
         saved.current = { name: user.name, notificationRadius: user.notificationRadius };
-        unsure.current = false;
-        setName(user.name);
-        setNotificationRadius(user.notificationRadius);
+        unsure.current = { name: false, notificationRadius: false };
+        // Whatever was changed in the meantime stays
+        setName((now) => (now === name ? user.name : now));
+        setNotificationRadius((now) => (now === notificationRadius ? user.notificationRadius : now));
 
         Alert.alert('Changes saved', passwordNews);
 
-        // Clear password fields
-        setCurrentPassword('');
-        setNewPassword('');
-        setConfirmPassword('');
-        setChangingPassword(false);
+        if (updateData.newPassword) {
+          setCurrentPassword('');
+          setNewPassword('');
+          setConfirmPassword('');
+          setChangingPassword(false);
+        }
       }
     } catch (error: any) {
       console.error('Failed to update profile:', error);
