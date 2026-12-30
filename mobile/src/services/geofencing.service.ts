@@ -139,7 +139,8 @@ class GeofencingService {
     if (this.settings.notificationEnabled) {
       await this.sendLocalNotification(
         'You are far from this gig',
-        `"${orderTitle}" - You are ${distanceText} away (max: ${maxText})`
+        `"${orderTitle}" - You are ${distanceText} away (max: ${maxText})`,
+        orderId,
       );
     }
 
@@ -155,13 +156,14 @@ class GeofencingService {
   /**
    * Send local notification
    */
-  private async sendLocalNotification(title: string, body: string) {
+  private async sendLocalNotification(title: string, body: string, orderId: string) {
     try {
       await Notifications.scheduleNotificationAsync({
         content: {
           title,
           body,
           sound: true,
+          data: { orderId },
         },
         trigger: null, // Immediately
       });

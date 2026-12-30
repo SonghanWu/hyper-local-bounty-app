@@ -229,7 +229,7 @@ test.each([
 });
 
 test('a demo account saved by a version that did not know about demo accounts is a practice account again', async () => {
-  const address = `team+review_flow${7 + Math.floor(Math.random() * 3)}@pin-gig.com`;
+  const address = 'team+review_flow16@pin-gig.com';
   const phone = phoneFor('Rae');
   phone.device.location = somewhere();
   await phone.openApp();

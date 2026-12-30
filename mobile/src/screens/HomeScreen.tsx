@@ -6,6 +6,7 @@ import { me } from '../services/me';
 import { TabNavigation } from '../navigation/types';
 import websocketService from '../services/websocket.service';
 import locationService, { UserLocation } from '../services/location.service';
+import notificationService from '../services/notification.service';
 import geofencingService from '../services/geofencing.service';
 import api from '../services/api';
 import { currentLogin } from '../services/login';
@@ -19,7 +20,7 @@ import { followMyGigs } from '../utils/followGig';
 import { formatRelativeTime } from '../utils/dateFormatter';
 import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
 import { Button, Choices, GigRow, Loading, Message } from '../components/ui';
-import { colors, type } from '../theme';
+import { colors, fonts, type } from '../theme';
 import { inWords, isAnswerLost, isLoginExpired, showError } from '../utils/showError';
 import { useReload } from '../utils/useReload';
 import { uuid } from '../utils/uuid';
@@ -57,6 +58,8 @@ export default function HomeScreen({ navigation }: Props) {
   const [isTracking, setIsTracking] = useState(false);
   /** Whether the server may know where they last opened the app. */
   const [wantsAlerts, setWantsAlerts] = useState(true);
+  /** Then no alert can arrive, whatever the switch says. */
+  const [refusesNotifications, setRefusesNotifications] = useState(false);
   const [currentLocation, setCurrentLocation] = useState<UserLocation | null>(null);
   const locationRef = useRef<UserLocation | null>(null);
   // Where the list was searched from; stays put while the phone does
@@ -105,6 +108,7 @@ export default function HomeScreen({ navigation }: Props) {
       if (state !== 'active') return;
       locateAgain();
       followMine();
+      notificationService.isRefused().then(setRefusesNotifications);
     });
 
     return () => {
@@ -188,6 +192,7 @@ export default function HomeScreen({ navigation }: Props) {
 
   /** Rules like the smallest reward; asked again if the app started offline. */
   const loadRules = () => {
+    notificationService.isRefused().then(setRefusesNotifications);
     getPaymentsConfig().then(setPayments).catch(() => {});
     isDemoAccount().then(setIsDemo);
   };
@@ -278,7 +283,7 @@ export default function HomeScreen({ navigation }: Props) {
     }
     if (!location) {
       setIsPosting(false);
-      if (currentLocation) {
+      if (currentLocation && (await locationService.isAllowed())) {
         Alert.alert("Can't find your exact location", 'Move closer to a window or outside, then try again.');
       } else {
         Alert.alert('Location needed', 'Allow location access in Settings, so helpers can find your gig.');
@@ -457,6 +462,11 @@ export default function HomeScreen({ navigation }: Props) {
                 <View style={styles.settingText}>
                   <Text style={type.strong}>Alerts for new gigs</Text>
                   <Text style={type.small}>Near where you last opened PinGig, for 24 hours</Text>
+                  {refusesNotifications && wantsAlerts && (
+                    <Text style={[type.small, styles.link]} accessibilityRole="link" onPress={() => Linking.openSettings()}>
+                      Notifications are turned off. Allow them in Settings.
+                    </Text>
+                  )}
                 </View>
                 <Switch
                   accessibilityLabel="Alerts for new gigs"
@@ -537,6 +547,7 @@ export default function HomeScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
+  link: { fontFamily: fonts.semibold, color: colors.navy, textDecorationLine: 'underline' },
   screen: { flex: 1, backgroundColor: colors.paper },
   header: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16, gap: 14 },
   list: { flex: 1, backgroundColor: colors.white, borderTopWidth: 1, borderTopColor: colors.line },

@@ -22,11 +22,14 @@ function impatient<T extends HttpAgent>(agent: T): T {
   return agent;
 }
 
+/** Each chat message is a request. The library's own 6 make them queue for minutes on a busy evening. */
+const EXPO_REQUESTS_AT_ONCE = 50;
+
 export function expoClient(options: Partial<ExpoClientOptions> = {}): Expo {
   const [http, https] = [impatient(new HttpAgent()), impatient(new HttpsAgent())];
   // node-fetch also takes a function here, which the library's types leave out
   const httpAgent = ((url: URL) => (url.protocol === 'http:' ? http : https)) as unknown as HttpAgent;
-  return new Expo({ httpAgent, ...options });
+  return new Expo({ httpAgent, maxConcurrentRequests: EXPO_REQUESTS_AT_ONCE, ...options });
 }
 
 @Injectable()

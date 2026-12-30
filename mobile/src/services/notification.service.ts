@@ -55,6 +55,14 @@ class NotificationService {
   /** Logged out, for a phone that couldn't store LOGGED_OUT. */
   private toForget: string | null = null;
 
+  /** Whether this person has refused notifications. Not while they still have to be asked. */
+  async isRefused(): Promise<boolean> {
+    return Notifications.getPermissionsAsync().then(
+      ({ status }) => status === 'denied',
+      () => false,
+    );
+  }
+
   /**
    * Back in the app: notifications may have been allowed in Settings meanwhile,
    * or another phone with this account took them over.

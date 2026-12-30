@@ -129,7 +129,7 @@ describe('The database the migrations build', () => {
       ['IDX_orders_requesterId', `SELECT 1 FROM orders WHERE "requesterId" = '${randomUUID()}'`],
       ['IDX_orders_helperId', `SELECT 1 FROM orders WHERE "helperId" = '${randomUUID()}'`],
       ['IDX_orders_payment_intent', `SELECT 1 FROM orders WHERE "paymentIntentId" = 'pi_1'`],
-      ['IDX_chat_messages_orderId', `SELECT 1 FROM chat_messages WHERE "orderId" = '${randomUUID()}'`],
+      ['IDX_chat_messages_order_created', `SELECT 1 FROM chat_messages WHERE "orderId" = '${randomUUID()}'`],
       ['IDX_users_expo_push_token', `SELECT 1 FROM users WHERE "expoPushToken" = 'x'`],
     ];
     const runner = db.createQueryRunner();

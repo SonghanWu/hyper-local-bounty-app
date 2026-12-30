@@ -206,10 +206,14 @@ export default function MapScreen({ navigation }: Props) {
 
   // Android's Back button closes the card before it leaves the map
   const hasCard = nearbyOrders.some((order) => selectedIds.includes(order.id));
+  const hasCardNow = useRef(hasCard);
+  hasCardNow.current = hasCard;
   useFocusEffect(
     useCallback(() => {
       if (!hasCard) return;
       const back = BackHandler.addEventListener('hardwareBackPress', () => {
+        // Gone with its gig just now
+        if (!hasCardNow.current) return false;
         setSelectedIds([]);
         return true;
       });

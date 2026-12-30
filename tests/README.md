@@ -39,9 +39,17 @@ to compare numbers.
 createdb bounty_load                     # then run the migrations with DB_DATABASE=bounty_load
 psql -d bounty_load -f tests/load/seed.sql
 # server: DB_DATABASE=bounty_load NODE_ENV=test RATE_LIMITS=off JWT_SECRET=load PAYMENTS_MODE=stripe STRIPE_FAKE=true
-JWT_SECRET=load node tests/load/load-test.js              # everything
+#         EXPO_BASE_URL=http://127.0.0.1:3999
+JWT_SECRET=load node tests/load/load-test.js              # everything but chatpush
 JWT_SECRET=load SOCKETS=3000 node tests/load/load-test.js location chat
+JWT_SECRET=load SOCKETS=300 node tests/load/load-test.js reconnect
+JWT_SECRET=load SECONDS=30 node tests/load/load-test.js longchat chatpush
 ```
+
+`reconnect` is everyone coming back at once after a deploy, `longchat` opens a chat with 20,000
+messages while others use the app, and `chatpush` checks that pushes keep up with 200 busy chats
+when the push service takes 300 ms. `chatpush` needs the `EXPO_BASE_URL` above; without it the
+server calls the real Expo.
 
 ## Prerequisites
 

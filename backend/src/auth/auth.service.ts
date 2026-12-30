@@ -32,7 +32,7 @@ export class AuthService {
   async register(registerDto: RegisterDto) {
     const { email, phone, password, name } = registerDto;
 
-    this.moderationService.assertClean(name);
+    this.moderationService.assertCleanName(name);
 
     if (!email) {
       throw new BadRequestException('Email is required');
