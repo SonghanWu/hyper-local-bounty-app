@@ -297,7 +297,8 @@ describe('"We review every report within 24 hours"', () => {
     // Everything the server does on its timer
     await (h.orders as any).sweep();
     await sleep(100);
-    expect(h.teamMails('New report')).toHaveLength(1);
+    // Other files leave reports behind that the sweep mails as well
+    expect(h.teamMails('New report').filter((m) => m.text.includes(made.body.report?.id ?? ben.id))).toHaveLength(1);
   });
 });
 
