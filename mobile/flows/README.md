@@ -77,6 +77,8 @@ services. It also fails if the backend logged an error that no screen showed.
 | `half-written` | A new gig or an edit half done: closed and reopened, the app away, no signal or a lost answer on Post and Save, a refused word, location off, the email still unverified |
 | `half-done` | A chat message, a sign-up, a new password or a report half done: refused or unsent messages, one account on two phones, a block, a taken or mistyped address, the app closed before verifying |
 | `neighbourhood-found` | What `neighbourhood` turned up, each as a short fixed story |
+| `many-hands` | One gig through three or four helpers, dropped, cancelled and reopened: old notifications, second phones, open chats, problems and pushes never reach the next helper's gig; an earlier helper can still be blocked |
+| `both-sides` | Two people who each work for the other, over two weeks: buttons, chats, lists, wallets, pushes and deadlines stay with their own gig and role, through blocking, late payout setup and account deletion |
 
 `support/phone.tsx` only does what a person can: tapping something hidden,
 disabled or behind a dialog fails. When a step fails, it prints what was on screen.
