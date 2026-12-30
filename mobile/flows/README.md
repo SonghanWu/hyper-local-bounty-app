@@ -76,7 +76,11 @@ services. It also fails if the backend logged an error that no screen showed.
 | `neighbourhood` | Five people on four phones (two share one and swap logins) post, find, accept, chat, finish, argue, block and look at their money, while signals drop, apps sleep or are killed and answers are slow or lost. Screens are left open while others act. A small model checks the server, pop-ups, open screens, every list and the books; a failing run can be replayed and cut down to the steps that matter |
 | `half-written` | A new gig or an edit half done: closed and reopened, the app away, no signal or a lost answer on Post and Save, a refused word, location off, the email still unverified |
 | `half-done` | A chat message, a sign-up, a new password or a report half done: refused or unsent messages, one account on two phones, a block, a taken or mistyped address, the app closed before verifying |
+| `notifications-on-and-off` | Notification permission refused, allowed late and taken away; registering through a 502 or no signal; a new push address; logging out and in; the "Share my location" switch against what the server then sends |
+| `live-updates` | Screens left open: the server hanging up the live connections or the signal dropping, days in a pocket, both on one gig page, the chat and each tab during a change, a slow answer overtaken by a newer one |
 | `neighbourhood-found` | What `neighbourhood` turned up, each as a short fixed story |
+| `many-hands` | One gig through three or four helpers, dropped, cancelled and reopened: old notifications, second phones, open chats, problems and pushes never reach the next helper's gig; an earlier helper can still be blocked |
+| `both-sides` | Two people who each work for the other, over two weeks: buttons, chats, lists, wallets, pushes and deadlines stay with their own gig and role, through blocking, late payout setup and account deletion |
 
 `support/phone.tsx` only does what a person can: tapping something hidden,
 disabled or behind a dialog fails. When a step fails, it prints what was on screen.
