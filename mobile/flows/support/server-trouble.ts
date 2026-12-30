@@ -93,7 +93,7 @@ export class ServerTrouble {
         return void request.on('end', () => fail(fault.status!));
       }
     }
-    const headers = { ...request.headers, ...(this.from && { 'x-forwarded-for': this.from }) };
+    const headers = { ...request.headers, 'x-forwarded-for': this.from ?? request.socket.remoteAddress };
     const options = { port: this.port, path: request.url, method: request.method, headers };
     const forward = http.request(options, (answer) => {
       if (fault?.status) {

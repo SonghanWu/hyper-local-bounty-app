@@ -91,7 +91,6 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private payoutsDoneFor: string | null = null;
   /** Month whose payout failures the team was already told about. */
   private payoutFailuresReportedFor: string | null = null;
-  private unsentPayoutAlarm: string | null = null;
   /** Settles disputes automatically when configured (see makeDisputeJudge). */
   disputeJudge: DisputeJudge | null = makeDisputeJudge();
   /** What the team was already told about an order, so a retry doesn't mail it again. */
@@ -256,7 +255,6 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
    * first day that one runs.
    */
   private async monthlyHelperPayouts(now = new Date()): Promise<void> {
-    await this.sendPayoutAlarm();
     const month = now.toISOString().slice(0, 7);
     if (this.payoutsDoneFor === month) return;
     const months = this.dataSource.getRepository(MonthlyPayout);
@@ -266,26 +264,22 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       return;
     }
     const { paid, failed } = await this.paymentsService.payOutHelpers(now);
-    if (failed === 0 || late) {
-      await months.upsert({ month }, ['month']);
-      this.payoutsDoneFor = month;
-    }
     if (paid || failed) this.logger.log(`Monthly payouts ${month}: ${paid} paid, ${failed} failed`);
     if (failed && this.payoutFailuresReportedFor !== month) {
-      this.payoutFailuresReportedFor = month;
-      this.unsentPayoutAlarm = `${failed} helper payout(s) failed for ${month}. ${late ? 'Their money stays in their balance until next month.' : 'They are retried on every sweep today and once more tomorrow.'} See the logs for "Monthly payout failed".`;
-      await this.sendPayoutAlarm();
+      try {
+        await this.tellTeam(
+          'Monthly payouts had errors',
+          `${failed} helper payout(s) failed for ${month}. ${late ? 'Their money stays in their balance until next month.' : 'They are retried on every sweep today and once more tomorrow.'} See the logs for "Monthly payout failed".`,
+        );
+        this.payoutFailuresReportedFor = month;
+      } catch (error) {
+        this.logger.error(`Could not mail the team about monthly payouts: ${error.message}`);
+      }
     }
-  }
-
-  /** Kept until it is sent: after the second day nothing would raise it again. */
-  private async sendPayoutAlarm(): Promise<void> {
-    if (!this.unsentPayoutAlarm) return;
-    try {
-      await this.tellTeam('Monthly payouts had errors', this.unsentPayoutAlarm);
-      this.unsentPayoutAlarm = null;
-    } catch (error) {
-      this.logger.error(`Could not mail the team about monthly payouts: ${error.message}`);
+    // As long as the team can't be told, the payouts are tried again too
+    if (failed === 0 || (late && this.payoutFailuresReportedFor === month)) {
+      await months.upsert({ month }, ['month']);
+      this.payoutsDoneFor = month;
     }
   }
 
@@ -980,7 +974,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           }
           break;
         case 'chargeback_won':
-          if (!order.chargebackAt) break;
+          if (!order.chargebackAt) {
+            // The opening may have failed half way, after the helper's share was taken back
+            await this.paymentsService.noteLostReversal(order);
+            if (!order.stripeTransferReversalId) break;
+          }
           if (othersOpen) {
             mail = 'One of the chargebacks on this payment was closed in our favor. Another is still open, so nothing changes yet.';
             break;
@@ -1012,7 +1010,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
               );
             }
           }
-          if (order.stripeTransferReversalId && (order.bankReturnedAt || (await this.paymentsService.isRefunded(order)))) {
+          if (
+            order.stripeTransferReversalId &&
+            !(await this.paymentsService.helperWasRepaid(order)) &&
+            (order.bankReturnedAt || (await this.paymentsService.isRefunded(order)))
+          ) {
             tell(
               order.helperId,
               'PAYMENT_LOST',
@@ -1065,6 +1067,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           order.refundFailedAt = null;
           // Not heard of the payment yet: Stripe may still tell us it succeeded
           if (held || order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT) {
+            if (await this.paymentsService.helperWasPaid(order)) {
+              mail = 'The payment was refunded in Stripe although the helper was already paid. The gig is shown as cancelled.';
+            }
             close(`"${order.title}" has been cancelled and the reward refunded`);
           } else if (order.paymentStatus === OrderPaymentStatus.PAID_OUT) {
             order.returnedAt = new Date();
@@ -1158,7 +1163,15 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /** The bank sent a helper's withdrawal back, most likely because the account is closed. */
   private async handlePayoutReturned(stripeAccountId: string, { id, amount: cents }: { id: string; amount: number }): Promise<void> {
     const helper = await this.usersService.findByStripeAccount(stripeAccountId);
-    if (!helper || !(await this.usersService.noteReturnedPayout(helper.id, id))) return;
+    if (!helper) return;
+    if (helper.deletedAt && helper.returnedPayoutId !== id) {
+      // Nobody else can put it right. If this fails, Stripe sends the event again
+      await this.tellTeam(
+        "A deleted helper's payout was returned",
+        `The bank returned a payout of $${(cents / 100).toFixed(2)} to a helper who has deleted their account. The money is in their Stripe balance and is paid out again on the 1st of next month, which fails again if the bank account is closed.\n\nStripe account: ${stripeAccountId}\nPayout: ${id}`,
+      );
+    }
+    if (!(await this.usersService.noteReturnedPayout(helper.id, id))) return;
     this.logger.warn(`PAYOUT_RETURNED helper=${helper.id} cents=${cents}`);
     const message =
       `Your bank returned your payout of $${(cents / 100).toFixed(2)}. The money is safe in your PinGig balance. ` +

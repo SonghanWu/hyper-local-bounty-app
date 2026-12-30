@@ -361,7 +361,7 @@ afterAll(() => h.stop());
 beforeEach(async () => {
   // The sweeps look at everything, so nothing of an earlier case may remain
   await h.db.query('TRUNCATE users, orders, monthly_payouts CASCADE');
-  Object.assign(orders, { payoutFailuresReportedFor: null, unsentPayoutAlarm: null });
+  Object.assign(orders, { payoutFailuresReportedFor: null });
   orders.reported.clear();
 });
 

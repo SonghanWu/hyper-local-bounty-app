@@ -214,6 +214,17 @@ export class PaymentsService implements OnModuleInit {
     return order.paymentStatus === OrderPaymentStatus.PAID && !!(await this.gw.findTransfer(order.id));
   }
 
+  /** Whether an earlier try to pay the helper again went through, with its answer lost. */
+  async helperWasRepaid(order: Order): Promise<boolean> {
+    return !!order.stripeTransferReversalId && !!(await this.gw.findTransfer(order.id, order.stripeTransferReversalId));
+  }
+
+  /** Notes a share that was taken back although nobody heard Stripe's answer. */
+  async noteLostReversal(order: Order): Promise<void> {
+    if (order.paymentStatus !== OrderPaymentStatus.PAID_OUT || !order.stripeTransferId) return;
+    order.stripeTransferReversalId ??= await this.gw.findReversal(order.stripeTransferId);
+  }
+
   /** Whether the requester has all of the money back on their card, as Stripe sees it now. */
   isRefunded(order: Order): Promise<boolean> {
     return this.gw.isRefunded(order.paymentIntentId);
