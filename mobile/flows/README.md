@@ -97,7 +97,7 @@ map, GPS, push, and iOS's own animations. The rule that a modal gets stuck when
 the payment sheet opens too early is copied from a real iPhone, but layout,
 touch areas and native crashes still need a look on a device.
 | `walked-away` | A button tapped, then on to something else before the server answers: no pop-up about the wrong gig, no payment sheet over other work, nothing typed is lost |
-| `anything-goes` | Seeded random walks on three phones (one Android, one account on two) where the signal, the server, the app, storage, the Keychain, location, the card and the login go wrong between taps; then everything is repaired and phones, server and money are compared (`SEEDS`, `STEPS`) |
+| `anything-goes` | Seeded random walks on three phones (one Android, one account on two) where the signal, the server, the app, storage, the Keychain, location, the card and the login go wrong between taps, load balancer pages appear, killed apps come back as a fresh copy, the map is used, alerts are switched and tabs opened mid-action; then everything is repaired and phones, server and money are compared (`SEEDS`, `STEPS`) |
 | `anything-goes-found` | What `anything-goes` turned up, each as a short fixed story |
 | `android-days` | Whole gigs on Android: the Back button at every moment, walking away before the answer, leaving the app and coming back |
 | `a-day-later` | New-gig alerts for a day after the app was opened, and none after switching them off, logging out or losing permission |
@@ -107,3 +107,5 @@ touch areas and native crashes still need a look on a device.
 | `every-label` | A walker over every screen in long stories: labels for screen readers, amounts, dates, plurals, long names, large text |
 | `swiped-away` | The app closed at the worst moment of every action and opened again: nothing twice, nothing lost without a word |
 | `signal-comes-back` | Opened or used without signal, which returns after seconds, minutes or hours: every screen recovers by itself |
+| `after-the-update` | What older versions left on the phone meets the current app, and the current app meets a server that is one version behind |
+| `told-to-tap` | Every notification the server sends, tapped in every situation: the right page, nothing typed is lost, nobody else's things |

@@ -8,6 +8,7 @@ import { chatDrafts } from './chat-drafts';
 import { unfinishedGig } from './unfinished-gig';
 import { unsentMessages } from './unsent-messages';
 import { loginChanged } from './login';
+import { interruptedEdits } from './interrupted-edits';
 
 const INSTALLED = 'installed';
 
@@ -18,6 +19,7 @@ export async function clearSession() {
   geofencingService.stopAllMonitoring();
   websocketService.disconnect();
   chatDrafts.clear();
+  interruptedEdits.clear();
   // The login first, so whoever closes the app now stays logged out. A storage
   // that is full or fails must not stop the rest
   const steps = [

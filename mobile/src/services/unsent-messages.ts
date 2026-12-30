@@ -8,15 +8,26 @@ interface Unsent {
   text: string;
 }
 
+/** What can be read of it: the stored text may be damaged or from another version of the app. */
+function read(stored: string | null): Unsent[] {
+  try {
+    const all = JSON.parse(stored ?? '[]');
+    return Array.isArray(all) ? all.filter((each) => each?.id && each.orderId && typeof each.text === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
 /** One change at a time, so none undoes another. */
 let last: Promise<unknown> = Promise.resolve();
 
 function change(edit: (messages: Unsent[]) => Unsent[]): Promise<Unsent[]> {
   const next = last.then(async () => {
-    const before: Unsent[] = JSON.parse((await AsyncStorage.getItem(KEY)) ?? '[]');
+    const stored = await AsyncStorage.getItem(KEY);
+    const before = read(stored);
     const after = edit(before);
     if (after.length) await AsyncStorage.setItem(KEY, JSON.stringify(after));
-    else if (before.length) await AsyncStorage.removeItem(KEY);
+    else if (stored) await AsyncStorage.removeItem(KEY);
     return before;
   });
   last = next.catch(() => undefined);

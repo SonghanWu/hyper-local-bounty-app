@@ -22,7 +22,7 @@ export const unfinishedGig = {
   async read(): Promise<UnfinishedGig | null> {
     try {
       const gig = JSON.parse((await AsyncStorage.getItem(KEY)) ?? 'null');
-      return gig && { ...gig, mayHaveArrived: true };
+      return gig?.id && gig.content ? { ...gig, mayHaveArrived: true } : null;
     } catch {
       return null;
     }

@@ -166,15 +166,17 @@ export class NotificationsService {
   private async deliver(messages: ExpoPushMessage[]): Promise<boolean> {
     let all = true;
     for (const chunk of this.expo.chunkPushNotifications(messages)) {
-      await this.deliverTogether(chunk).catch((error) => {
-        all = false;
+      const sent = await this.deliverTogether(chunk).catch((error) => {
         console.error('Error sending push notifications:', error);
+        return false;
       });
+      all &&= sent;
     }
     return all;
   }
 
-  private async deliverTogether(messages: ExpoPushMessage[], isRetry = false): Promise<void> {
+  /** Whether Expo took every one of them. */
+  private async deliverTogether(messages: ExpoPushMessage[], isRetry = false): Promise<boolean> {
     try {
       const tickets = await this.expo.sendPushNotificationsAsync(messages);
       const gone = messages
@@ -185,6 +187,7 @@ export class NotificationsService {
         .map((message) => message.to as string);
       // By token, as they may have a new phone by now
       if (gone.length) await this.usersRepository.update({ expoPushToken: In(gone) }, { expoPushToken: null });
+      return !tickets?.some((ticket) => ticket?.status === 'error');
     } catch (error) {
       if (!isRetry && [502, 503].includes(error.statusCode)) {
         await new Promise((resolve) => setTimeout(resolve, TRY_AGAIN_MS));
@@ -195,6 +198,7 @@ export class NotificationsService {
       for (const part of this.takeApart(messages, error)) {
         await this.deliverTogether(part).catch((e) => console.error('Error sending push notifications:', e));
       }
+      return false;
     }
   }
 

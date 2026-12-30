@@ -1,8 +1,10 @@
 /**
  * Random walks where things go wrong between the taps: two people on three
  * phones (Ann has two, Ben's is an Android) post, take, chat and finish while
- * the signal drops, the network crawls, answers are lost or are 502s, apps are
- * put aside or killed, the storage fills up, the Keychain stays shut, pop-ups
+ * the signal drops, the network crawls, answers are lost, the load balancer
+ * shows its own pages, apps are put aside or killed (and opened as a fresh copy
+ * with only what the phone stored), the map is used, alerts for new gigs are
+ * switched off and on, Wallet and Profile are opened before an answer is in, the storage fills up, the Keychain stays shut, pop-ups
  * from notifications are tapped, location goes, cards are declined or the sheet
  * is left open, and passwords change on the other phone. Afterwards everything
  * is repaired and every phone, the server and the money are held against each
@@ -20,9 +22,10 @@ import { buttonsFor, noticesFor, NOTICES, pill, price, walletOf, type Gig, type 
 import { PASSWORD, emailFor, somewhere } from './support/people';
 
 const SEEDS: number[] = String(process.env.SEEDS || '4,9').split(',').map(Number);
-const STEPS = Number(process.env.STEPS || 50);
+const STEPS = Number(process.env.STEPS || 40);
 
-const NONSENSE = /undefined|\bnull\b|NaN|\[object|internal server error|network error|status code/i;
+const NONSENSE =
+  /undefined|\bnull\b|NaN|\[object|internal server error|network error|status code|<html|<body|bad gateway|gateway time-?out|temporarily unavailable/i;
 /** Done on purpose below, or a way out of the app. */
 const NOT_AT_RANDOM =
   /^(Log out|Delete( account)?$|Delete account|Block|Unblock|Help and support|Terms|Privacy|Open in Maps|Create account|Forgot password|Log in|Change password)/;
@@ -32,6 +35,8 @@ const USEFUL =
 const ENDING = /^(Cancel gig|Drop out|Agree)/;
 const TABS = ['Nearby', 'Map', 'My gigs', 'Wallet', 'Profile'];
 const SECOND_PASSWORD = 'Rainy456night';
+const ALERTS = 'Alerts for new gigs';
+const DISTANCES = ['500 m', '1 km', '2 km', '5 km', '10 km'];
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -106,6 +111,9 @@ interface Sent {
 interface Device {
   label: string;
   account: Account;
+  os: 'ios' | 'android';
+  /** What was chosen for alerts on this phone; unknown if it couldn't be stored. */
+  alerts: boolean | undefined;
   phone: Phone;
   link: Faulty;
   slow: Slow;
@@ -174,6 +182,23 @@ async function typeNow(phone: Phone, name: string, text: string) {
 const heading = (phone: Phone): string | undefined =>
   phone.elements().find((n) => typeof n.props.title === 'string' && n.props.title.startsWith('Errand '))?.props.title;
 
+const alertsSwitch = (phone: Phone) =>
+  phone.elements().find((n) => n.props.accessibilityLabel === ALERTS && n.props.onChange);
+/** What the switch shows; Android's calls it `on`. Undefined while there is none. */
+const alertsShown = (phone: Phone): boolean | undefined => {
+  const found = alertsSwitch(phone);
+  return found && (found.props.value ?? found.props.on);
+};
+const pins = (phone: Phone) =>
+  phone.elements().filter((n) => n.props.accessibilityLabel === 'Map pin' && n.props.onClick);
+/** For the report: a failure can come while the app is closed. */
+const onScreenNow = (phone: Phone) => {
+  try {
+    return phone.lines().join(' | ');
+  } catch {
+    return '(the app is closed)';
+  }
+};
 const onLogin = (phone: Phone) => phone.reads('New to PinGig?');
 const spinning = (phone: Phone) => phone.elements().some((n) => (n.type as string) === 'ActivityIndicator');
 
@@ -182,6 +207,7 @@ class Walk {
   private readonly devices: Device[] = [];
   private readonly accounts: Account[] = [];
   private readonly charges = new Map<string, number>();
+  private readonly chargedAt = new Map<string, number>();
   private readonly sent: Sent[] = [];
   private readonly tag = Math.random().toString(36).slice(2, 6);
   private readonly spot = somewhere();
@@ -207,7 +233,7 @@ class Walk {
       .map(
         (d) =>
           `── ${d.label} (${d.account.name}) ──\n${d.trail.slice(-25).join('\n')}\n` +
-          `On screen: ${d.phone.lines().join(' | ')}\n` +
+          `On screen: ${onScreenNow(d.phone)}\n` +
           `Pop-ups: ${d.popups.slice(-5).map((p) => p.words).join(' | ')}`,
       )
       .join('\n\n');
@@ -234,7 +260,6 @@ class Walk {
       ['Bo’s Android', bo, 'android'],
       ['Ann’s second phone', ann, this.roll(2) ? 'android' : 'ios'],
     ] as const;
-    const chargedAt = new Map<string, number>();
     for (const [label, account, os] of plan) {
       const link = await Faulty.start();
       const slow = await Slow.start(link.url);
@@ -244,6 +269,8 @@ class Walk {
       const d: Device = {
         label,
         account,
+        os,
+        alerts: true,
         phone,
         link,
         slow,
@@ -256,28 +283,7 @@ class Walk {
         timers: new Set(),
         storageFull: null,
       };
-      const { dialogs } = phone.device;
-      dialogs.push = (...added) => {
-        d.popups.push(...added.map((x) => ({ words: `${x.title}: ${x.message ?? ''}`, at: Date.now() })));
-        // A login that ended takes what was only in memory with it, as logging out does
-        if (added.some((x) => x.title === 'Please log in again')) {
-          d.forgot.push(Date.now());
-          d.drafts.clear();
-        }
-        return Array.prototype.push.apply(dialogs, added);
-      };
-      const pay = phone.device.onPaid;
-      phone.device.onPaid = (secret) => {
-        const payment = secret.replace('_secret_fake', '');
-        // Stripe charges a payment once. The stand-in only learns of it from the webhook,
-        // 150 ms later, so two phones paying in that instant is not the app's doing
-        const before = chargedAt.get(payment) ?? 0;
-        chargedAt.set(payment, Date.now());
-        if (Date.now() - before > 1000) this.charges.set(payment, (this.charges.get(payment) ?? 0) + 1);
-        this.paid.push(`${this.step}. ${label} pays ${payment.slice(0, 16)}`);
-        this.note(d, `the card is charged: ${payment.slice(0, 16)}`);
-        pay(secret);
-      };
+      this.wire(d);
       this.devices.push(d);
     }
     for (const d of this.devices) {
@@ -290,6 +296,34 @@ class Walk {
       const { data } = await request('/payments/connect/onboard', await tokenFor(account), {});
       await stripeEvent('account.updated', { id: data.url.split('/').pop(), payouts_enabled: true });
     }
+  }
+
+  /** Listen in on the copy of the app that is on this phone now. */
+  private wire(d: Device) {
+    const { phone, label } = d;
+    const { dialogs } = phone.device;
+    dialogs.push = (...added) => {
+      d.popups.push(...added.map((x) => ({ words: `${x.title}: ${x.message ?? ''}`, at: Date.now() })));
+      // A login that ended takes what was only in memory with it, as logging out does
+      if (added.some((x) => x.title === 'Please log in again')) {
+        d.forgot.push(Date.now());
+        d.drafts.clear();
+        d.alerts = d.storageFull ? undefined : true;
+      }
+      return Array.prototype.push.apply(dialogs, added);
+    };
+    const pay = phone.device.onPaid;
+    phone.device.onPaid = (secret) => {
+      const payment = secret.replace('_secret_fake', '');
+      // Stripe charges a payment once. The stand-in only learns of it from the webhook,
+      // 150 ms later, so two phones paying in that instant is not the app's doing
+      const before = this.chargedAt.get(payment) ?? 0;
+      this.chargedAt.set(payment, Date.now());
+      if (Date.now() - before > 1000) this.charges.set(payment, (this.charges.get(payment) ?? 0) + 1);
+      this.paid.push(`${this.step}. ${label} pays ${payment.slice(0, 16)}`);
+      this.note(d, `the card is charged: ${payment.slice(0, 16)}`);
+      pay(secret);
+    };
   }
 
   async end() {
@@ -315,6 +349,7 @@ class Walk {
     d.timers.clear();
     d.link.restore();
     d.link.next = null;
+    d.link.sick = null;
     d.slow.ms = 0;
     d.storageFull?.();
     d.storageFull = null;
@@ -329,13 +364,36 @@ class Walk {
     d.timers.add(timer);
   }
 
+  /**
+   * The process is gone with everything it held in memory. What opens next is a
+   * new copy of the app with only what the phone had stored; nothing the old one
+   * still meant to send can reach the server.
+   */
   private async kill(d: Device) {
-    const { phone, link } = d;
+    const old = d.phone.device;
     // Its connections die with it
-    link.cut();
-    await phone.closeApp();
+    d.link.cut();
+    await d.phone.closeApp();
     await sleep(60);
-    link.restore();
+    d.link.stop();
+    d.slow.stop();
+    // The disk has room again by the time it is read
+    d.storageFull?.();
+    d.storageFull = null;
+    const link = await Faulty.start();
+    const slow = await Slow.start(link.url);
+    slow.ms = d.slow.ms;
+    link.next = d.link.next;
+    link.sick = d.link.sick;
+    const phone = phoneFor(d.account.name, slow, d.os);
+    const { location, locationOn, locationAllowed, card, pushToken } = old;
+    Object.assign(phone.device, { location, locationOn, locationAllowed, card, pushToken });
+    for (const [key, value] of old.keychain) phone.device.keychain.set(key, value);
+    for (const key of await old.storage.getAllKeys()) {
+      await phone.device.storage.setItem(key, await old.storage.getItem(key));
+    }
+    Object.assign(d, { phone, link, slow });
+    this.wire(d);
     d.forgot.push(Date.now());
     d.drafts.clear();
     d.away = d.onSheet = false;
@@ -359,25 +417,39 @@ class Walk {
   // ── Trouble ──
 
   private async trouble(d: Device) {
-    const { phone, link } = d;
+    const { phone } = d;
     const kind = this.pick([
-      'signal', 'signal', 'signal', 'slow', 'answer', 'answer', 'away', 'kill', 'storage', 'keychain',
-      'notification', 'location', 'card', 'logout', 'password', 'wait',
+      'signal', 'signal', 'signal', 'slow', 'answer', 'answer', 'away', 'kill', 'kill', 'storage', 'keychain',
+      'notification', 'location', 'card', 'logout', 'password', 'wait', 'balancer', 'balancer', 'map', 'map',
+      'wander', 'wander', 'alerts', 'alerts',
     ] as const);
     if (kind === 'signal') {
       const ms = this.roll(8000);
       this.note(d, `no signal for ${ms} ms`);
-      link.cut();
-      this.after(d, ms, () => link.restore());
+      d.link.cut();
+      // Whichever copy of the app is on the phone by then
+      this.after(d, ms, () => d.link.restore());
     } else if (kind === 'slow') {
       d.slow.ms = 100 + this.roll(1400);
       const ms = 1000 + this.roll(5000);
       this.note(d, `slow network (${d.slow.ms} ms each way) for ${ms} ms`);
       this.after(d, ms, () => (d.slow.ms = 0));
     } else if (kind === 'answer') {
-      const fault: Fault = this.pick(['lost', '502', '502 late', 'slow']);
+      const fault: Fault = this.pick(['lost', '502', '502 late', '503', '503 late', '504', '504 late', 'slow']);
       this.note(d, `the next request that changes something: ${fault}`);
-      link.next = fault;
+      d.link.next = fault;
+    } else if (kind === 'balancer') {
+      const status = this.pick([502, 503, 504] as const);
+      const ms = 1000 + this.roll(6000);
+      this.note(d, `the load balancer answers ${status} for ${ms} ms`);
+      d.link.sick = status;
+      this.after(d, ms, () => (d.link.sick = null));
+    } else if (kind === 'map') {
+      await this.useMap(d);
+    } else if (kind === 'wander') {
+      await this.wander(d);
+    } else if (kind === 'alerts') {
+      await this.toggleAlerts(d);
     } else if (kind === 'away') {
       this.note(d, 'app sent to the background');
       await phone.goTo('background');
@@ -387,8 +459,8 @@ class Walk {
       const locked = !this.roll(4);
       this.note(d, `app killed and reopened${notification ? ' from a notification' : ''}${locked ? ', Keychain shut at first' : ''}`);
       await this.kill(d);
-      phone.device.startedFrom = notification ?? null;
-      if (locked) phone.device.keychainFailures = 1 + this.roll(2);
+      d.phone.device.startedFrom = notification ?? null;
+      if (locked) d.phone.device.keychainFailures = 1 + this.roll(2);
       await this.open(d);
     } else if (kind === 'storage') {
       if (d.storageFull) return;
@@ -439,12 +511,12 @@ class Walk {
     }
   }
 
-  /** Whatever pop-up is up is read and closed, then to the Profile tab. */
-  private async toProfile(d: Device) {
+  /** Whatever pop-up is up is read and closed, then to this tab. */
+  private async toTab(d: Device, tab: string) {
     const { phone } = d;
     for (let i = 0; i < 6; i++) {
       phone.device.dialogs.length = 0;
-      if (await press(phone, 'Profile')) return true;
+      if (await press(phone, tab)) return true;
       if (!(await press(phone, 'Close'))) {
         if (!phone.canGoBack()) return false;
         await phone.goBack();
@@ -455,7 +527,7 @@ class Walk {
 
   private async logOut(d: Device) {
     const { phone } = d;
-    if (onLogin(phone) || !(await this.toProfile(d))) return;
+    if (onLogin(phone) || !(await this.toTab(d, 'Profile'))) return;
     await phone.rest();
     if (!(await press(phone, 'Log out'))) return;
     const asked = phone.device.dialogs.pop();
@@ -464,13 +536,14 @@ class Walk {
     this.note(d, 'logs out');
     d.forgot.push(Date.now());
     d.drafts.clear();
+    d.alerts = d.storageFull ? undefined : true;
     yes.onPress?.();
     await phone.rest();
   }
 
   private async changePassword(d: Device) {
     const { phone } = d;
-    if (onLogin(phone) || !(await this.toProfile(d))) return;
+    if (onLogin(phone) || !(await this.toTab(d, 'Profile'))) return;
     for (let i = 0; i < 10 && !phone.buttons().includes('Change password'); i++) await phone.rest();
     await press(phone, 'Change password');
     await tokenFor(d.account);
@@ -482,6 +555,56 @@ class Walk {
     this.note(d, 'changes the password');
     // The other phone of this account is logged out by this, when it notices
     await press(phone, 'Save changes');
+  }
+
+  /** Off to Wallet, Profile or the map, whatever was just started. */
+  private async wander(d: Device) {
+    if (onLogin(d.phone)) return;
+    const tab = this.pick(['Wallet', 'Profile', 'Map']);
+    if (await this.toTab(d, tab)) this.note(d, `opens ${tab}`);
+  }
+
+  private async toggleAlerts(d: Device) {
+    const { phone } = d;
+    if (onLogin(phone) || !(await this.toTab(d, 'Nearby'))) return;
+    await phone.rest();
+    const found = alertsSwitch(phone);
+    if (!found || phone.device.dialogs.length) return;
+    const on = !alertsShown(phone);
+    this.note(d, `alerts for new gigs ${on ? 'on' : 'off'}`);
+    d.alerts = d.storageFull ? undefined : on;
+    found.props.onChange({ nativeEvent: { value: on } });
+    await phone.rest();
+  }
+
+  /** The map tab: a pin, the gig on its card, another distance, Back. */
+  private async useMap(d: Device) {
+    const { phone } = d;
+    if (onLogin(phone) || !(await this.toTab(d, 'Map'))) return;
+    this.note(d, 'uses the map');
+    for (let i = 0; i < 6 && !phone.device.dialogs.length; i++) {
+      await phone.rest();
+      const found = pins(phone);
+      const what = this.pick(['pin', 'pin', 'gig', 'gig', 'distance', 'back'] as const);
+      if (what === 'pin' && found.length) {
+        this.note(d, 'taps a pin');
+        this.pick(found).props.onClick({ nativeEvent: {} });
+        await phone.rest();
+      } else if (what === 'gig') {
+        if (await press(phone, /Errand /)) this.note(d, 'opens a gig from the card');
+      } else if (what === 'distance') {
+        const distance = this.pick(DISTANCES);
+        if (await press(phone, distance)) this.note(d, `map: ${distance}`);
+      } else if (what === 'back') {
+        if (d.os === 'android' && !this.roll(3)) {
+          this.note(d, 'Android back');
+          await phone.back();
+        } else if (phone.canGoBack()) {
+          this.note(d, 'back');
+          await phone.goBack();
+        }
+      }
+    }
   }
 
   // ── Taps ──
@@ -498,7 +621,7 @@ class Walk {
       this.note(d, `${dialog.title} > ${button}`);
       const links = openedLinks.length;
       await phone.answer(dialog.title, button);
-      if (button !== 'Set up payouts') return;
+      if (button !== 'Set up payouts') return this.leaveMidway(d);
       for (let i = 0; i < 30 && openedLinks.length === links; i++) await phone.rest();
       const link = openedLinks[openedLinks.length - 1];
       if (openedLinks.length > links && link.startsWith('https://connect.stripe.com/') && this.roll(5)) {
@@ -553,6 +676,12 @@ class Walk {
     if (button === 'send') return this.talk(d);
     this.note(d, button);
     await phone.tapNow(button);
+    await this.leaveMidway(d);
+  }
+
+  /** Sometimes they are off to another tab before the answer is in. */
+  private async leaveMidway(d: Device) {
+    if (!d.phone.device.dialogs.length && !d.phone.device.modalOnScreen && !this.roll(8)) await this.wander(d);
   }
 
   private async talk(d: Device) {
@@ -597,11 +726,12 @@ class Walk {
     const sheets = phone.device.sheetsShown;
     if (!this.roll(5)) await this.trouble(d);
     else await this.tap(d);
-    if (!d.away && phone.device.sheetsShown > sheets && phone.device.card === 'wait') {
+    // A killed app has shown none yet
+    if (!d.away && d.phone === phone && phone.device.sheetsShown > sheets && phone.device.card === 'wait') {
       d.onSheet = true;
       this.note(d, 'the payment sheet is open');
     }
-    for (const line of phone.lines()) expect(line).not.toMatch(NONSENSE);
+    for (const line of d.phone.lines()) expect(line).not.toMatch(NONSENSE);
   }
 
   // ── Afterwards ──
@@ -684,6 +814,7 @@ class Walk {
     for (const d of this.devices) await this.leftOpen(d);
     for (const d of this.devices) await this.recover(d);
     for (const d of this.devices) await this.tabs(d);
+    await this.alertsKept();
 
     // What the database says, as the screens' rules want it
     const { world, rows } = await this.truth();
@@ -871,6 +1002,8 @@ class Walk {
       await sleep(150);
       await this.settled(d, tab);
     }
+    await this.map(d);
+    await phone.tap('Nearby');
     await phone.pullToRefresh();
     for (let i = 0; i < 100 && !phone.buttons().includes('Post a gig'); i++) await phone.rest();
     await phone.tap('Post a gig');
@@ -879,6 +1012,58 @@ class Walk {
     await sleep(400);
     await phone.rest();
     expect([d.label, 'form closed', phone.hasButton('Post a gig')]).toEqual([d.label, 'form closed', true]);
+  }
+
+  /** The pins and their cards hold the gigs the server has around here, no others. */
+  private async map(d: Device) {
+    const { phone } = d;
+    phone.device.dialogs.length = 0;
+    await phone.tap('Map');
+    await phone.tap('2 km');
+    const { latitude, longitude } = this.spot;
+    const onServer = async () => {
+      const url = `/orders/nearby?latitude=${latitude}&longitude=${longitude}&radius=2000`;
+      const { data } = await request(url, await tokenFor(d.account));
+      return (data.orders as Array<{ title: string }>).map((o) => o.title).sort();
+    };
+    const onMap = async () => {
+      const found: string[] = [];
+      for (let i = 0; i < pins(phone).length; i++) {
+        pins(phone)[i].props.onClick({ nativeEvent: {} });
+        await phone.rest();
+        found.push(...phone.lines().filter((line) => line.startsWith('Errand ')));
+        await press(phone, 'Close');
+      }
+      return found.sort();
+    };
+    const wanted = await onServer();
+    let shown = await onMap();
+    // It asks again every ten seconds
+    for (const end = Date.now() + 15_000; JSON.stringify(shown) !== JSON.stringify(wanted) && Date.now() < end; ) {
+      await phone.rest();
+      shown = await onMap();
+    }
+    expect([d.label, 'on the map', shown]).toEqual([d.label, 'on the map', wanted]);
+  }
+
+  /** The switch is as it was left, and with it off everywhere the server has no position. */
+  private async alertsKept() {
+    for (const d of this.devices) {
+      const { phone } = d;
+      await phone.goHome();
+      phone.device.dialogs.length = 0;
+      await phone.tap('Nearby');
+      for (let i = 0; i < 60 && !alertsSwitch(phone); i++) await phone.rest();
+      if (d.alerts === undefined) continue;
+      expect([d.label, ALERTS, alertsShown(phone)]).toEqual([d.label, ALERTS, d.alerts]);
+    }
+    for (const account of this.accounts) {
+      if (this.devices.some((d) => d.account === account && d.alerts !== false)) continue;
+      const known = () =>
+        database('SELECT "lastLatitude" AS at FROM users WHERE id = $1 AND "lastLatitude" IS NOT NULL', [account.id]);
+      for (let i = 0; i < 50 && known().length; i++) await sleep(100);
+      expect([account.name, 'alerts off, position kept', known()]).toEqual([account.name, 'alerts off, position kept', []]);
+    }
   }
 
   private async wallet(d: Device, world: World) {

@@ -724,6 +724,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         heading="Edit gig"
         submitLabel="Save changes"
         busy={isProcessing}
+        gigId={order.id}
         initial={order}
         rewardLocked={isPaidOrder}
         note={order.status === 'CANCELLED' ? 'Saving opens this gig again for helpers.' : undefined}

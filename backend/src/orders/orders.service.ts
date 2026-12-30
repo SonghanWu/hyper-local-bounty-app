@@ -53,8 +53,8 @@ const AI_CLAIM_MS = 30 * 60 * 1000;
 /** Between two pieces of news in unsentTeamMail. */
 /** How long Stripe waits for push and mail before it gets its answer */
 const NEWS_WAIT_MS = 2000;
-/** Stripe waits longer than this for an answer. */
-const RETURNED_PAYOUT_WAIT_MS = 8000;
+/** Stripe waits longer than this for an answer, and without one it sends the news again. */
+const RETURNED_PAYOUT_WAIT_MS = 4000;
 /** For everything that keeps failing: a reminder to the team this often. */
 const REMIND_TEAM = '7 days';
 const NEXT_NEWS = '\n\n=====\n\n';
@@ -1218,7 +1218,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         .then(() => void (told = true))
         .catch((error) => this.logger.error(`Payout email failed: ${error.message}`));
     await atMost(RETURNED_PAYOUT_WAIT_MS, Promise.all([push, mail]));
-    if (!told) throw new Error('Could not tell the helper about a returned payout');
+    // Fails the webhook, so Stripe sends it again
+    if (!told) throw new ConflictException('The helper could not be told yet');
   }
 
   private tellTeam(subject: string, text: string): Promise<void> {

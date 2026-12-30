@@ -34,7 +34,7 @@ const Stack = createNativeStackNavigator<RootStackParamList>();
 export default function App() {
   const navigationRef = useNavigationContainerRef<RootStackParamList>();
   // A tapped notification waits here until the app has finished starting
-  const tappedOrder = useRef<string | null>(null);
+  const tapped = useRef<{ orderId: string } | 'Wallet' | null>(null);
   const handledTap = useRef<string | null>(null);
   const notificationListener = useRef<any>(null);
   const responseListener = useRef<any>(null);
@@ -59,26 +59,31 @@ export default function App() {
 
   const handleReady = () => {
     if (endedTooEarly.current) sendToLogin();
-    else openTappedOrder();
+    else openWhatWasTapped();
   };
 
   const openTapped = (response: Notifications.NotificationResponse | null) => {
     const { identifier, content } = response?.notification.request ?? {};
     if (!identifier || identifier === handledTap.current) return;
     handledTap.current = identifier;
-    if (typeof content?.data?.orderId !== 'string') return;
-    tappedOrder.current = content.data.orderId;
-    openTappedOrder();
+    const { orderId, type } = content?.data ?? {};
+    if (typeof orderId === 'string') tapped.current = { orderId };
+    // "Open Wallet and check your bank details"
+    else if (type === 'PAYOUT_RETURNED') tapped.current = 'Wallet';
+    else return;
+    openWhatWasTapped();
   };
 
-  const openTappedOrder = () => {
-    const orderId = tappedOrder.current;
-    if (!orderId || !navigationRef.isReady()) return;
-    tappedOrder.current = null;
+  const openWhatWasTapped = () => {
+    const target = tapped.current;
+    if (!target || !navigationRef.isReady()) return;
+    tapped.current = null;
     // pop: back to an open gig page rather than a second one on top.
     // Not from the sign-in screens: there is nobody to show it to
-    if (navigationRef.getRootState().routes[0].name === 'Home') {
-      navigationRef.navigate('OrderDetail', { orderId, tappedAt: Date.now() }, { pop: true });
+    if (navigationRef.getRootState().routes[0].name !== 'Home') return;
+    if (target === 'Wallet') navigationRef.navigate('Home', { screen: 'Wallet' }, { pop: true });
+    else {
+      navigationRef.navigate('OrderDetail', { ...target, tappedAt: Date.now() }, { pop: true });
     }
   };
 

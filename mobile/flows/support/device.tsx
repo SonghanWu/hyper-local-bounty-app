@@ -23,6 +23,9 @@ export interface Dialog {
   cancelable?: boolean;
 }
 
+/** The gig a notification is about, or all of its data. */
+export type Tapped = string | Record<string, unknown>;
+
 export interface DeviceState {
   os: 'ios' | 'android';
   /** Android stops asking after a second refusal. */
@@ -67,9 +70,9 @@ export interface DeviceState {
   /** Expo hands the token out only once this resolves, as on a slow network. */
   pushTokenHeld: Promise<void> | null;
   /** The gig of the notification whose tap started the app. */
-  startedFrom: string | null;
+  startedFrom: Tapped | null;
   /** Tap a notification while the app is running. */
-  tapNotification: (orderId: string) => void;
+  tapNotification: (what: Tapped) => void;
   /** Whether a notification that arrives while the app is on screen is shown. */
   showsNotification: (data: object) => Promise<boolean>;
   /** The Keychain's entries, and the app's AsyncStorage (its methods are jest.fn). */
@@ -194,8 +197,8 @@ jest.mock('expo-notifications', () => {
   const { device } = require('./device-state');
   const permission = async () => ({ status: device.notificationsAllowed ? 'granted' : 'denied' });
   let taps = 0;
-  const tapOn = (orderId: string) => ({
-    notification: { request: { identifier: `tap-${++taps}`, content: { data: { orderId } } } },
+  const tapOn = (what: string | object) => ({
+    notification: { request: { identifier: `tap-${++taps}`, content: { data: typeof what === 'string' ? { orderId: what } : what } } },
   });
   return {
     setNotificationHandler: ({ handleNotification }: any) => {
@@ -214,7 +217,7 @@ jest.mock('expo-notifications', () => {
     getLastNotificationResponse: () => (device.startedFrom ? tapOn(device.startedFrom) : null),
     addNotificationReceivedListener: () => ({ remove: () => undefined }),
     addNotificationResponseReceivedListener: (onTap: (response: unknown) => void) => {
-      device.tapNotification = (orderId: string) => onTap(tapOn(orderId));
+      device.tapNotification = (what: Tapped) => onTap(tapOn(what));
       return { remove: () => undefined };
     },
   };
