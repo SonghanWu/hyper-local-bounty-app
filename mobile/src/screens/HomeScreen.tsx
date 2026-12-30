@@ -304,7 +304,7 @@ export default function HomeScreen({ navigation }: Props) {
 
         await closePostForm();
         if (createdOrder.paymentStatus === 'REQUIRES_PAYMENT') {
-          const result = await payForOrder(createdOrder.id);
+          const result = await payForOrder(createdOrder.id, navigation.isFocused);
           if (result === 'paid') {
             Alert.alert('Gig posted', 'Payment received. Your gig is now visible to helpers nearby.');
           } else if (result === 'confirming') {
@@ -312,7 +312,7 @@ export default function HomeScreen({ navigation }: Props) {
           } else {
             Alert.alert(
               'Payment needed',
-              'Your gig is saved but hidden until you pay. Open it from My gigs to finish paying.',
+              `"${createdOrder.title}" is saved but hidden until you pay. Open it from My gigs to finish paying.`,
             );
           }
         } else {

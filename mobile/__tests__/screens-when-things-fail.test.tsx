@@ -123,7 +123,7 @@ const OK: Record<string, unknown> = {
 };
 const works: Answer = (config) => answer(200, OK[config.url!])(config);
 
-const navigation: any = { navigate: jest.fn(), goBack: jest.fn(), reset: jest.fn(), setOptions: jest.fn() };
+const navigation: any = { navigate: jest.fn(), goBack: jest.fn(), isFocused: () => true, reset: jest.fn(), setOptions: jest.fn() };
 let alert: jest.SpyInstance;
 beforeEach(async () => {
   jest.clearAllMocks();

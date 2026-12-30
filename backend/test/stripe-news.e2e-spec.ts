@@ -124,7 +124,7 @@ function likeStripe() {
     const t = truths.get(pi)!;
     const left = t.cents - returnedByRefunds(t);
     if (intent(pi).status !== 'succeeded' || !left || !refundable(t)) throw stripeError('StripeInvalidRequestError');
-    stripe.refunds.push({ paymentIntentId: pi, orderId });
+    stripe.refunds.push({ id: `re_${pi}`, paymentIntentId: pi, orderId });
     made.set(orderId, refund(t, left, true));
     return made.get(orderId)!;
   });

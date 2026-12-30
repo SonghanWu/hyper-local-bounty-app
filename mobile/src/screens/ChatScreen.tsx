@@ -87,7 +87,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
             showSafetyMenu({
               people: [...(otherUser ? [otherUser] : []), ...earlier.filter(({ id }) => id !== otherUser?.id)],
               orderId,
-              onBlocked: () => navigation.goBack(),
+              onBlocked: () => navigation.isFocused() && navigation.goBack(),
             })
           }
           accessibilityLabel="Report or block"

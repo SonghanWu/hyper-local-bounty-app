@@ -75,7 +75,7 @@ async function waitUntilPaid(orderId: string): Promise<boolean> {
 }
 
 /** Show Stripe's PaymentSheet for an unpaid order. */
-export async function payForOrder(orderId: string): Promise<PayResult> {
+export async function payForOrder(orderId: string, isStillThere: () => boolean): Promise<PayResult> {
   const login = currentLogin();
   try {
     const { data } = await api.post(`/payments/orders/${orderId}/payment-sheet`);
@@ -93,8 +93,8 @@ export async function payForOrder(orderId: string): Promise<PayResult> {
     await ifStillOn(login, undefined);
     if (init.error) throw new Error(init.error.message);
 
-    // They have gone on to write something else: the gig keeps its Pay button
-    if (await formSheet.isInTheWay()) return 'canceled';
+    // They have gone on to something else: the gig keeps its Pay button
+    if ((await formSheet.isInTheWay()) || !isStillThere()) return 'canceled';
     const { error } = await presentPaymentSheet();
     if (!error) {
       if (await waitUntilPaid(orderId)) return 'paid';
@@ -125,7 +125,8 @@ export async function startPayoutOnboarding(): Promise<void> {
   openingPayoutSetup = currentLogin();
   try {
     const { data } = await api.post('/payments/connect/onboard');
-    await Linking.openURL(data.url);
+    // Not over something they have started to write meanwhile
+    if (!(await formSheet.isInTheWay())) await Linking.openURL(data.url);
   } catch (e: any) {
     showError('Could not open payout setup', e);
   } finally {
