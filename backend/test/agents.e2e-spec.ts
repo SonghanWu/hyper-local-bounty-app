@@ -229,9 +229,24 @@ describe('limits', () => {
     expect(await write()).toBe(400);
     await h.orders.acceptOrder(id, helper.id);
     expect([await write(), await write(), await write(), await write()]).toEqual([200, 200, 200, 400]);
+    // The owner writing in between is no answer from the helper
+    await h.say(await h.order(id), owner, 'Thanks for doing this!');
+    expect(await write()).toBe(400);
     await h.say(await h.order(id), helper, 'Five minutes.');
     expect(await write('Send me your passport')).toBe(400);
     expect(await write()).toBe(200);
+  });
+
+  it('counts messages sent at the same time', async () => {
+    const [owner, helper] = [await h.user('Owner'), await h.user('Helper')];
+    const { key } = await connect(owner);
+    const { id } = (await draft(key)).body.gig;
+    await pay(owner, id);
+    await h.orders.acceptOrder(id, helper.id);
+    const write = () => h.http('POST', `/agent/gigs/${id}/messages`, { token: key, body: { message: 'Hello?' } });
+    for (let round = 0; round < 4; round++) await Promise.all(Array.from({ length: 6 }, write));
+    const r = await h.http('GET', `/agent/gigs/${id}`, { token: key });
+    expect(r.body.gig.messages).toHaveLength(3);
   });
 
   it('has room for five agents', async () => {

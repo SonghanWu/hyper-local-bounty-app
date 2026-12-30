@@ -186,17 +186,23 @@ export class AgentsService {
     if (order.status !== OrderStatus.ACCEPTED) {
       throw new BadRequestException('You can only write to the helper while they work on the gig.');
     }
-    const history = await this.chat.getMessages(id, agent.userId);
-    const latest = history.filter((m) => m.createdAt >= order.acceptedAt).slice(-MAX_UNANSWERED_MESSAGES);
-    if (
-      latest.length === MAX_UNANSWERED_MESSAGES &&
-      latest.every((m) => m.senderId === agent.userId && m.message.startsWith(AGENT_PREFIX))
-    ) {
-      throw new BadRequestException(
-        `You sent ${MAX_UNANSWERED_MESSAGES} messages without an answer. The helper is busy: wait until they reply.`,
+    await this.dataSource.transaction(async (manager) => {
+      // One at a time, so that several at once can't get past the limit
+      const [{ mine }] = await manager.query(
+        `SELECT pg_try_advisory_xact_lock(hashtext('agent-message'), hashtext($1)) AS mine`,
+        [id],
       );
-    }
-    await this.chatGateway.post(id, agent.userId, AGENT_PREFIX + message);
+      if (!mine) throw new ConflictException('Your last message is still being sent. Try again in a moment.');
+      const history = (await this.chat.getMessages(id, agent.userId)).filter((m) => m.createdAt >= order.acceptedAt);
+      const lastReply = history.map((m) => m.senderId !== agent.userId).lastIndexOf(true);
+      const unanswered = history.slice(lastReply + 1).filter((m) => m.message.startsWith(AGENT_PREFIX));
+      if (unanswered.length >= MAX_UNANSWERED_MESSAGES) {
+        throw new BadRequestException(
+          `You sent ${MAX_UNANSWERED_MESSAGES} messages without an answer. The helper is busy: wait until they reply.`,
+        );
+      }
+      await this.chatGateway.post(id, agent.userId, AGENT_PREFIX + message);
+    });
     return this.getGig(agent, id);
   }
 
