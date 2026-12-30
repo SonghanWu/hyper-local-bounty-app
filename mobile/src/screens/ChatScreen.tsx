@@ -7,7 +7,7 @@ import { Bubble, GiftedChat, IMessage, LinkMatcher, Send } from 'react-native-gi
 import { io, Socket } from 'socket.io-client';
 import { API_BASE_URL } from '../../config/api.config';
 import api, { authApi } from '../services/api';
-import { socketAuth } from '../services/websocket.service';
+import websocketService, { socketAuth } from '../services/websocket.service';
 import { chatDrafts } from '../services/chat-drafts';
 import { ChatOutbox } from '../services/chat-outbox';
 import { currentLogin } from '../services/login';
@@ -115,6 +115,28 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       if (!closed) addMessages(response.data.messages);
     };
 
+    /** The other person in this chat, for the report / block menu. */
+    let myId = '';
+    const findOther = async () => {
+      try {
+        const orderResponse = await api.get(`/orders/${orderId}`);
+        const order = orderResponse.data.order ?? orderResponse.data;
+        const other = order.requester?.id === myId ? order.helper : order.requester;
+        if (!closed && other?.id) setOtherUser({ id: other.id, name: other.name });
+      } catch (e) {
+        console.warn('Could not load order for chat menu', e);
+      }
+    };
+    // Someone else may have taken over while this chat is open
+    const handleOrderUpdate = (data: any) => {
+      if (myId && data?.orderId === orderId) findOther();
+    };
+    const handleConnect = () => {
+      if (myId) findOther();
+    };
+    websocketService.on('order_accepted', handleOrderUpdate);
+    websocketService.on('connect', handleConnect);
+
     const initialize = async () => {
       setLoading(true);
       setFailed(false);
@@ -128,15 +150,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         setUserName(currentUser.name);
         await loadHistory();
 
-        // Find the other person in this chat for the report / block menu
-        try {
-          const orderResponse = await api.get(`/orders/${orderId}`);
-          const order = orderResponse.data.order ?? orderResponse.data;
-          const other = order.requester?.id === currentUser.id ? order.helper : order.requester;
-          if (other?.id) setOtherUser({ id: other.id, name: other.name });
-        } catch (e) {
-          console.warn('Could not load order for chat menu', e);
-        }
+        myId = currentUser.id;
+        await findOther();
         if (closed) return;
 
         chatSocket = io(`${API_BASE_URL}/chat`, {
@@ -202,6 +217,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     return () => {
       closed = true;
       clearTimeout(retry);
+      websocketService.off('order_accepted', handleOrderUpdate);
+      websocketService.off('connect', handleConnect);
       // Messages on their way still get there, and still report a failure
       const leave = () => {
         chatSocket?.disconnect();

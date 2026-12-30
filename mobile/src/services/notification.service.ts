@@ -4,6 +4,7 @@ import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 import api, { authApi } from './api';
+import { currentLogin } from './login';
 
 /**
  * Configure how notifications are handled when the app is in the foreground
@@ -81,6 +82,7 @@ class NotificationService {
    * Register for push notifications and save token to backend
    */
   async registerForPushNotifications(): Promise<string | null> {
+    const login = currentLogin();
     // Check if running on physical device
     if (!Device.isDevice) {
       console.log('Push notifications only work on physical devices');
@@ -126,7 +128,7 @@ class NotificationService {
       }
 
       // Save token to backend (only if we got a token)
-      if (this.expoPushToken) {
+      if (this.expoPushToken && login === currentLogin() && (await authApi.getToken())) {
         await this.savePushTokenToBackend(this.expoPushToken);
       }
 

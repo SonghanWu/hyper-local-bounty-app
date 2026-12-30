@@ -6,7 +6,8 @@ import net, { type AddressInfo, type Socket } from 'net';
 export type Fault =
   | 'lost' // done by the server, but the answer never arrives
   | '502' // a gateway page, nothing done
-  | '502 late'; // a gateway page after the server did it
+  | '502 late' // a gateway page after the server did it
+  | 'slow'; // done and answered, but only after a few seconds
 
 export class Faulty {
   next: Fault | null = null;
@@ -16,6 +17,7 @@ export class Faulty {
   private inFlight = 0;
   private lastRequest = 0;
   private live = 0;
+  private polls = 0;
   private readonly links = new Set<Socket>();
   private readonly pairs = new Map<Socket, Socket>();
   private readonly server = http.createServer((request, response) => this.handle(request, response));
@@ -58,8 +60,10 @@ export class Faulty {
 
   /** The app's live connection is up. */
   get listening() {
-    return this.live > 0;
+    // A websocket that failed once leaves the app on long polling, which works as well
+    return this.live > 0 || this.polls > 0;
   }
+
 
   private get port() {
     return Number(new URL(process.env.FLOW_URL!).port);
@@ -73,6 +77,10 @@ export class Faulty {
 
   private handle(request: http.IncomingMessage, response: http.ServerResponse) {
     if (this.down) return void request.socket.destroy();
+    if (request.method === 'GET' && /^\/socket\.io\/.*[?&]sid=/.test(request.url!)) {
+      this.polls += 1;
+      response.on('close', () => (this.polls -= 1));
+    }
     // The live connection's long polls stay open for as long as the app does
     if (!request.url!.startsWith('/socket.io')) {
       this.inFlight += 1;
@@ -96,6 +104,12 @@ export class Faulty {
     }
     const options = { port: this.port, path: request.url, method: request.method, headers: request.headers };
     const forward = http.request(options, (answer) => {
+      if (fault === 'slow') {
+        return void setTimeout(() => {
+          response.writeHead(answer.statusCode!, answer.headers);
+          answer.pipe(response);
+        }, 2500);
+      }
       if (fault) {
         answer.resume();
         return void answer.on('end', () => (fault === 'lost' ? request.socket.destroy() : badGateway()));

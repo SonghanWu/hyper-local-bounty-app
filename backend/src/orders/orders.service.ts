@@ -8,7 +8,7 @@ import {
   OnModuleDestroy,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, EntityManager, IsNull, LessThanOrEqual, Not } from 'typeorm';
+import { Repository, DataSource, EntityManager, In, IsNull, LessThanOrEqual, Not } from 'typeorm';
 import { Order, OrderPaymentStatus, OrderStatus } from './order.entity';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
@@ -41,6 +41,8 @@ import {
 
 /** The closest tasks are enough for a list or a map, and keep a busy area fast. */
 const MAX_NEARBY_ORDERS = 200;
+/** Of someone's finished gigs, the latest are sent to the app. */
+const MAX_CLOSED_ORDERS = 800;
 /** How long a helper has to answer a cancellation before it goes through. */
 export const CANCEL_RESPONSE_MS = 48 * 60 * 60 * 1000;
 /** How long a requester has to confirm or dispute finished work before it is paid. */
@@ -83,6 +85,7 @@ interface OrderUpdate {
 export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(OrdersService.name);
   private sweepTimer?: NodeJS.Timeout;
+  private sweeping = false;
   /** Month (YYYY-MM) whose helper payouts this server finished without errors. */
   private payoutsDoneFor: string | null = null;
   /** Month whose payout failures the team was already told about. */
@@ -115,16 +118,24 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   onApplicationBootstrap() {
-    this.sweepTimer = setInterval(
-      () =>
-        this.expireCancelRequests()
-          .then(() => this.payUnansweredOrders())
-          .then(() => this.monthlyHelperPayouts())
-          .then(() => this.settleDisputes())
-          .then(() => this.retryTeamMails())
-          .catch((error) => this.logger.error(`Order deadline sweep failed: ${error.message}`)),
-      CANCEL_SWEEP_MS,
-    );
+    this.sweepTimer = setInterval(() => this.sweep(), CANCEL_SWEEP_MS);
+  }
+
+  private async sweep(): Promise<void> {
+    // A payday can take longer than the time to the next run
+    if (this.sweeping) return;
+    this.sweeping = true;
+    try {
+      await this.expireCancelRequests();
+      await this.payUnansweredOrders();
+      await this.monthlyHelperPayouts();
+      await this.settleDisputes();
+      await this.retryTeamMails();
+    } catch (error) {
+      this.logger.error(`Order deadline sweep failed: ${error.message}`);
+    } finally {
+      this.sweeping = false;
+    }
   }
 
   /**
@@ -517,11 +528,21 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   async findOrdersByUser(userId: string): Promise<Order[]> {
-    return await this.ordersRepository.find({
-      where: [{ requesterId: userId }, { helperId: userId }],
-      relations: ['requester', 'helper'],
-      order: { createdAt: 'DESC' },
-    });
+    const mine = (statuses: OrderStatus[], take?: number) =>
+      this.ordersRepository.find({
+        where: [
+          { requesterId: userId, status: In(statuses) },
+          { helperId: userId, status: In(statuses) },
+        ],
+        relations: ['requester', 'helper'],
+        order: { createdAt: 'DESC' },
+        take,
+      });
+    const [open, closed] = await Promise.all([
+      mine([OrderStatus.PENDING, OrderStatus.ACCEPTED]),
+      mine([OrderStatus.COMPLETED, OrderStatus.CANCELLED], MAX_CLOSED_ORDERS),
+    ]);
+    return [...open, ...closed].sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
   }
 
   async acceptOrder(orderId: string, helperId: string, seen: AcceptOrderDto = {}): Promise<Order> {
@@ -981,6 +1002,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           mail = 'Part of the payment was refunded in Stripe. The app still uses the full reward for this order.';
           break;
         case 'refund_failed':
+          // Stripe can report it more than once
+          if (order.refundFailedAt) return;
           order.refundFailedAt = new Date();
           order.returnedAt = null;
           mail = "The refund did not reach the requester's card. Arrange another way to return the money.";
@@ -1034,7 +1057,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   async retryTeamMails(): Promise<void> {
-    const orders = await this.ordersRepository.find({ where: { unsentTeamMail: Not(IsNull()) }, take: 20 });
+    const orders = await this.ordersRepository.find({ where: { unsentTeamMail: Not(IsNull()) }, order: { id: 'ASC' }, take: 20 });
     for (const { id } of orders) await this.sendUnsentTeamMail(id);
   }
 

@@ -115,7 +115,8 @@ export class Deployment {
     if (errors.length) throw new Error(`The backend logged errors:\n${errors.slice(0, 20).join('\n')}`);
   }
 
-  private drop() {
+  /** Every phone's connections break, and the server carries on. */
+  drop() {
     for (const link of this.links) link.destroy();
   }
 

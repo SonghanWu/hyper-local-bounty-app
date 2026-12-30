@@ -100,7 +100,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         followGig(response.data.order, userId);
       }
     } catch (error: any) {
-      if (shownId.current !== orderId) return;
+      if (shownId.current !== orderId || !onScreen.current) return;
       const gone = error.response?.status === 404;
       // Said once, even if the gig was being loaded twice
       if (gone) shownId.current = '';
