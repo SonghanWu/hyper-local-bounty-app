@@ -134,6 +134,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     const loadHistory = async () => {
       const response = await api.get(`/chat/${orderId}/messages`);
       if (!closed) addMessages(response.data.messages);
+      return response.data.messages as Array<{ id: string }>;
     };
 
     /** The other person in this chat, for the report / block menu. */
@@ -177,7 +178,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         if (closed) return;
         setUserId(currentUser.id);
         setUserName(currentUser.name);
-        await loadHistory();
+        const history = await loadHistory();
 
         myId = currentUser.id;
         await findOther();
@@ -193,6 +194,13 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         // tries are too long for someone who is waiting to talk
         chatSocket.io.reconnectionDelayMax(CHATTING_RECONNECT_MS);
         outbox.current = new ChatOutbox(chatSocket, orderId);
+        // The app was closed before these got through: theirs to send again, or not
+        outbox.current.leftBehind().then((left) => {
+          if (login !== currentLogin()) return;
+          for (const { id, text } of left) {
+            if (!history.some((message) => message.id === id)) returnToDraft(orderId, text);
+          }
+        });
 
         // Also after every reconnection: join again and catch up on what was missed
         const join = () => {

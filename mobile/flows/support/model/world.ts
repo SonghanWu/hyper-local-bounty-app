@@ -219,7 +219,9 @@ export function chargebackWon(g: Gig): Name[] {
 export function chargebackLost(g: Gig): Name[] {
   g.onHold = false;
   if (g.money === 'PAID_OUT') g.gotBack = true;
-  return g.money === 'PAID' ? returned(g) : [];
+  if (g.money === 'PAID') return returned(g);
+  // A helper whose share was taken back hears that it stays taken
+  return g.takenBack ? [g.helper!] : [];
 }
 
 export function dashboardRefund(g: Gig): Name[] {

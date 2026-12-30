@@ -53,6 +53,10 @@ const AI_CLAIM_MS = 30 * 60 * 1000;
 /** Between two pieces of news in unsentTeamMail. */
 /** How long Stripe waits for push and mail before it gets its answer */
 const NEWS_WAIT_MS = 2000;
+/** Stripe waits longer than this for an answer, and without one it sends the news again. */
+const RETURNED_PAYOUT_WAIT_MS = 4000;
+/** For everything that keeps failing: a reminder to the team this often. */
+const REMIND_TEAM = '7 days';
 const NEXT_NEWS = '\n\n=====\n\n';
 const CANCEL_SWEEP_MS = Number(process.env.CANCEL_SWEEP_SECONDS ?? 600) * 1000;
 /** How long both sides get to explain in the chat before the automatic review. */
@@ -89,12 +93,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private sweeping = false;
   /** Month (YYYY-MM) whose helper payouts this server finished without errors. */
   private payoutsDoneFor: string | null = null;
-  /** Month whose payout failures the team was already told about. */
-  private payoutFailuresReportedFor: string | null = null;
   /** Settles disputes automatically when configured (see makeDisputeJudge). */
   disputeJudge: DisputeJudge | null = makeDisputeJudge();
-  /** What the team was already told about an order, so a retry doesn't mail it again. */
-  private readonly reported = new Set<string>();
 
   constructor(
     @InjectRepository(Order)
@@ -265,19 +265,24 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     }
     const { paid, failed } = await this.paymentsService.payOutHelpers(now);
     if (paid || failed) this.logger.log(`Monthly payouts ${month}: ${paid} paid, ${failed} failed`);
-    if (failed && this.payoutFailuresReportedFor !== month) {
+    let told = false;
+    if (failed) {
       try {
-        await this.tellTeam(
-          'Monthly payouts had errors',
-          `${failed} helper payout(s) failed for ${month}. ${late ? 'Their money stays in their balance until next month.' : 'They are retried on every sweep today and once more tomorrow.'} See the logs for "Monthly payout failed".`,
-        );
-        this.payoutFailuresReportedFor = month;
+        // If the mail fails, the claim is undone too
+        await this.dataSource.transaction(async (manager) => {
+          if (!(await this.claimNotice(manager, `payouts ${month}`))) return;
+          await this.tellTeam(
+            'Monthly payouts had errors',
+            `${failed} helper payout(s) failed for ${month}. ${late ? 'Their money stays in their balance until next month.' : 'They are retried on every sweep today and once more tomorrow.'} See the logs for "Monthly payout failed".`,
+          );
+        });
+        told = true;
       } catch (error) {
         this.logger.error(`Could not mail the team about monthly payouts: ${error.message}`);
       }
     }
     // As long as the team can't be told, the payouts are tried again too
-    if (failed === 0 || (late && this.payoutFailuresReportedFor === month)) {
+    if (failed === 0 || (late && told)) {
       await months.upsert({ month }, ['month']);
       this.payoutsDoneFor = month;
     }
@@ -1114,17 +1119,27 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
+  /** Whether nobody told the team yet, or not for a while. Two servers can't both get a yes. */
+  private async claimNotice(manager: EntityManager, key: string): Promise<boolean> {
+    const claimed = await manager.query(
+      `INSERT INTO team_notices (key) VALUES ($1)
+       ON CONFLICT (key) DO UPDATE SET "createdAt" = now() WHERE team_notices."createdAt" < now() - $2::interval
+       RETURNING key`,
+      [key, REMIND_TEAM],
+    );
+    return claimed.length > 0;
+  }
+
   /** Tell the team of something that keeps failing. Saved first, so it still arrives if mail is down now. */
   private async reportOnce(id: string, subject: string, text: string): Promise<void> {
-    const key = `${id} ${subject}`;
     try {
-      if (!this.reported.has(key)) {
-        await this.ordersRepository.query(
+      await this.dataSource.transaction(async (manager) => {
+        if (!(await this.claimNotice(manager, `${id} ${subject}`))) return;
+        await manager.query(
           `UPDATE orders SET "unsentTeamMail" = CONCAT("unsentTeamMail" || $2, $3::text) WHERE id = $1`,
           [id, NEXT_NEWS, `${subject}\n\n${text}\n\nOrder: ${id}`],
         );
-        this.reported.add(key);
-      }
+      });
       await atMost(NEWS_WAIT_MS, this.sendUnsentTeamMail(id), (e) => this.logger.error(`Team mail for ${id} failed: ${e.message}`));
     } catch (error) {
       this.logger.error(`Could not report order ${id} to the team: ${error.message}`);
@@ -1160,31 +1175,51 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     for (const { id } of orders) await this.sendUnsentTeamMail(id);
   }
 
-  /** The bank sent a helper's withdrawal back, most likely because the account is closed. */
-  private async handlePayoutReturned(stripeAccountId: string, { id, amount: cents }: { id: string; amount: number }): Promise<void> {
-    const helper = await this.usersService.findByStripeAccount(stripeAccountId);
-    if (!helper) return;
-    if (helper.deletedAt && helper.returnedPayoutId !== id) {
-      // Nobody else can put it right. If this fails, Stripe sends the event again
-      await this.tellTeam(
-        "A deleted helper's payout was returned",
-        `The bank returned a payout of $${(cents / 100).toFixed(2)} to a helper who has deleted their account. The money is in their Stripe balance and is paid out again on the 1st of next month, which fails again if the bank account is closed.\n\nStripe account: ${stripeAccountId}\nPayout: ${id}`,
-      );
-    }
-    if (!(await this.usersService.noteReturnedPayout(helper.id, id))) return;
-    this.logger.warn(`PAYOUT_RETURNED helper=${helper.id} cents=${cents}`);
+  /**
+   * The bank sent a helper's withdrawal back, most likely because the account is
+   * closed. Nothing else says so, so an error here makes Stripe send it again
+   * until somebody was told.
+   */
+  private async handlePayoutReturned(stripeAccountId: string, payout: { id: string; amount: number }): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      // The same event can reach two servers at once
+      await manager.query(`SELECT pg_advisory_xact_lock(hashtext('payout-returned'), hashtext($1))`, [payout.id]);
+      const helper = await this.usersService.findByStripeAccount(stripeAccountId);
+      if (!helper || (await this.usersService.knowsReturnedPayout(helper.id, payout.id))) return;
+      this.logger.warn(`PAYOUT_RETURNED helper=${helper.id} cents=${payout.amount}`);
+      const amount = `$${(payout.amount / 100).toFixed(2)}`;
+      if (helper.deletedAt) {
+        await this.tellTeam(
+          "A deleted helper's payout was returned",
+          `The bank returned a payout of ${amount} to a helper who has deleted their account. The money is in their Stripe balance and is paid out again on the 1st of next month, which fails again if the bank account is closed.\n\nStripe account: ${stripeAccountId}\nPayout: ${payout.id}`,
+        );
+      } else {
+        await this.tellOfReturnedPayout(helper, amount);
+      }
+      await this.usersService.noteReturnedPayout(helper.id, payout.id);
+    });
+  }
+
+  private async tellOfReturnedPayout(helper: User, amount: string): Promise<void> {
     const message =
-      `Your bank returned your payout of $${(cents / 100).toFixed(2)}. The money is safe in your PinGig balance. ` +
+      `Your bank returned your payout of ${amount}. The money is safe in your PinGig balance. ` +
       'Open Wallet and check your bank details; we pay it out again on the 1st of next month.';
-    await atMost(NEWS_WAIT_MS, Promise.all([
-      this.notificationsService
-        .sendToUser(helper.id, 'Payout returned', message, { type: 'PAYOUT_RETURNED' })
-        .catch((error) => this.logger.error(`Payout push failed: ${error.message}`)),
+    let told = false;
+    const push = this.notificationsService
+      .sendToUser(helper.id, 'Payout returned', message, { type: 'PAYOUT_RETURNED' })
+      .then((sent) => {
+        if (sent !== false) told = true;
+      })
+      .catch((error) => this.logger.error(`Payout push failed: ${error.message}`));
+    const mail =
       helper.email &&
-        this.mailService
-          .send(helper.email, 'Your PinGig payout was returned', `Hi ${helper.name},\n\n${message}`)
-          .catch((error) => this.logger.error(`Payout email failed: ${error.message}`)),
-    ]));
+      this.mailService
+        .send(helper.email, 'Your PinGig payout was returned', `Hi ${helper.name},\n\n${message}`)
+        .then(() => void (told = true))
+        .catch((error) => this.logger.error(`Payout email failed: ${error.message}`));
+    await atMost(RETURNED_PAYOUT_WAIT_MS, Promise.all([push, mail]));
+    // Fails the webhook, so Stripe sends it again
+    if (!told) throw new ConflictException('The helper could not be told yet');
   }
 
   private tellTeam(subject: string, text: string): Promise<void> {

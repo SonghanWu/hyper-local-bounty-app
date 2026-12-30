@@ -124,8 +124,7 @@ const payday = (day: string) => {
 };
 /** A new process remembers nothing. */
 const restart = () => {
-  Object.assign(orders, { payoutsDoneFor: null, payoutFailuresReportedFor: null });
-  orders.reported.clear();
+  Object.assign(orders, { payoutsDoneFor: null });
 };
 
 type Who = 'ann' | 'ben';
@@ -343,7 +342,7 @@ beforeAll(async () => {
 });
 afterAll(() => h.stop());
 beforeEach(async () => {
-  await h.db.query('TRUNCATE users, orders, monthly_payouts CASCADE');
+  await h.db.query('TRUNCATE users, orders, monthly_payouts, team_notices CASCADE');
   (h.get(MailService).send as jest.Mock).mockImplementation(sendMail);
   restart();
 });

@@ -60,6 +60,10 @@ export class UsersService {
     return affected > 0;
   }
 
+  knowsReturnedPayout(userId: string, payoutId: string): Promise<boolean> {
+    return this.usersRepository.existsBy({ id: userId, returnedPayoutId: payoutId });
+  }
+
   async findByStripeAccount(stripeAccountId: string): Promise<User | null> {
     return this.usersRepository.findOne({ where: { stripeAccountId } });
   }
