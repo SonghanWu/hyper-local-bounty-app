@@ -130,7 +130,7 @@ describe('Automatic payment after 72 hours', () => {
 
 describe('Chargeback after the helper was paid', () => {
   const bank = (order: { paymentIntentId: string }, type: string, extra = {}) =>
-    h.webhook(type, { payment_intent: order.paymentIntentId, ...extra });
+    h.webhook(type, { id: `dp_${order.paymentIntentId}`, payment_intent: order.paymentIntentId, ...extra });
   const reversalsFor = (order: { id: string }) =>
     h.stripe.reversals.filter((r) => r.orderId === order.id);
 
@@ -150,8 +150,9 @@ describe('Chargeback after the helper was paid', () => {
   it('repays the helper each time, if the bank opens a second chargeback', async () => {
     const order = await h.completedOrder(requester, helper);
     for (const round of [1, 2]) {
-      await bank(order, 'charge.dispute.created');
-      await bank(order, 'charge.dispute.closed', { status: 'won' });
+      const id = `dp_${round}_${order.id}`;
+      await bank(order, 'charge.dispute.created', { id });
+      await bank(order, 'charge.dispute.closed', { id, status: 'won' });
       expect(reversalsFor(order)).toHaveLength(round);
       expect(h.transfersFor(order)).toHaveLength(1 + round);
     }

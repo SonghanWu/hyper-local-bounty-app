@@ -61,6 +61,7 @@ describe('Real money', () => {
     /** The card was charged but Stripe's webhook hasn't arrived. */
     late: boolean;
     chargeback: 'none' | 'open' | 'won' | 'lost';
+    disputeId?: string;
     /** A lost chargeback sent the money back to the requester's bank. */
     bankReturned: boolean;
   }
@@ -178,8 +179,9 @@ describe('Real money', () => {
       const add = (weight: number, run: () => Promise<unknown>) => list.push([weight, run]);
       const chargeback = async () => {
         gig.chargeback = 'open';
+        gig.disputeId = `dp_${gig.id}_${Math.floor(r.next() * 1e9)}`;
         note(`bank opens a chargeback on #${i}`);
-        await deliver(gig, 'charge.dispute.created', { payment_intent: o.paymentIntentId });
+        await deliver(gig, 'charge.dispute.created', { id: gig.disputeId, payment_intent: o.paymentIntentId });
       };
 
       if (gig.late) {
@@ -267,7 +269,7 @@ describe('Real money', () => {
           gig.chargeback = status as 'won' | 'lost';
           if (status === 'lost' && o.paymentStatus === 'PAID') gig.bankReturned = true;
           note(`bank closes the chargeback on #${i}: ${status}`);
-          await deliver(gig, 'charge.dispute.closed', { payment_intent: o.paymentIntentId, status });
+          await deliver(gig, 'charge.dispute.closed', { id: gig.disputeId, payment_intent: o.paymentIntentId, status });
         });
       }
       return list;

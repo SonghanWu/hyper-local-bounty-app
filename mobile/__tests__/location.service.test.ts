@@ -5,9 +5,12 @@ jest.mock('expo-location', () => ({
   Accuracy: { High: 4 },
   getCurrentPositionAsync: jest.fn(),
   getLastKnownPositionAsync: jest.fn(),
+  requestForegroundPermissionsAsync: jest.fn(),
+  watchPositionAsync: jest.fn(),
 }));
-jest.mock('../src/services/websocket.service', () => ({ __esModule: true, default: {} }));
-jest.mock('../src/services/geofencing.service', () => ({ __esModule: true, default: {} }));
+const mockSocket = { updateLocation: jest.fn(), getConnectionStatus: jest.fn(), on: jest.fn(), off: jest.fn() };
+jest.mock('../src/services/websocket.service', () => ({ __esModule: true, default: mockSocket }));
+jest.mock('../src/services/geofencing.service', () => ({ __esModule: true, default: { checkLocation: jest.fn(), seenAt: jest.fn() } }));
 
 const gps = Location.getCurrentPositionAsync as jest.Mock;
 const lastKnown = Location.getLastKnownPositionAsync as jest.Mock;
@@ -74,4 +77,73 @@ it('measures distances', () => {
   const here = { latitude: 40.8075, longitude: -73.9626 };
   expect(distanceBetween(here, here)).toBe(0);
   expect(distanceBetween(here, { ...here, latitude: 41.8075 })).toBeCloseTo(111195, -1);
+});
+
+describe('sharing the location', () => {
+  let move: (location: object) => void;
+  const remove = jest.fn();
+  const sent = () => mockSocket.updateLocation.mock.calls.map(([latitude]) => latitude);
+  const pass = (ms: number) => jest.advanceTimersByTimeAsync(ms);
+
+  beforeEach(async () => {
+    jest.useFakeTimers();
+    jest.spyOn(console, 'log').mockImplementation(() => {});
+    (Location.requestForegroundPermissionsAsync as jest.Mock).mockResolvedValue({ status: 'granted' });
+    (Location.watchPositionAsync as jest.Mock).mockImplementation(async (_options, callback) => {
+      move = callback;
+      return { remove };
+    });
+    mockSocket.updateLocation.mockResolvedValue(true);
+    mockSocket.getConnectionStatus.mockReturnValue(true);
+    await service.startTracking();
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('sends one position every five seconds, and the newest is never lost', async () => {
+    move(at(40.1));
+    await pass(1000);
+    move(at(40.2));
+    move(at(40.3));
+    await pass(3900);
+    expect(sent()).toEqual([40.1]);
+    await pass(200);
+    expect(sent()).toEqual([40.1, 40.3]);
+  });
+
+  it('repeats the position of a phone that lies still before the server forgets it', async () => {
+    move(at(40.1));
+    await pass(29 * 60_000);
+    expect(sent()).toEqual([40.1, 40.1, 40.1]);
+  });
+
+  it('sends the position again on a new connection, which starts without one', async () => {
+    move(at(40.1));
+    await pass(6000);
+    const [, handleConnect] = mockSocket.on.mock.calls.find(([event]) => event === 'connect')!;
+    handleConnect();
+    await pass(0);
+    expect(sent()).toEqual([40.1, 40.1]);
+  });
+
+  it('tries again when the server did not take it, but waits for the connection when there is none', async () => {
+    mockSocket.updateLocation.mockResolvedValueOnce(false);
+    move(at(40.1));
+    await pass(5000);
+    expect(sent()).toEqual([40.1, 40.1]);
+    mockSocket.updateLocation.mockResolvedValue(false);
+    mockSocket.getConnectionStatus.mockReturnValue(false);
+    move(at(40.2));
+    await pass(60_000);
+    expect(sent()).toEqual([40.1, 40.1, 40.2]);
+  });
+
+  it('sends nothing more once switched off', async () => {
+    move(at(40.1));
+    await pass(1000);
+    move(at(40.2));
+    await service.stopTracking();
+    await pass(60 * 60_000);
+    expect(sent()).toEqual([40.1]);
+    expect(mockSocket.off).toHaveBeenCalledWith('connect', expect.any(Function));
+  });
 });

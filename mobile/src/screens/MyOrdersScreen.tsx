@@ -7,6 +7,7 @@ import api from '../services/api';
 import { formatTimestamp } from '../utils/dateFormatter';
 import { useReload } from '../utils/useReload';
 import { followGig } from '../utils/followGig';
+import { isConfirming } from '../services/payments';
 import geofencingService from '../services/geofencing.service';
 import { Button, Choices, GigRow, Loading, Message } from '../components/ui';
 import { colors, type } from '../theme';
@@ -149,6 +150,7 @@ export default function MyOrdersScreen({ navigation }: Props) {
             gig={{ ...item, description: undefined }}
             meta={describe(item)}
             showStatus
+            confirming={isConfirming(item.id)}
             onPress={() => navigation.navigate('OrderDetail', { orderId: item.id })}
           />
         )}

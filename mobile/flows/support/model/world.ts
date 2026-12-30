@@ -22,6 +22,8 @@ export interface Gig {
   onHold: boolean;
   /** The helper's share is taken back for a chargeback. */
   takenBack: boolean;
+  /** The requester got the money back although the helper had been paid */
+  gotBack: boolean;
   /** Oldest first. `mine` is false for what an earlier helper's time left behind. */
   chat: Array<{ from: Name; text: string; mine: boolean }>;
 }
@@ -146,8 +148,8 @@ export function noticesFor(g: Gig, who: Name): string[] {
   const shown = [
     g.onHold,
     g.disputed,
-    g.done && !g.disputed && who === g.by,
-    g.done && !g.disputed && who !== g.by,
+    g.done && !g.disputed && !g.onHold && who === g.by,
+    g.done && !g.disputed && !g.onHold && who !== g.by,
     g.declined,
     cancelPending(g),
   ];
@@ -170,7 +172,7 @@ export function walletOf(w: World, who: Name): string[] {
       }
       if (g.by !== who || !['PAID', 'PAID_OUT', 'REFUNDED'].includes(g.money)) return [];
       const paid = `Paid: ${g.title} −$${g.reward.toFixed(2)}`;
-      return g.money === 'REFUNDED' ? [`Refunded: ${g.title} +$${g.reward.toFixed(2)}`, paid] : [paid];
+      return g.money === 'REFUNDED' || g.gotBack ? [`Refunded: ${g.title} +$${g.reward.toFixed(2)}`, paid] : [paid];
     })
     .sort();
 }
@@ -209,16 +211,19 @@ export function chargebackOpened(g: Gig): Name[] {
 export function chargebackWon(g: Gig): Name[] {
   const told = g.status === 'ACCEPTED' || g.takenBack;
   g.onHold = false;
-  g.takenBack = false;
+  // Not paid again with money the requester has back
+  if (!g.gotBack) g.takenBack = false;
   return told ? [g.helper!] : [];
 }
 
 export function chargebackLost(g: Gig): Name[] {
   g.onHold = false;
+  if (g.money === 'PAID_OUT') g.gotBack = true;
   return g.money === 'PAID' ? returned(g) : [];
 }
 
 export function dashboardRefund(g: Gig): Name[] {
+  if (g.money === 'PAID_OUT') g.gotBack = true;
   return g.money === 'PAID' || g.money === 'REQUIRES_PAYMENT' ? returned(g) : [];
 }
 

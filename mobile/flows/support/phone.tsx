@@ -15,6 +15,7 @@ import api from '../../src/services/api';
 import locationService from '../../src/services/location.service';
 import geofencingService from '../../src/services/geofencing.service';
 import { chatDrafts } from '../../src/services/chat-drafts';
+import { confirming } from '../../src/services/payments';
 import type { Dialog } from './device';
 import { device } from './device-state';
 import { stripeEvent } from './backend';
@@ -141,6 +142,7 @@ export class Phone {
     });
     geofencingService.stopAllMonitoring();
     chatDrafts.clear();
+    confirming.clear();
     device.watchers.clear();
     device.dialogs.length = 0;
     device.modalOnScreen = device.modalStuck = false;

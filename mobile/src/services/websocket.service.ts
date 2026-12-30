@@ -58,9 +58,9 @@ class WebSocketService {
       this.socket = socket;
 
       // Order updates arrive here whichever screen is open: no more distance
-      // alerts once the other person has ended the order
+      // alerts once nobody has to be there any more
       socket.on('order_accepted', (data: any) => {
-        if (data?.status === 'CANCELLED' || data?.status === 'COMPLETED') {
+        if (['CANCELLED', 'COMPLETED', 'DONE', 'DISPUTED'].includes(data?.status)) {
           geofencingService.stopMonitoring(data.orderId);
         }
       });

@@ -70,13 +70,24 @@ describe('Requests sent to Stripe', () => {
   });
 
   it('knows a payment that went back to the card in full from one that did not', async () => {
-    for (const refunded of [true, false]) {
-      reply = () => ({ json: { id: 'pi_1', latest_charge: { id: 'ch_1', refunded } } });
-      expect(await gateway.isRefunded('pi_1')).toBe(refunded);
+    const refund = (amount: number, status = 'succeeded') => ({ amount, status });
+    const cases: Array<[number, object[], boolean]> = [
+      [2000, [refund(2000)], true],
+      [2000, [refund(2000, 'pending')], true],
+      [2000, [refund(500), refund(1500)], true],
+      [2000, [refund(500)], false],
+      [2000, [], false],
+      // The card did not take it, then the team tried again
+      [2000, [refund(2000, 'failed')], false],
+      [2000, [refund(2000), refund(2000, 'failed')], true],
+      // Never paid
+      [0, [], false],
+    ];
+    for (const [amount_received, data, back] of cases) {
+      reply = ({ path }) => ({ json: path === '/v1/refunds' ? { data } : { id: 'pi_1', amount_received } });
+      expect(await gateway.isRefunded('pi_1')).toBe(back);
     }
-    reply = () => ({ json: { id: 'pi_1', latest_charge: null } });
-    expect(await gateway.isRefunded('pi_1')).toBe(false);
-    expect(calls[0]).toMatchObject({ method: 'GET', path: '/v1/payment_intents/pi_1' });
+    expect(calls.slice(0, 2).map((c) => `${c.method} ${c.path}`).sort()).toEqual(['GET /v1/payment_intents/pi_1', 'GET /v1/refunds']);
   });
 
   it('pays the helper out of the charge of that order', async () => {

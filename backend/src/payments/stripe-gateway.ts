@@ -119,8 +119,13 @@ export class StripeGateway implements PaymentGateway {
   }
 
   async isRefunded(paymentIntentId: string) {
-    const pi = await this.stripe.paymentIntents.retrieve(paymentIntentId, { expand: ['latest_charge'] });
-    return !!(pi.latest_charge as Stripe.Charge | null)?.refunded;
+    const [pi, refunds] = await Promise.all([
+      this.stripe.paymentIntents.retrieve(paymentIntentId),
+      this.stripe.refunds.list({ payment_intent: paymentIntentId, limit: 100 }),
+    ]);
+    // One that failed gave the money back to us, not to the card
+    const back = refunds.data.filter((r) => r.status !== 'failed' && r.status !== 'canceled');
+    return pi.amount_received > 0 && back.reduce((sum, r) => sum + r.amount, 0) >= pi.amount_received;
   }
 
   async createTransfer({ amountCents, destinationAccountId, sourceChargeId, orderId, afterReversalId = undefined }) {
@@ -233,6 +238,14 @@ export class FakeStripeGateway implements PaymentGateway {
   /** Test hook: each account's available Stripe balance in cents. */
   readonly balances = new Map<string, number>();
   private readonly usedKeys = new Map<string, string>();
+  /** What the newest event said about a payment's refund or an account; an old one changes nothing. */
+  private readonly heard = new Map<string, { at: number; yes: boolean }>();
+
+  private hear(id: string, at: number, yes: boolean) {
+    if (at < (this.heard.get(id)?.at ?? 0)) return false;
+    this.heard.set(id, { at, yes });
+    return true;
+  }
 
   private once(key: string, make: () => string) {
     if (!this.usedKeys.has(key)) this.usedKeys.set(key, make());
@@ -274,7 +287,7 @@ export class FakeStripeGateway implements PaymentGateway {
     });
   }
   async isRefunded(paymentIntentId: string) {
-    return this.refunds.some((refund) => refund.paymentIntentId === paymentIntentId);
+    return this.heard.get(paymentIntentId)?.yes ?? this.refunds.some((refund) => refund.paymentIntentId === paymentIntentId);
   }
   async createTransfer({ amountCents, destinationAccountId, orderId, afterReversalId = undefined }) {
     return this.once(afterReversalId ? `payout-${orderId}-${afterReversalId}` : `payout-${orderId}`, () => {
@@ -326,6 +339,15 @@ export class FakeStripeGateway implements PaymentGateway {
   }
   constructWebhookEvent(rawBody: Buffer) {
     // No signature in fake mode: tests post events directly.
-    return JSON.parse(rawBody.toString('utf8'));
+    const event = JSON.parse(rawBody.toString('utf8'));
+    // They stand for something that happened at Stripe, so the answers given here must agree with them
+    const at = event.created ?? Date.now() / 1000;
+    const { id, payment_intent, refunded, payouts_enabled } = event.data?.object ?? {};
+    if (event.type === 'charge.refunded' && refunded) this.hear(payment_intent, at, true);
+    if (event.type === 'refund.failed') this.hear(payment_intent, at, false);
+    if (event.type === 'account.updated' && this.hear(id, at, !!payouts_enabled)) {
+      this.accounts.set(id, { ...this.accounts.get(id), payoutsEnabled: !!payouts_enabled });
+    }
+    return event;
   }
 }

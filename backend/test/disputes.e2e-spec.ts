@@ -110,7 +110,7 @@ describe('Automatic dispute review', () => {
 
   it('leaves the money alone during a chargeback', async () => {
     const order = await h.disputedOrder(requester, helper);
-    await h.webhook('charge.dispute.created', { payment_intent: order.paymentIntentId });
+    await h.webhook('charge.dispute.created', { id: `dp_${order.id}`, payment_intent: order.paymentIntentId });
     judge.mockResolvedValue(ruling('payout', 1));
     await h.orders.settleDisputes();
     expect(judge).not.toHaveBeenCalled();

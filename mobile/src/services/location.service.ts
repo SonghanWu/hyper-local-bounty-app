@@ -14,6 +14,9 @@ export interface UserLocation {
 /** An older or vaguer position than this is no use for finding gigs nearby. */
 const LAST_KNOWN = { maxAge: 60 * 60 * 1000, requiredAccuracy: 500 };
 
+/** The server forgets a position after 30 minutes, and a phone that lies still reports none. */
+const STILL_HERE_MS = 10 * 60 * 1000;
+
 const toUserLocation = ({ coords, timestamp }: Location.LocationObject): UserLocation => ({
   latitude: coords.latitude,
   longitude: coords.longitude,
@@ -28,6 +31,9 @@ class LocationService {
   private isTracking = false;
   private latest: UserLocation | null = null;
   private pendingFix: Promise<UserLocation | null> | null = null;
+  private nextReport?: ReturnType<typeof setTimeout>;
+  /** The server forgets where a phone is when its connection drops. */
+  private readonly handleConnect = () => void this.report();
 
   /**
    * Request location permissions from user
@@ -107,6 +113,7 @@ class LocationService {
         accuracy: Location.Accuracy.High,
       });
       this.latest = toUserLocation(location);
+      geofencingService.seenAt(this.latest);
       return this.latest;
     } catch (error) {
       console.error('❌ Failed to get current location:', error);
@@ -144,6 +151,7 @@ class LocationService {
       );
 
       this.isTracking = true;
+      websocketService.on('connect', this.handleConnect);
       console.log('✅ Location tracking started');
       return true;
     } catch (error) {
@@ -156,37 +164,41 @@ class LocationService {
    * Handle location updates
    */
   private handleLocationUpdate(location: Location.LocationObject) {
-    const now = Date.now();
     this.latest = toUserLocation(location);
-
-    // Throttle updates to avoid sending too frequently
-    if (now - this.lastUpdateTime < this.updateInterval) {
-      return;
-    }
-
-    const { latitude, longitude, accuracy } = location.coords;
-
-    console.log(`📍 Location update: (${latitude.toFixed(6)}, ${longitude.toFixed(6)}), accuracy: ${accuracy?.toFixed(1)}m`);
-
-    // Check geofencing for monitored orders
+    const { latitude, longitude, accuracy } = this.latest;
     geofencingService.checkLocation({ latitude, longitude, accuracy });
 
-    // Send location to backend via WebSocket
-    websocketService.updateLocation(latitude, longitude)
-      .then((success) => {
-        if (success) {
-          this.lastUpdateTime = now;
-        }
-      })
-      .catch((error) => {
-        console.error('❌ Failed to send location update:', error);
-      });
+    // Throttled, but the newest position always gets through: there may be no other for a while
+    const wait = this.lastUpdateTime + this.updateInterval - Date.now();
+    if (wait > 0) this.reportIn(wait);
+    else this.report();
+  }
+
+  private reportIn(ms: number) {
+    clearTimeout(this.nextReport);
+    this.nextReport = setTimeout(() => this.report(), ms);
+  }
+
+  /** Tell the server where the phone is. */
+  private async report() {
+    clearTimeout(this.nextReport);
+    const { watchSubscription, latest } = this;
+    if (!latest) return;
+    const now = Date.now();
+    const success = await websocketService.updateLocation(latest.latitude, latest.longitude);
+    if (success) this.lastUpdateTime = now;
+    // Switched off or on again meanwhile, or a newer position is waiting already
+    if (!this.isTracking || this.watchSubscription !== watchSubscription || this.latest !== latest) return;
+    if (success) this.reportIn(STILL_HERE_MS);
+    else if (websocketService.getConnectionStatus()) this.reportIn(this.updateInterval);
   }
 
   /**
    * Stop location tracking
    */
   async stopTracking() {
+    clearTimeout(this.nextReport);
+    websocketService.off('connect', this.handleConnect);
     if (this.watchSubscription) {
       this.watchSubscription.remove();
       this.watchSubscription = null;
