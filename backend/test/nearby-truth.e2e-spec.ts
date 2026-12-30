@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { io, Socket } from 'socket.io-client';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { publicSpot } from '../src/orders/public-spot';
+import { UsersService } from '../src/users/users.service';
 import { User } from '../src/users/user.entity';
 import { Harness } from './harness';
 
@@ -447,6 +448,22 @@ describe('Who hears of a new gig, as they move', () => {
     expect(await told(exactly(centre, 600, 0))).toBe(false);
     await h.http('PATCH', '/users/me', { as: ben, body: { notificationRadius: 1000 } });
     expect(await told(exactly(centre, 600, 0))).toBe(true);
+  });
+
+  it('a slow position sent just before switching off does not come back afterwards', async () => {
+    const ben = await person(null);
+    const socket = await app(ben);
+    const users = h.get(UsersService);
+    const update = users.updateUserLocation.bind(users);
+    const slow = jest.spyOn(users, 'updateUserLocation').mockImplementationOnce(async (...args) => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      return update(...args);
+    });
+    const reported = share(socket, newSpot());
+    expect((await socket.timeout(5000).emitWithAck('stop_sharing', {})).success).toBe(true);
+    await reported;
+    slow.mockRestore();
+    expect((await usersTable().findOneByOrFail({ id: ben.id })).lastLatitude).toBeNull();
   });
 
   it('every push about a posted gig is for a gig that person finds in the list, at the same distance', async () => {
