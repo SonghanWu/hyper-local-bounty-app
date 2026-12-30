@@ -1,0 +1,237 @@
+/**
+ * Money over months, and the bank's news while both people are looking: what
+ * the gig page, the chat, the pop-ups and the wallet say at each moment.
+ */
+import { database, stripeEvent, type Phone } from './support';
+import { accept, chat, neighbours, openMyGig, openNearbyGig } from './support/people';
+import { finishedGig, paidGig, setUpPayouts } from './support/seed';
+
+async function pair() {
+  const [ann, ben] = await neighbours('Ann', 'Ben');
+  await setUpPayouts(ben);
+  return [ann, ben] as const;
+}
+
+const paymentOf = async (ann: Phone, id: string) => (await ann.myGigs()).find((g) => g.id === id)!.paymentIntentId;
+
+/** Both on the gig's page: Ann's as requester, Ben's as helper. */
+async function bothOnPage(ann: Phone, ben: Phone, title: string) {
+  const id = await paidGig(ann, title, 40);
+  await ben.call('post', `/orders/${id}/accept`);
+  await openMyGig(ann, title);
+  await openMyGig(ben, title, 'Helping');
+  return { id, payment: await paymentOf(ann, id) };
+}
+
+const moneyButtons = ['Cancel gig', "Confirm it's done", 'Mark as done', 'Report a problem', 'Agree to cancel', /^Pay /, 'Edit gig', 'Edit and reopen'];
+const offered = (phone: Phone) => moneyButtons.filter((label) => phone.hasButton(label)).map(String);
+
+/** The wallet as [line, amount] pairs, newest first. */
+async function wallet(phone: Phone, someLine: string) {
+  await phone.goHome();
+  await phone.tap('Wallet');
+  await phone.sees(someLine);
+  const rows: Array<[string, number]> = [];
+  let title = '';
+  for (const line of phone.lines()) {
+    if (/^(Paid|Refunded|Earned|Taken)\b/.test(line)) title = line;
+    const amount = line.match(/^([+−])\$(\d+)\.(\d\d)$/);
+    if (amount) rows.push([title, (amount[1] === '+' ? 1 : -1) * (Number(amount[2]) * 100 + Number(amount[3]))]);
+  }
+  return rows;
+}
+const total = (rows: Array<[string, number]>) => rows.reduce((sum, [, cents]) => sum + cents, 0);
+
+async function chargeback(ann: Phone, id: string, status?: 'won' | 'lost') {
+  const object = { id: `dp_${id}`, payment_intent: await paymentOf(ann, id), ...(status ? { status } : {}) };
+  await stripeEvent(status ? 'charge.dispute.closed' : 'charge.dispute.created', object);
+}
+
+test('thirty-two gigs over two months, with cents: both wallets add up to the cent', async () => {
+  const [ann, ben] = await pair();
+  // $10.01, $13.38, $16.75 …: cents that round both ways after the 15% fee
+  const rewards = Array.from({ length: 32 }, (_, i) => 1001 + i * 337);
+  for (const [i, cents] of rewards.entries()) {
+    const id = await finishedGig(ann, ben, `Job ${i + 1}`, cents / 100);
+    // The first half a month and more ago
+    if (i < 16) {
+      database(
+        `UPDATE orders SET "createdAt" = "createdAt" - interval '40 days', "completedAt" = "completedAt" - interval '40 days' WHERE id = $1`,
+        [id],
+      );
+    }
+  }
+  const net = (cents: number) => cents - Math.round((cents * 15) / 100);
+  const earned = await wallet(ben, 'Earned: Job 32');
+  expect(earned).toHaveLength(32);
+  for (const [i, cents] of rewards.entries()) expect(earned).toContainEqual([`Earned: Job ${i + 1}`, net(cents)]);
+  expect(total(earned)).toBe(rewards.reduce((sum, c) => sum + net(c), 0));
+  // Newest first, so the old half is underneath
+  expect(earned.slice(16).every(([line]) => Number(line.split(' ')[2]) <= 16)).toBe(true);
+
+  const paid = await wallet(ann, 'Paid: Job 32');
+  expect(paid).toHaveLength(32);
+  expect(total(paid)).toBe(-rewards.reduce((sum, c) => sum + c, 0));
+});
+
+test('a returned payout and a payout account Stripe restricts: the earnings stay, setup is asked for again', async () => {
+  const [ann, ben] = await pair();
+  await finishedGig(ann, ben, 'Small job', 11.11);
+  const before = await wallet(ben, 'Earned: Small job');
+  expect(before).toEqual([['Earned: Small job', 944]]);
+
+  const { stripeAccountId: account } = (await ben.call('get', '/users/me')).user;
+  await fetch(`${process.env.FLOW_URL}/payments/webhook`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'payout.failed', account, data: { object: { id: `po_${account}`, amount: 944 } } }),
+  });
+  await ben.pullToRefresh();
+  expect(await wallet(ben, 'Earned: Small job')).toEqual(before);
+
+  await stripeEvent('account.updated', { id: account, payouts_enabled: false });
+  await ben.goHome();
+  await ben.tap('Wallet');
+  await ben.sees('Setup not finished');
+  expect(ben.hasButton('Set up payouts')).toBe(true);
+
+  const next = await paidGig(ann, 'Next job', 30);
+  await ben.goHome();
+  await openNearbyGig(ben, 'Next job');
+  await ben.tap(/^Accept for \$/);
+  await ben.answer('Accept this gig?', 'Accept');
+  await ben.answer('Set up payouts first', 'Set up payouts');
+  for (let i = 0; i < 50 && !ben.device.openedLinks.length; i++) await ben.rest();
+  await stripeEvent('account.updated', { id: account, payouts_enabled: true });
+  await accept(ben);
+  expect((await ann.myGigs()).find((g) => g.id === next)!.status).toBe('ACCEPTED');
+  expect(await wallet(ben, 'Earned: Small job')).toEqual(before);
+});
+
+test('chargeback opened and won while both are on the page: pop-ups, notice, buttons and chat agree', async () => {
+  const [ann, ben] = await pair();
+  const { id } = await bothOnPage(ann, ben, 'Held and freed');
+  await chargeback(ann, id);
+  expect((await ben.answer('Gig updated')).message).toMatch(/on hold.*pause the work/i);
+  await ann.tap('Chat with Ben');
+  await ben.sees('Payment on hold');
+  await ben.tap('Chat with Ann');
+  await chat(ben, 'I have stopped for now');
+  await ann.sees('I have stopped for now');
+  await ann.goBack();
+  await ben.goBack();
+
+  await chargeback(ann, id, 'won');
+  expect((await ben.answer('Gig updated')).message).toMatch(/no longer on hold/);
+  await ben.doesNotSee('Payment on hold');
+  await ann.goHome();
+  await openMyGig(ann, 'Held and freed');
+  await ann.doesNotSee('Payment on hold');
+  await ann.tap("Confirm it's done");
+  await ann.answer('Is the work done?', 'Complete');
+  await ann.answer('Gig completed');
+  await ben.answer('Gig updated');
+  await ben.sees('Completed');
+  expect(await wallet(ben, 'Earned: Held and freed')).toEqual([['Earned: Held and freed', 3400]]);
+});
+
+// The bank's "lost" and the team's refund end an accepted gig the same way
+for (const [how, news] of [
+  ['the chargeback is lost', async (ann: Phone, id: string) => chargeback(ann, id, 'lost')],
+  [
+    'the team refunds it',
+    async (ann: Phone, id: string) =>
+      stripeEvent('charge.refunded', { payment_intent: await paymentOf(ann, id), refunded: true }),
+  ],
+] as const) {
+  test(`${how} while both have the page open: cancelled on both, nothing left to tap, money back`, async () => {
+    const [ann, ben] = await pair();
+    const { id } = await bothOnPage(ann, ben, 'Ends badly');
+    await ben.tap('Mark as done');
+    await ben.answer('Work finished?', 'Mark as done');
+    await ann.answer('Gig updated');
+    await ann.sees('Is the work done?');
+    if (how === 'the chargeback is lost') {
+      await chargeback(ann, id);
+      await ben.answer('Gig updated');
+      await ben.sees('Payment on hold');
+    }
+    await news(ann, id);
+    for (const phone of [ann, ben]) {
+      expect((await phone.answer('Gig updated')).message).toMatch(/cancelled/);
+      await phone.sees('Cancelled');
+      await phone.doesNotSee('Payment on hold');
+      await phone.doesNotSee('Is the work done?');
+      await phone.doesNotSee('Waiting for confirmation');
+      expect(offered(phone)).toEqual([]);
+      expect(phone.hasButton(/^Chat with/)).toBe(false);
+    }
+    expect(await wallet(ann, 'Refunded: Ends badly')).toEqual([
+      ['Refunded: Ends badly', 4000],
+      ['Paid: Ends badly', -4000],
+    ]);
+    await ben.goHome();
+    await ben.tap('Wallet');
+    await ben.sees('No payments yet');
+  });
+}
+
+test('chargebacks after the work was paid: one lost, one won, one still open, in both wallets', async () => {
+  const [ann, ben] = await pair();
+  const lost = await finishedGig(ann, ben, 'Lost one', 19.99);
+  const won = await finishedGig(ann, ben, 'Won one', 45.45);
+  const open = await finishedGig(ann, ben, 'Open one', 12.34);
+  await openMyGig(ben, 'Lost one', 'Helping');
+  for (const id of [lost, won, open]) await chargeback(ann, id);
+  await chargeback(ann, lost, 'lost');
+  await chargeback(ann, won, 'won');
+  // Ben has the first gig open and hears about that one only
+  await ben.answer('Gig updated');
+  await ben.answer('Gig updated');
+  await ben.sees('Completed');
+
+  const rows = await wallet(ben, 'Earned: Lost one');
+  expect(total(rows)).toBe(3863);
+  expect(rows.filter(([line]) => line.startsWith('Taken')).map(([line]) => line).sort()).toEqual([
+    "Taken back by the requester's bank: Lost one",
+    "Taken back by the requester's bank: Open one",
+  ]);
+  const annRows = await wallet(ann, 'Refunded: Lost one');
+  expect(total(annRows)).toBe(-(4545 + 1234));
+});
+
+test('a cancellation request, then the bank steps in: the helper cannot give the money back meanwhile', async () => {
+  const [ann, ben] = await pair();
+  const { id } = await bothOnPage(ann, ben, 'Frozen while cancelling');
+  await ann.tap('Cancel gig');
+  await ann.answer('Cancel this gig?', 'Cancel gig');
+  await ann.answer('Cancellation requested');
+  await ben.answer('Gig updated');
+  await chargeback(ann, id);
+  await ben.answer('Gig updated');
+  await ben.sees('Payment on hold');
+  await ben.tap('Agree to cancel');
+  await ben.answer('Agree to cancel?', 'Agree');
+  expect((await ben.answer('Could not cancel this gig')).message).toMatch(/bank is reviewing/);
+  await ben.sees('Payment on hold');
+  await wallet(ann, 'Paid: Frozen while cancelling');
+  expect(ann.reads(/^Refunded/)).toBe(false);
+});
+
+// Product bug: while the bank holds the money nothing is paid or refunded by
+// itself, but the page goes on promising that it will be
+test('while the payment is on hold, the page does not promise money after a deadline', async () => {
+  const [ann, ben] = await pair();
+  const { id } = await bothOnPage(ann, ben, 'Frozen after done');
+  await ben.tap('Mark as done');
+  await ben.answer('Work finished?', 'Mark as done');
+  await ann.answer('Gig updated');
+  await chargeback(ann, id);
+  await ben.answer('Gig updated');
+  await ben.sees('Payment on hold');
+  await ann.goHome();
+  await openMyGig(ann, 'Frozen after done');
+  await ann.sees('Payment on hold');
+  const promises = [ann, ben].flatMap((phone) => phone.lines().filter((line) => /paid automatically/.test(line)));
+  expect(promises).toEqual([]);
+});
