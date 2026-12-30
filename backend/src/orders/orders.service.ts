@@ -878,17 +878,25 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
       // Stripe can repeat events and send them out of order
       if (disputeId && order.closedDisputeIds.includes(disputeId)) return;
-      if (disputeId && kind === 'chargeback_lost' && !order.chargebackAt) {
+      const known = order.openDisputeIds.includes(disputeId) || (!!order.chargebackAt && !order.openDisputeIds.length);
+      if (disputeId && kind === 'chargeback_lost' && !known) {
         // Fails the webhook, so Stripe sends it again after the opening
         throw new ConflictException('This chargeback has not been opened yet');
       }
       if (disputeId && kind !== 'chargeback_opened') {
         order.closedDisputeIds = [...order.closedDisputeIds, disputeId];
+        order.openDisputeIds = order.openDisputeIds.filter((id) => id !== disputeId);
       }
+      const othersOpen = order.openDisputeIds.length > 0;
 
       switch (kind) {
         case 'chargeback_opened':
-          if (order.chargebackAt) return;
+          if (order.openDisputeIds.includes(disputeId)) return;
+          order.openDisputeIds = [...order.openDisputeIds, disputeId];
+          if (order.chargebackAt) {
+            mail = 'The bank opened another chargeback on the same payment. The reward stays frozen until both are decided. Answer this one in the Stripe dashboard too.';
+            break;
+          }
           order.chargebackAt = new Date();
           if (order.status === OrderStatus.PENDING) {
             order.status = OrderStatus.CANCELLED;
@@ -925,6 +933,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           break;
         case 'chargeback_won':
           if (!order.chargebackAt) break;
+          if (othersOpen) {
+            mail = 'One of the chargebacks on this payment was closed in our favor. Another is still open, so nothing changes yet.';
+            break;
+          }
           order.chargebackAt = null;
           if (order.status === OrderStatus.ACCEPTED) {
             // Neither could act while the money was frozen, so the one who has to answer gets the full time again
@@ -952,6 +964,15 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
               );
             }
           }
+          if (order.stripeTransferReversalId && (order.bankReturnedAt || (await this.paymentsService.isRefunded(order)))) {
+            tell(
+              order.helperId,
+              'PAYMENT_LOST',
+              `The requester got the money back, so your payment for "${order.title}" was not returned to your balance. Questions: team@pin-gig.com.`,
+            );
+            mail = 'The chargeback was closed in our favor, but the requester already has the money back, so the helper was not paid again. Decide whether to pay the helper for work already done.';
+            break;
+          }
           if (order.stripeTransferReversalId) {
             // An error here fails the webhook, so Stripe retries it.
             await this.paymentsService.repayHelperAfterReversal(manager, order);
@@ -967,15 +988,18 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           break;
         case 'chargeback_lost':
           if (!order.chargebackAt) return;
-          order.chargebackAt = null;
+          if (!othersOpen) order.chargebackAt = null;
+          order.bankReturnedAt = new Date();
           // The money is back now, also if an earlier refund failed
           order.refundFailedAt = null;
-          mail = held
+          // Not heard of the payment yet, or it was still held
+          const ours = held || order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT;
+          mail = ours
             ? 'The chargeback was lost, so the requester has the money back and the order is cancelled. Decide whether to pay the helper for work already done.'
             : order.stripeTransferReversalId
               ? "The chargeback was lost. The helper's share had been taken back, so PinGig loses only its fee and Stripe's dispute fee. Decide whether to pay the helper for work already done."
               : 'The chargeback was lost after the helper was paid. PinGig bears the loss.';
-          if (held) close(`"${order.title}" was cancelled because the bank returned the payment`);
+          if (ours) close(`"${order.title}" was cancelled because the bank returned the payment`);
           if (order.paymentStatus === OrderPaymentStatus.PAID_OUT) {
             order.returnedAt = new Date();
             if (order.stripeTransferReversalId) {
@@ -988,14 +1012,17 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           }
           break;
         case 'refunded':
-          // Tried again after one that failed
+          // Tried again after one that failed, or old news of the one that failed
+          if (order.refundFailedAt && !(await this.paymentsService.isRefunded(order))) return;
           order.refundFailedAt = null;
           // Not heard of the payment yet: Stripe may still tell us it succeeded
           if (held || order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT) {
             close(`"${order.title}" has been cancelled and the reward refunded`);
           } else if (order.paymentStatus === OrderPaymentStatus.PAID_OUT) {
             order.returnedAt = new Date();
-            mail = 'The payment was refunded in Stripe although the helper was already paid.';
+            mail = order.stripeTransferReversalId
+              ? "The payment was refunded in Stripe while the helper's share was taken back. Decide whether to pay the helper for work already done."
+              : 'The payment was refunded in Stripe although the helper was already paid.';
           }
           break;
         case 'partly_refunded':
@@ -1004,6 +1031,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         case 'refund_failed':
           // Stripe can report it more than once
           if (order.refundFailedAt) return;
+          // Old news: the money got back another way since
+          if (order.bankReturnedAt || (await this.paymentsService.isRefunded(order))) return;
           order.refundFailedAt = new Date();
           order.returnedAt = null;
           mail = "The refund did not reach the requester's card. Arrange another way to return the money.";

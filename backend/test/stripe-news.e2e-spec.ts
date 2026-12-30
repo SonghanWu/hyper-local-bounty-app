@@ -18,8 +18,6 @@ const SEEDS = (process.env.SEEDS ?? '1-60').split(',').flatMap((part) => {
   return Array.from({ length: to - from + 1 }, (_, i) => from + i);
 });
 const STEPS = Number(process.env.STEPS ?? 40);
-/** STRICT=1 also allows what the short tests in stripe-news-bugs.e2e-spec.ts show to be broken. */
-const STRICT = !!process.env.STRICT;
 /** Stripe gives up on an event after three days. */
 const RETRY_HOURS = 72;
 
@@ -69,6 +67,8 @@ interface News {
   object: any;
   account?: string;
   at: number;
+  /** Which came first at Stripe */
+  created: number;
   /** For a charge.refunded: the refund it reports. */
   refund?: string;
 }
@@ -86,7 +86,7 @@ const lost = (t: Truth) => t.disputes.some((d) => d.status === 'lost');
 /** Stripe refuses to refund a charge the bank is taking or has taken back. */
 const refundable = (t: Truth) => !lost(t) && openDispute(t)?.status !== 'needs_response';
 
-const send = (type: string, object: any, extra: Partial<News> = {}) => queue.push({ type, object, at: clock, ...extra });
+const send = (type: string, object: any, extra: Partial<News> = {}) => queue.push({ type, object, at: clock, created: ++ids, ...extra });
 const chargeNews = (t: Truth, refund: string) =>
   send(
     'charge.refunded',
@@ -146,7 +146,7 @@ function likeStripe() {
 }
 
 async function post(news: News): Promise<number> {
-  const body = { type: news.type, data: { object: news.object }, ...(news.account && { account: news.account }) };
+  const body = { type: news.type, created: news.created, data: { object: news.object }, ...(news.account && { account: news.account }) };
   return (await axios.post(`${h.url}/payments/webhook`, body, { validateStatus: () => true })).status;
 }
 
@@ -158,7 +158,6 @@ async function life(seed: number) {
   const log: string[] = [];
   const note = (step: string) => log.push(`${log.length + 1}. [${clock}h] ${step}`);
   const sent: News[] = [];
-  let unheard = false;
 
   const requester = await h.user('Ann', false);
   const helpers = [await h.user('Ben'), await h.user('Cat')];
@@ -183,20 +182,6 @@ async function life(seed: number) {
     send(type, { id: pi, object: 'payment_intent', status, latest_charge: `ch_fake_${pi}`, metadata: { orderId: id } });
 
   async function deliver(news: News) {
-    // Known: an old "refunded" arriving after its refund failed (see the short tests)
-    if (!STRICT && news.refund && news.object.refunded && !t.refunds.find((x) => x.id === news.refund)!.ok && (await h.order(id)).refundFailedAt) {
-      return note(`(skipped stale ${news.type})`);
-    }
-    // Known: a "refund failed" heard after the money got back another way marks it unreturned again
-    const back = returnedByRefunds(t) === t.cents || lost(t);
-    if (!STRICT && news.type === 'refund.failed' && back && !(await h.order(id)).refundFailedAt) {
-      if (!sent.includes(news)) unheard = true;
-      return note(`(skipped late ${news.type})`);
-    }
-    // Known: an old account.updated overwrites a newer one (see the short tests)
-    if (!STRICT && news.type === 'account.updated') {
-      news.object = { ...news.object, payouts_enabled: h.stripe.accounts.get(news.object.id)!.payoutsEnabled };
-    }
     const status = await post(news);
     note(`Stripe: ${news.type} ${news.object.status ?? news.object.refunded ?? ''} (${news.at}h) -> ${status}`);
     if (status === 200) return void sent.push(news);
@@ -329,9 +314,7 @@ async function life(seed: number) {
     }
     if (intent.status === 'succeeded') {
       const left = cents - returnedByRefunds(t);
-      // Known: repaying the helper after a dispute ignores a refund made meanwhile (see the short tests)
-      const clear = STRICT || (!o.stripeTransferReversalId && !queue.some((n) => n.type.startsWith('charge.dispute')));
-      if (left && refundable(t) && clear) {
+      if (left && refundable(t)) {
         add(0.6, () => {
           note('team refunds all of it in the dashboard');
           refund(t, left, false);
@@ -358,11 +341,7 @@ async function life(seed: number) {
           });
         });
       }
-      // Known: two disputes open at once share one hold (see the short tests)
-      const free = STRICT || (!openDispute(t) && !queue.some((n) => n.type.startsWith('charge.dispute')));
-      // Known: a dispute heard of before the payment leaves a cancelled gig holding money (see the short tests)
-      const heard = STRICT || o.paymentStatus !== 'REQUIRES_PAYMENT';
-      if (left === cents && !lost(t) && t.disputes.length < 3 && free && heard) {
+      if (left === cents && !lost(t) && t.disputes.length < 3) {
         add(1.2, () => {
           const d = { id: `dp_${++ids}`, status: r.of(['needs_response', 'warning_needs_response']), at: clock };
           t.disputes.push(d);
@@ -481,7 +460,8 @@ async function life(seed: number) {
     if (o.status !== 'COMPLETED') must(!holds, 'the helper was paid for a gig that is not finished');
 
     // Everything that needs a person
-    must(unheard || told('refund failed') > 0 || t.refunds.every((x) => x.ok), 'a failed refund the team never heard of');
+    // The team may have refunded again before Stripe's news of the failure got through
+    must(returned >= cents || told('refund failed') > 0 || t.refunds.every((x) => x.ok), 'a failed refund the team never heard of');
     if (t.refunds.some((x) => !x.byApp && x.cents < cents)) must(told('partly refunded') > 0, 'a part refund nobody heard of');
     const losses = t.disputes.filter((d) => d.status === 'lost').length;
     must(told('chargeback lost') >= losses, 'a lost chargeback the team never heard of');
@@ -509,8 +489,6 @@ async function life(seed: number) {
     // And Stripe's word on who can be paid
     for (const x of helpers) {
       const stored = (await h.db.getRepository(User).findOneByOrFail({ id: x.id })).stripePayoutsEnabled;
-      // Stripe is only asked again when someone who is off tries to accept
-      if (!STRICT && stored !== h.stripe.accounts.get(x.stripeAccountId!)!.payoutsEnabled) continue;
       must(stored === h.stripe.accounts.get(x.stripeAccountId!)!.payoutsEnabled, `${x.name}'s payouts are stored wrong`);
     }
   } catch (error) {

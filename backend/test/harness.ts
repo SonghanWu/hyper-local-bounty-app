@@ -120,11 +120,11 @@ export class Harness {
     return { status: r.status, body: r.data, headers: r.headers };
   }
 
-  /** What Stripe does: POST the event and look only at the status code. */
-  async webhook(type: string, object: Record<string, unknown>): Promise<number> {
+  /** What Stripe does: POST the event and look only at the status code. `created` (seconds) is for an event that arrives late. */
+  async webhook(type: string, object: Record<string, unknown>, created?: number): Promise<number> {
     const r = await axios.post(
       `${this.url}/payments/webhook`,
-      { type, data: { object } },
+      { type, created, data: { object } },
       { validateStatus: () => true },
     );
     return r.status;

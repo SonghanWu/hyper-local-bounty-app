@@ -137,6 +137,14 @@ export class Order {
   @Column('varchar', { array: true, default: () => "'{}'" })
   closedDisputeIds: string[];
 
+  // Those it hasn't decided. There can be several for one payment.
+  @Column('varchar', { array: true, default: () => "'{}'" })
+  openDisputeIds: string[];
+
+  // The bank gave the requester the money back after a chargeback.
+  @Column({ type: 'timestamp', nullable: true })
+  bankReturnedAt: Date | null;
+
   // News for the PinGig team about this payment, kept until the email is out
   @Column({ type: 'text', nullable: true })
   unsentTeamMail: string | null;
@@ -168,7 +176,7 @@ export class Order {
 
   // Runs whenever an order is sent to the app
   toJSON() {
-    const { closedDisputeIds, unsentTeamMail, aiClaimedAt, ...rest } = this;
+    const { closedDisputeIds, openDisputeIds, bankReturnedAt, unsentTeamMail, aiClaimedAt, ...rest } = this;
     return rest;
   }
 }

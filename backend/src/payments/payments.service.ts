@@ -9,7 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager } from 'typeorm';
 import { isUUID } from 'class-validator';
 import { User } from '../users/user.entity';
-import { Order, OrderPaymentStatus } from '../orders/order.entity';
+import { Order, OrderPaymentStatus, OrderStatus } from '../orders/order.entity';
 import { FakeStripeGateway, PaymentGateway, StripeGateway } from './stripe-gateway';
 import { toCents } from '../wallet/wallet.service';
 import { atMost } from '../common/at-most';
@@ -207,6 +207,11 @@ export class PaymentsService implements OnModuleInit {
   /** Stripe may have paid the helper although its answer never reached us. */
   async helperWasPaid(order: Order): Promise<boolean> {
     return order.paymentStatus === OrderPaymentStatus.PAID && !!(await this.gw.findTransfer(order.id));
+  }
+
+  /** Whether the requester has all of the money back on their card, as Stripe sees it now. */
+  isRefunded(order: Order): Promise<boolean> {
+    return this.gw.isRefunded(order.paymentIntentId);
   }
 
   /** Refund (or void) the requester's payment inside an order transaction. */
@@ -427,10 +432,13 @@ export class PaymentsService implements OnModuleInit {
         break;
       }
       case 'account.updated': {
-        const acct = event.data.object as any;
-        await this.dataSource
-          .getRepository(User)
-          .update({ stripeAccountId: acct.id }, { stripePayoutsEnabled: !!acct.payouts_enabled });
+        const users = this.dataSource.getRepository(User);
+        const stripeAccountId = (event.data.object as any).id;
+        // Events can come late, so ask how it is now
+        if (stripeAccountId && (await users.existsBy({ stripeAccountId }))) {
+          const { payoutsEnabled } = await this.gw.getAccountStatus(stripeAccountId);
+          await users.update({ stripeAccountId }, { stripePayoutsEnabled: payoutsEnabled });
+        }
         break;
       }
       case 'charge.dispute.created':
@@ -484,7 +492,8 @@ export class PaymentsService implements OnModuleInit {
         order.paymentStatus = OrderPaymentStatus.PAID;
         order.stripeChargeId = typeof chargeId === 'string' ? chargeId : null;
         await manager.save(Order, order);
-        paidOrder = order;
+        // Not if a chargeback, heard of first, has taken it down
+        if (order.status === OrderStatus.PENDING) paidOrder = order;
       } else if (order.paymentStatus === OrderPaymentStatus.CANCELLED) {
         // Paid after the requester cancelled: give the money back.
         refundLateCancel = true;

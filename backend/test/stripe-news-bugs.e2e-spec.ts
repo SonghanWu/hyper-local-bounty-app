@@ -17,9 +17,12 @@ beforeEach(async () => {
 });
 
 type Paid = { id: string; paymentIntentId: string };
-const refunded = (order: Paid) => h.webhook('charge.refunded', { payment_intent: order.paymentIntentId, refunded: true });
-const refundFailed = (order: Paid) =>
-  h.webhook('refund.failed', { id: `re_first_${order.id}`, payment_intent: order.paymentIntentId, status: 'failed' });
+const seconds = () => Date.now() / 1000;
+/** `at`: when it happened at Stripe, for news that comes late. */
+const refunded = (order: Paid, at = seconds()) =>
+  h.webhook('charge.refunded', { payment_intent: order.paymentIntentId, refunded: true }, at);
+const refundFailed = (order: Paid, at = seconds()) =>
+  h.webhook('refund.failed', { id: `re_first_${order.id}`, payment_intent: order.paymentIntentId, status: 'failed' }, at);
 const dispute = (order: Paid, type: 'created' | 'closed', n: number, status: string) =>
   h.webhook(`charge.dispute.${type}`, { id: `dp_${n}_${order.id}`, payment_intent: order.paymentIntentId, status });
 /** What the helper has of this gig's money, in cents. */
@@ -31,8 +34,9 @@ it('an old "refunded" arriving after "the refund failed" does not show the money
   const order = await h.paidOrder(ann);
   await h.orders.cancelOrder(order.id, ann.id);
   // Stripe sent "refunded" first, but it gets through last
+  const before = seconds() - 60;
   expect(await refundFailed(order)).toBe(200);
-  expect(await refunded(order)).toBe(200);
+  expect(await refunded(order, before)).toBe(200);
 
   expect((await h.order(order.id)).refundFailedAt).not.toBeNull();
 });
@@ -41,21 +45,22 @@ it('an old "refund failed" delivered again after the team’s second refund arri
   const order = await h.paidOrder(ann);
   await h.orders.cancelOrder(order.id, ann.id);
   await refunded(order);
-  await refundFailed(order);
+  const failedAt = seconds() - 60;
+  await refundFailed(order, failedAt);
   // The team refunds another way in the dashboard, and that one arrives
   await refunded(order);
   expect((await h.order(order.id)).refundFailedAt).toBeNull();
 
-  expect(await refundFailed(order)).toBe(200);
+  expect(await refundFailed(order, failedAt)).toBe(200);
 
   expect((await h.order(order.id)).refundFailedAt).toBeNull();
 });
 
 it('an old "payouts off" arriving after "payouts on" does not leave a helper out of payday', async () => {
-  h.stripe.accounts.set(ben.stripeAccountId!, { payoutsEnabled: true });
+  const before = seconds() - 60;
   h.stripe.balances.set(ben.stripeAccountId!, 5000);
   await h.webhook('account.updated', { id: ben.stripeAccountId, payouts_enabled: true });
-  await h.webhook('account.updated', { id: ben.stripeAccountId, payouts_enabled: false });
+  await h.webhook('account.updated', { id: ben.stripeAccountId, payouts_enabled: false }, before);
 
   await h.payments.payOutHelpers(new Date('2027-03-01T00:00:00Z'));
 
@@ -109,4 +114,28 @@ it('a dispute lost before we heard of the payment does not leave the money showi
   await h.webhook('payment_intent.succeeded', { id: order.paymentIntentId, latest_charge: `ch_${id}`, metadata: { orderId: id } });
 
   expect((await h.order(id)).paymentStatus).not.toBe(OrderPaymentStatus.PAID);
+});
+
+it('losing one of two disputes, then winning the other, pays nobody twice', async () => {
+  const order = await h.completedOrder(ann, ben);
+  await dispute(order, 'created', 1, 'needs_response');
+  await dispute(order, 'created', 2, 'needs_response');
+  await dispute(order, 'closed', 1, 'lost');
+  await dispute(order, 'closed', 2, 'won');
+
+  expect(holds(order)).toBe(0);
+  expect(h.teamMails('chargeback won')).toHaveLength(1);
+});
+
+it('a dispute heard of before the payment does not send people nearby to a gig that was taken down', async () => {
+  const { id } = await h.orders.createOrder(ann.id, { title: 'Carry boxes', rewardAmount: 20, latitude: 40.8, longitude: -73.9 });
+  await h.payments.preparePayment(await h.order(id), ann);
+  const order = await h.order(id);
+  await dispute(order, 'created', 1, 'needs_response');
+  const announce = jest.spyOn(h.payments, 'onOrderPaid' as any);
+
+  await h.webhook('payment_intent.succeeded', { id: order.paymentIntentId, latest_charge: `ch_${id}`, metadata: { orderId: id } });
+
+  expect(announce).not.toHaveBeenCalled();
+  announce.mockRestore();
 });
