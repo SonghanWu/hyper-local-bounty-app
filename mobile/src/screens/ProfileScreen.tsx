@@ -20,6 +20,7 @@ import websocketService from '../services/websocket.service';
 import { clearSession } from '../services/session';
 import { openLink, PRIVACY_URL, SUPPORT_URL, TERMS_URL } from '../utils/links';
 import { formatDistance } from '../utils/format';
+import { StampRow } from '../components/Stamps';
 import { Button, Choices, Field, Loading } from '../components/ui';
 import { colors, type } from '../theme';
 import { isAnswerLost, showError } from '../utils/showError';
@@ -257,6 +258,8 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
       >
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Text style={[type.title, styles.title]}>Profile</Text>
+
+          <StampRow />
 
           <View style={styles.section}>
             <Field

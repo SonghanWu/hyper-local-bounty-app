@@ -81,6 +81,7 @@ services. It also fails if the backend logged an error that no screen showed.
 | `neighbourhood-found` | What `neighbourhood` turned up, each as a short fixed story |
 | `many-hands` | One gig through three or four helpers, dropped, cancelled and reopened: old notifications, second phones, open chats, problems and pushes never reach the next helper's gig; an earlier helper can still be blocked |
 | `both-sides` | Two people who each work for the other, over two weeks: buttons, chats, lists, wallets, pushes and deadlines stay with their own gig and role, through blocking, late payout setup and account deletion |
+| `stamps` | The small rewards for finished gigs: earned by both people, shown on the gig and in the profile, and kept without signal |
 
 `support/phone.tsx` only does what a person can: tapping something hidden,
 disabled or behind a dialog fails. When a step fails, it prints what was on screen.

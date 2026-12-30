@@ -49,6 +49,15 @@ export class UsersController {
   }
 
   /**
+   * Stamps for finished gigs. Only ever the caller's own.
+   * GET /users/me/stamps
+   */
+  @Get('me/stamps')
+  async getStamps(@Request() req) {
+    return { success: true, stamps: await this.usersService.getStamps(req.user.id) };
+  }
+
+  /**
    * Update current user profile
    * PATCH /users/me
    */
