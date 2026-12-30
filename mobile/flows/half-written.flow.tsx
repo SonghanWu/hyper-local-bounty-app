@@ -120,6 +120,28 @@ test('the answer to Post is lost, they close the form to look at the map and pre
   expect(await posted(ann)).toEqual(['Assemble a wardrobe']);
 });
 
+test('the answer to Post is lost, they find the gig and cancel it, then post the same words again: a new gig', async () => {
+  const connection = await faulty();
+  const ann = await newcomer(phoneFor('Ann', connection));
+  await write(ann, 'Hang a mirror', 'Heavy, needs two people');
+  connection.next = 'lost';
+  await ann.tap('Continue to payment');
+  await ann.answer('Could not post your gig');
+  await ann.tap('Close');
+  await openMyGig(ann, 'Hang a mirror');
+  await ann.tap('Cancel gig');
+  await ann.answer('Cancel this gig?', 'Cancel gig');
+  await ann.answer('Gig cancelled');
+  await ann.goBack();
+
+  await ann.tap('Nearby');
+  await ann.tap('Post a gig');
+  await ann.tap('Continue to payment');
+  await ann.answer('Gig posted');
+  const gigs = await ann.myGigs();
+  expect(gigs.map((g) => g.status).sort()).toEqual(['CANCELLED', 'PENDING']);
+});
+
 test('a refused word: nothing is posted, the rest stays typed, and the reworded gig is posted once', async () => {
   const ann = await newcomer(phoneFor('Ann'));
   await write(ann, 'Wash my car', 'It is an old Escort, the grey one by the gate');
