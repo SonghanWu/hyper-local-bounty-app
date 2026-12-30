@@ -90,7 +90,7 @@ test('the home page leads to Support, Terms, Privacy and account deletion', () =
 
 const payments = read('backend/src/payments/payments.service.ts');
 const orders = read('backend/src/orders/orders.service.ts');
-const setting = (name) => Number(payments.match(new RegExp(`'${name}'\\) \\?\\? '?([\\d.]+)`))[1]);
+const setting = (name) => Number(payments.match(new RegExp(`'${name}', ([\\d.]+)`))[1]);
 const hours = (name) => Number(orders.match(new RegExp(`${name} = (\\d+) \\* 60 \\* 60 \\* 1000`))[1]);
 const FEE = setting('PLATFORM_FEE_PERCENTAGE');
 const MIN = setting('MIN_REWARD_USD');
@@ -98,7 +98,7 @@ const MAX = setting('MAX_REWARD_USD');
 const PAYOUT = setting('MIN_PAYOUT_USD');
 const DONE = hours('DONE_RESPONSE_MS');
 const CANCEL = hours('CANCEL_RESPONSE_MS');
-const REVIEW = Number(orders.match(/AI_DISPUTE_DELAY_HOURS \?\? (\d+)/)[1]);
+const REVIEW = Number(orders.match(/'AI_DISPUTE_DELAY_HOURS', (\d+)/)[1]);
 const found = (pattern) => [...ALL.matchAll(pattern)].map((m) => Number(m[1]));
 
 test('the deployed server does not change the amounts the pages give', () => {

@@ -737,11 +737,19 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   );
 }
 
+/** The first letter or emoji. One emoji can be several characters: a flag, a skin tone, a family. */
+function initialOf(name: string): string {
+  const flag = /^(?:\ud83c[\udde6-\uddff]){2}/;
+  const joined = /^[^](?:[\udc00-\udfff])?(?:\ufe0f|[\u0300-\u036f]|\ud83c[\udffb-\udfff]|\u200d(?:[\ud800-\udbff][\udc00-\udfff]|[^]))*/;
+  const text = name.trim();
+  return (text.match(flag) ?? text.match(joined))?.[0].toUpperCase() ?? '';
+}
+
 function Person({ role, name }: { role: string; name: string }) {
   return (
     <View style={styles.person}>
       <View style={styles.avatar}>
-        <Text style={styles.initial}>{Array.from(name.trim())[0]?.toUpperCase()}</Text>
+        <Text style={styles.initial}>{initialOf(name)}</Text>
       </View>
       <View style={styles.fill}>
         <Text style={type.strong} numberOfLines={1}>

@@ -190,6 +190,8 @@ describe('Blocks and reports over a gig’s life', () => {
     h.mails.length = 0;
     const report = await h.http('POST', '/reports', { as: ann, body: { messageId: message.id, orderId: order.id, reason: 'HARASSMENT' } });
     expect(report.status).toBe(201);
+    // Mailed right after the answer
+    for (let i = 0; i < 100 && !h.teamMails('New report').length; i++) await new Promise((r) => setTimeout(r, 20));
     expect(h.teamMails('New report')[0].text).toContain(message.id);
     expect((await h.http('POST', `/orders/${order.id}/mark-done`, { as: ben })).status).toBe(201);
     expect((await h.http('POST', `/orders/${order.id}/complete`, { as: ann })).status).toBe(201);

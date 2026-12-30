@@ -13,6 +13,7 @@ import { Order, OrderPaymentStatus, OrderStatus } from '../orders/order.entity';
 import { FakeStripeGateway, PaymentGateway, StripeGateway } from './stripe-gateway';
 import { toCents } from '../wallet/wallet.service';
 import { atMost } from '../common/at-most';
+import { choiceSetting, numberSetting } from '../common/settings';
 import { Turnstile } from '../common/turnstile';
 
 /** Something Stripe told us about a payment after it was made. */
@@ -75,11 +76,12 @@ export class PaymentsService implements OnModuleInit {
     private readonly config: ConfigService,
     private readonly dataSource: DataSource,
   ) {
-    this.enabled = config.get<string>('PAYMENTS_MODE') === 'stripe';
-    this.feePercentage = Number(config.get<string>('PLATFORM_FEE_PERCENTAGE') ?? 15);
-    this.minRewardCents = toCents(config.get<string>('MIN_REWARD_USD') ?? '10');
-    this.maxRewardCents = toCents(config.get<string>('MAX_REWARD_USD') ?? '200');
-    this.minPayoutCents = toCents(config.get<string>('MIN_PAYOUT_USD') ?? '25');
+    const read = (name: string) => config.get<string>(name);
+    this.enabled = choiceSetting('PAYMENTS_MODE', ['stripe', 'virtual'], read) === 'stripe';
+    this.feePercentage = numberSetting('PLATFORM_FEE_PERCENTAGE', 15, { max: 100, read });
+    this.minRewardCents = toCents(numberSetting('MIN_REWARD_USD', 10, { read }));
+    this.maxRewardCents = toCents(numberSetting('MAX_REWARD_USD', 200, { read }));
+    this.minPayoutCents = toCents(numberSetting('MIN_PAYOUT_USD', 25, { read }));
     this.publishableKey = config.get<string>('STRIPE_PUBLISHABLE_KEY');
     this.onboardingReturnUrl =
       config.get<string>('STRIPE_CONNECT_RETURN_URL') ?? 'https://pin-gig.com/payouts/done';

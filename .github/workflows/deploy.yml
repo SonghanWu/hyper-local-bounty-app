@@ -235,6 +235,10 @@ jobs:
     runs-on: ubuntu-latest
     needs: [backend-tests, mobile-tests, click-through, test]
     if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    # One after the other: two at once could migrate together or leave the older one live
+    concurrency:
+      group: deploy-production
+      cancel-in-progress: false
 
     steps:
       - name: Checkout

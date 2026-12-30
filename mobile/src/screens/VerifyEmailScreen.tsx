@@ -10,6 +10,7 @@ import api from '../services/api';
 import { Button, Field, FormError } from '../components/ui';
 import { colors, fonts, type } from '../theme';
 import { showError } from '../utils/showError';
+import { plainDigits } from '../utils/digits';
 
 interface Props {
   navigation: NativeStackNavigationProp<RootStackParamList, 'VerifyEmail'>;
@@ -90,7 +91,7 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
           label="6-digit code"
           style={styles.code}
           value={code}
-          onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, 6))}
+          onChangeText={(t) => setCode(plainDigits(t).replace(/\D/g, '').slice(0, 6))}
           keyboardType="number-pad"
           textContentType="oneTimeCode"
           autoComplete="one-time-code"

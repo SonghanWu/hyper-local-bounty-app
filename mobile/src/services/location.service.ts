@@ -204,7 +204,8 @@ class LocationService {
 
     // Throttled, but the newest position always gets through: there may be no other for a while
     const wait = this.lastUpdateTime + this.updateInterval - Date.now();
-    if (wait > 0) this.reportIn(wait);
+    // Not longer, even if the phone's clock was set back
+    if (wait > 0) this.reportIn(Math.min(wait, this.updateInterval));
     else this.report();
   }
 

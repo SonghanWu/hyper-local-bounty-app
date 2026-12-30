@@ -10,7 +10,6 @@ import {
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { UseGuards } from '@nestjs/common';
-import { RedisService } from '../redis/redis.service';
 import { JwtService } from '@nestjs/jwt';
 import { admitSocket } from '../auth/socket-login';
 import { UsersService } from '../users/users.service';
@@ -35,7 +34,6 @@ export class LocationGateway
   server: Server;
 
   constructor(
-    private redisService: RedisService,
     private jwtService: JwtService,
     private usersService: UsersService,
   ) {}
@@ -55,12 +53,6 @@ export class LocationGateway
   async handleDisconnect(client: Socket) {
     const userId = client.data.userId;
     if (userId) {
-      // Remove user location from Redis when they disconnect
-      // (This happens for both logout and backgrounding)
-      // (A failure here has nobody to answer to and would stop the server.)
-      await this.redisService
-        .removeUserLocation(userId)
-        .catch((error) => console.error('Could not remove a location:', error.message));
       console.log(`❌ User ${userId} disconnected from WebSocket`);
     }
   }
@@ -84,9 +76,6 @@ export class LocationGateway
     try {
       // Disable push notifications for logged out users
       await this.usersService.updatePushNotifications(userId, false);
-
-      // Remove from Redis
-      await this.redisService.removeUserLocation(userId);
 
       console.log(`🚪 User ${userId} logged out - push notifications disabled`);
 
@@ -130,19 +119,13 @@ export class LocationGateway
 
   private async keepLocation(userId: string, latitude: number, longitude: number) {
     try {
-      // Update location in Redis (for real-time queries)
-      await this.redisService
-        .updateUserLocation(userId, longitude, latitude)
-        .catch((error) => console.error('Location not in Redis:', error.message));
-
-      // Update location in PostgreSQL (for persistent storage and push notifications)
       await this.usersService.updateUserLocation(userId, {
         lastLatitude: latitude,
         lastLongitude: longitude,
         lastLocationUpdatedAt: new Date(),
       });
 
-      console.log(`📍 Updated location for user ${userId}: (${latitude}, ${longitude})`);
+      console.log(`📍 Updated location for user ${userId}`);
 
       return {
         success: true,
@@ -164,9 +147,6 @@ export class LocationGateway
 
   private async forgetLocation(userId: string) {
     try {
-      await this.redisService
-        .removeUserLocation(userId)
-        .catch((error) => console.error('Could not remove a location:', error.message));
       await this.usersService.updateUserLocation(userId, {
         lastLatitude: null,
         lastLongitude: null,

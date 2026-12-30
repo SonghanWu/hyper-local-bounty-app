@@ -32,6 +32,7 @@ import { User } from '../users/user.entity';
 import { DemoGroup, demoGroupOf, demoGroupOfOrder } from './review-demo';
 import { MonthlyPayout } from './monthly-payout.entity';
 import { atMost } from '../common/at-most';
+import { choiceSetting, numberSetting } from '../common/settings';
 import {
   BedrockDisputeJudge,
   DisputeCase,
@@ -50,22 +51,24 @@ export const CANCEL_RESPONSE_MS = 48 * 60 * 60 * 1000;
 export const DONE_RESPONSE_MS = 72 * 60 * 60 * 1000;
 /** Far longer than a review takes. */
 const AI_CLAIM_MS = 30 * 60 * 1000;
-/** Between two pieces of news in unsentTeamMail. */
 /** How long Stripe waits for push and mail before it gets its answer */
 const NEWS_WAIT_MS = 2000;
 /** Stripe waits longer than this for an answer, and without one it sends the news again. */
 const RETURNED_PAYOUT_WAIT_MS = 4000;
+/** Of the 25 seconds that main.ts gives everything. */
+const STOP_WAIT_MS = 10_000;
 /** For everything that keeps failing: a reminder to the team this often. */
 const REMIND_TEAM = '7 days';
+/** Between two pieces of news in unsentTeamMail. */
 const NEXT_NEWS = '\n\n=====\n\n';
-const CANCEL_SWEEP_MS = Number(process.env.CANCEL_SWEEP_SECONDS ?? 600) * 1000;
+const CANCEL_SWEEP_MS = numberSetting('CANCEL_SWEEP_SECONDS', 600, { min: 1 }) * 1000;
 /** How long both sides get to explain in the chat before the automatic review. */
-export const AI_DISPUTE_DELAY_MS = Number(process.env.AI_DISPUTE_DELAY_HOURS ?? 24) * 60 * 60 * 1000;
-const AI_DISPUTE_MIN_CONFIDENCE = Number(process.env.AI_DISPUTE_MIN_CONFIDENCE ?? 0.8);
+export const AI_DISPUTE_DELAY_MS = numberSetting('AI_DISPUTE_DELAY_HOURS', 24) * 60 * 60 * 1000;
+const AI_DISPUTE_MIN_CONFIDENCE = numberSetting('AI_DISPUTE_MIN_CONFIDENCE', 0.8, { max: 1 });
 
 /** AI_DISPUTES=bedrock settles disputes with Amazon Bedrock, =fake for tests, unset = by hand. */
 function makeDisputeJudge(): DisputeJudge | null {
-  const mode = process.env.AI_DISPUTES;
+  const mode = choiceSetting('AI_DISPUTES', ['bedrock', 'fake']);
   if (mode === 'fake' && process.env.NODE_ENV !== 'production') return new FakeDisputeJudge();
   if (mode === 'bedrock') {
     return new BedrockDisputeJudge(
@@ -90,7 +93,10 @@ interface OrderUpdate {
 export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(OrdersService.name);
   private sweepTimer?: NodeJS.Timeout;
-  private sweeping = false;
+  private readonly running = new Map<string, Promise<void>>();
+  /** The dispute this server is asking the model about. */
+  private reviewing: { id: string; aiClaimedAt: Date } | null = null;
+  private isStopping = false;
   /** Month (YYYY-MM) whose helper payouts this server finished without errors. */
   private payoutsDoneFor: string | null = null;
   /** Settles disputes automatically when configured (see makeDisputeJudge). */
@@ -127,20 +133,27 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   private async sweep(): Promise<void> {
-    // A payday can take longer than the time to the next run
-    if (this.sweeping) return;
-    this.sweeping = true;
-    try {
-      await this.expireCancelRequests();
-      await this.payUnansweredOrders();
-      await this.monthlyHelperPayouts();
-      await this.settleDisputes();
-      await this.retryTeamMails();
-    } catch (error) {
-      this.logger.error(`Order deadline sweep failed: ${error.message}`);
-    } finally {
-      this.sweeping = false;
-    }
+    await Promise.all([
+      this.oneAtATime('Order deadlines', async () => {
+        await this.expireCancelRequests();
+        await this.payUnansweredOrders();
+        await this.monthlyHelperPayouts();
+        await this.retryTeamMails();
+        await this.safetyService.mailUnsentReports();
+      }),
+      // By itself, so that a slow model doesn't hold up anyone's money
+      this.oneAtATime('Dispute review', () => this.settleDisputes()),
+    ]);
+  }
+
+  /** A payday can take longer than the time to the next run. */
+  private async oneAtATime(name: string, work: () => Promise<void>): Promise<void> {
+    if (this.running.has(name)) return;
+    const run = work()
+      .catch((error) => this.logger.error(`${name} failed: ${error.message}`))
+      .finally(() => this.running.delete(name));
+    this.running.set(name, run);
+    await run;
   }
 
   /**
@@ -168,6 +181,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       .limit(10)
       .getMany();
     for (const order of candidates) {
+      if (this.isStopping) return;
       const claimed = await this.ordersRepository
         .createQueryBuilder()
         .update(Order)
@@ -175,6 +189,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         .where(`id = :id AND ${free}`, { id: order.id, expired })
         .execute();
       if (!claimed.affected) continue;
+      this.reviewing = { id: order.id, aiClaimedAt: now };
       try {
         await this.settleDispute(order);
         await this.ordersRepository.update({ id: order.id, aiClaimedAt: now }, { aiReviewedAt: now });
@@ -190,6 +205,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           'Automatic dispute review failed',
           `The automatic review of order ${order.id} ("${order.title}") failed: ${error.message}\n\nIt is retried on every sweep. To settle it by hand: node dist/scripts/resolve-dispute.js ${order.id} refund|payout`,
         );
+      } finally {
+        this.reviewing = null;
       }
     }
   }
@@ -288,8 +305,13 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
-  onModuleDestroy() {
+  async onModuleDestroy() {
     clearInterval(this.sweepTimer);
+    this.isStopping = true;
+    await this.running.get('Order deadlines');
+    await atMost(STOP_WAIT_MS, this.running.get('Dispute review') ?? Promise.resolve());
+    // The model still hasn't answered: another server may ask it again right away
+    if (this.reviewing) await this.ordersRepository.update(this.reviewing, { aiClaimedAt: null });
   }
 
   private async notifyNearbyHelpers(order: Order): Promise<void> {
@@ -536,7 +558,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     ) {
       throw new NotFoundException('This gig is no longer available');
     }
-    return Object.assign(order, publicSpot(order), { isApproximate: true });
+    return Object.assign(order, publicSpot(order), {
+      isApproximate: true,
+      paymentIntentId: undefined,
+      stripeChargeId: undefined,
+      stripeTransferId: undefined,
+    });
   }
 
   /** Who wrote to the requester and then dropped out, latest first, so they can still be blocked. */
