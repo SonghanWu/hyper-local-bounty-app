@@ -1,14 +1,18 @@
 import { IsNumber, IsOptional, Min, Max } from 'class-validator';
-import { Type } from 'class-transformer';
+import { Transform, Type } from 'class-transformer';
+
+/** Number('') is 0, which would be a place in the ocean. */
+const Coordinate = () =>
+  Transform(({ value }) => (typeof value === 'string' && !value.trim() ? NaN : Number(value)));
 
 export class NearbyOrdersDto {
-  @Type(() => Number)
+  @Coordinate()
   @IsNumber()
   @Min(-90)
   @Max(90)
   latitude: number;
 
-  @Type(() => Number)
+  @Coordinate()
   @IsNumber()
   @Min(-180)
   @Max(180)
