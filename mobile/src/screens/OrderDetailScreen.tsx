@@ -17,6 +17,7 @@ import geofencingService from '../services/geofencing.service';
 import { formatTimestamp } from '../utils/dateFormatter';
 import { formatMoney } from '../utils/format';
 import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
+import { NewStamps } from '../components/Stamps';
 import { Button, Coin, Loading, Message, StatusPill } from '../components/ui';
 import { colors, fonts, radius, type } from '../theme';
 import { helperShare } from '../utils/reward';
@@ -578,6 +579,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             </Text>
           )}
         </View>
+
+        {order.status === 'COMPLETED' && <NewStamps orderId={order.id} />}
 
         {notices.map((notice) => (
           <View key={notice.title} style={[styles.notice, notice.urgent && styles.noticeUrgent]}>
