@@ -10,6 +10,8 @@ import { demoGroupOf } from '../orders/review-demo';
 /** The library itself waits forever, and lets only six requests wait at once. */
 const EXPO_SILENCE_MS = 10_000;
 const TRY_AGAIN_MS = 1000;
+/** The app says where it is when it is opened, so helpers hear of gigs for a day after that. */
+const POSITION_COUNTS_MS = 24 * 60 * 60 * 1000;
 
 function impatient<T extends HttpAgent>(agent: T): T {
   const connect = (agent as any).createConnection.bind(agent);
@@ -49,7 +51,7 @@ export class NotificationsService {
     const { latitude, longitude } = location;
     const maxRadius = 5000; // Query users within max possible radius (5km)
 
-    const thirtyMinutesAgo = new Date(Date.now() - 30 * 60 * 1000);
+    const seenSince = new Date(Date.now() - POSITION_COUNTS_MS);
 
     const recentUsers = await this.usersRepository
       .createQueryBuilder('user')
@@ -74,9 +76,7 @@ export class NotificationsService {
       .andWhere('user.expoPushToken IS NOT NULL')
       .andWhere('user.lastLatitude IS NOT NULL')
       .andWhere('user.lastLongitude IS NOT NULL')
-      .andWhere('user.lastLocationUpdatedAt > :thirtyMinutesAgo', {
-        thirtyMinutesAgo,
-      })
+      .andWhere('user.lastLocationUpdatedAt > :seenSince', { seenSince })
       .andWhere(
         `ST_DWithin(
           ST_MakePoint(user.lastLongitude, user.lastLatitude)::geography,

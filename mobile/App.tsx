@@ -24,6 +24,9 @@ import { colors, fonts } from './src/theme';
 import { authApi, setSessionExpiredHandler } from './src/services/api';
 import { clearSession, forgetPreviousInstall } from './src/services/session';
 
+/** How long the first screen waits for the server to confirm the saved login. */
+const CHECK_LOGIN_MS = 1000;
+
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export default function App() {
@@ -42,6 +45,20 @@ export default function App() {
     Figtree_800ExtraBold,
     ...Ionicons.font,
   });
+
+  /** The login ended before there was a screen to leave. */
+  const endedTooEarly = useRef(false);
+
+  const sendToLogin = async () => {
+    await clearSession();
+    navigationRef.reset({ index: 0, routes: [{ name: 'Login' }] });
+    Alert.alert('Please log in again', 'Your login has expired.');
+  };
+
+  const handleReady = () => {
+    if (endedTooEarly.current) sendToLogin();
+    else openTappedOrder();
+  };
 
   const openTapped = (response: Notifications.NotificationResponse | null) => {
     const { identifier, content } = response?.notification.request ?? {};
@@ -72,15 +89,20 @@ export default function App() {
         notificationService.finishForgetting();
         return setInitialRoute('Login');
       }
-      try {
-        const user = await authApi.getProfile();
-        await AsyncStorage.setItem('user', JSON.stringify(user));
-      } catch (error: any) {
-        if (error.response?.status === 401) {
-          await clearSession();
-          return setInitialRoute('Login');
-        }
+      const hasEnded = authApi
+        .getProfile()
+        .then((user) => AsyncStorage.setItem('user', JSON.stringify(user)))
+        .then(() => false)
         // Offline or server trouble: keep the session, screens show their own errors
+        .catch((error) => error.response?.status === 401);
+      // On a slow network, don't make them look at a spinner: a login that turns
+      // out to have ended later is handled as at any other time
+      const isKnown = !!(await AsyncStorage.getItem('user'));
+      const patience = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), CHECK_LOGIN_MS));
+      if (await (isKnown ? Promise.race([hasEnded, patience]) : hasEnded)) {
+        await clearSession();
+        endedTooEarly.current = false;
+        return setInitialRoute('Login');
       }
       setInitialRoute('Home');
       await notificationService.registerForPushNotifications();
@@ -112,12 +134,10 @@ export default function App() {
       if (state === 'active') notificationService.registerIfAllowed().catch(() => {});
     });
 
-    setSessionExpiredHandler(async () => {
-      // At launch, restoreSession decides where to go
-      if (!navigationRef.isReady()) return;
-      await clearSession();
-      navigationRef.reset({ index: 0, routes: [{ name: 'Login' }] });
-      Alert.alert('Please log in again', 'Your login has expired.');
+    setSessionExpiredHandler(() => {
+      // At launch, restoreSession decides where to go, unless it has just stopped waiting
+      if (navigationRef.isReady()) sendToLogin();
+      else endedTooEarly.current = true;
     });
 
     // Cleanup listeners on unmount
@@ -143,7 +163,7 @@ export default function App() {
   }
 
   return (
-    <NavigationContainer ref={navigationRef} onReady={openTappedOrder}>
+    <NavigationContainer ref={navigationRef} onReady={handleReady}>
       <StatusBar style="dark" />
       <Stack.Navigator
         initialRouteName={initialRoute}

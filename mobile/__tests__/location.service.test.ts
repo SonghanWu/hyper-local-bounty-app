@@ -2,7 +2,7 @@ import * as Location from 'expo-location';
 import { distanceBetween } from '../src/utils/distance';
 
 jest.mock('expo-location', () => ({
-  Accuracy: { High: 4 },
+  Accuracy: { Balanced: 3, High: 4 },
   getCurrentPositionAsync: jest.fn(),
   getLastKnownPositionAsync: jest.fn(),
   requestForegroundPermissionsAsync: jest.fn(),
@@ -67,6 +67,53 @@ it('keeps the last known position when GPS finds nothing', async () => {
   lastKnown.mockResolvedValue(at(40.1));
   expect((await service.locate(() => {}))?.latitude).toBe(40.1);
   expect(await service.getCurrentLocation()).toBeNull();
+});
+
+describe('a phone last used hours ago', () => {
+  const HOUR = 60 * 60 * 1000;
+  /** Exact and rough positions arrive when told to. */
+  const phone = () => {
+    const give: Record<number, (l: unknown) => void> = {};
+    gps.mockImplementation(({ accuracy }) => new Promise((resolve) => (give[accuracy] = resolve)));
+    return { rough: (l: unknown) => give[3](l), exact: (l: unknown) => give[4](l) };
+  };
+  const settle = () => new Promise((resolve) => setTimeout(resolve, 5));
+
+  it('shows the old position at once, then the rough one, then the exact one', async () => {
+    const { rough, exact } = phone();
+    lastKnown.mockResolvedValue(at(40.1, Date.now() - 20 * HOUR));
+    const seen: unknown[] = [];
+    const first = await service.locate((l) => seen.push([l.latitude, !!l.approximate]));
+    expect(first?.latitude).toBe(40.1);
+    rough(at(40.2));
+    await settle();
+    exact(at(40.3));
+    await settle();
+    expect(seen).toEqual([[40.1, true], [40.2, true], [40.3, false]]);
+    expect(lastKnown.mock.calls[0][0].maxAge).toBe(24 * HOUR);
+  });
+
+  it('without any old position, the rough one is enough to start with', async () => {
+    const { rough } = phone();
+    lastKnown.mockResolvedValue(null);
+    const first = service.locate(() => {});
+    await settle();
+    rough(at(40.2));
+    expect(await first).toMatchObject({ latitude: 40.2, approximate: true });
+  });
+
+  it('a rough position that comes after the exact one is dropped', async () => {
+    const { rough, exact } = phone();
+    lastKnown.mockResolvedValue(null);
+    const seen: number[] = [];
+    const first = service.locate((l) => seen.push(l.latitude));
+    await settle();
+    exact(at(40.3));
+    expect((await first)?.latitude).toBe(40.3);
+    rough(at(40.2));
+    await settle();
+    expect(seen).toEqual([40.3]);
+  });
 });
 
 it('asks GPS once for screens that ask at the same time, and again later', async () => {

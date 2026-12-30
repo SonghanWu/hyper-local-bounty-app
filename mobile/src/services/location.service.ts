@@ -12,13 +12,15 @@ export interface UserLocation {
   approximate?: boolean;
 }
 
-/** An older or vaguer position than this is no use for finding gigs nearby. */
-const LAST_KNOWN = { maxAge: 60 * 60 * 1000, requiredAccuracy: 500 };
+/** Something to look at while the phone finds itself. Older or vaguer than this is no use for finding gigs nearby. */
+const LAST_KNOWN = { maxAge: 24 * 60 * 60 * 1000, requiredAccuracy: 500 };
+/** They have probably moved since, so it is worth asking for a quick, rough position too. */
+const RECENT_MS = 60 * 60 * 1000;
 
 /** Kept on the phone once this person has switched sharing off. */
 const SWITCHED_OFF = 'location_sharing_off';
 
-/** The server forgets a position after 30 minutes, and a phone that lies still reports none. */
+/** A phone that lies still reports no positions, but its owner is still there. */
 const STILL_HERE_MS = 10 * 60 * 1000;
 
 const toUserLocation = ({ coords, timestamp }: Location.LocationObject): UserLocation => ({
@@ -35,6 +37,7 @@ class LocationService {
   private isTracking = false;
   private latest: UserLocation | null = null;
   private pendingFix: Promise<UserLocation | null> | null = null;
+  private pendingRoughFix: Promise<UserLocation | null> | null = null;
   private nextReport?: ReturnType<typeof setTimeout>;
   /** Switched off by hand: the server has to forget the last position too, as soon as it can be reached. */
   private readonly takeBack = async () => {
@@ -73,9 +76,10 @@ class LocationService {
   }
 
   /**
-   * Find the phone without making anyone wait for GPS, which can take many
-   * seconds indoors. Calls back with the last known position, if there is a
-   * recent one, and again with a fresh fix. Resolves with the first of them.
+   * Find the phone without making anyone wait for GPS: an iPhone takes up to ten
+   * seconds for an exact position. Calls back with the last known position, if
+   * there is one, with a quick rough one unless that was recent, and again with
+   * the exact one. Resolves with the first of them.
    */
   async locate(onLocation: (location: UserLocation) => void): Promise<UserLocation | null> {
     let fixed = false;
@@ -85,14 +89,23 @@ class LocationService {
       return location;
     });
     const known = await this.getLastKnownLocation();
-    if (!known || fixed) return fix;
-    onLocation(known);
-    return known;
+    if (fixed) return fix;
+    if (known) onLocation(known);
+    if (known && Date.now() - known.timestamp < RECENT_MS) return known;
+    const rough = this.getRoughLocation().then((location) => {
+      if (location && !fixed) onLocation(location);
+      return location;
+    });
+    if (known) return known;
+    return new Promise((resolve) => {
+      rough.then((location) => location && resolve(location));
+      fix.then(async (location) => resolve(location ?? (await rough)));
+    });
   }
 
   /** The last position found while the app was open, for a screen's first frame. */
   getLatest(): UserLocation | null {
-    if (!this.latest || Date.now() - this.latest.timestamp > LAST_KNOWN.maxAge) return null;
+    if (!this.latest || Date.now() - this.latest.timestamp > RECENT_MS) return null;
     return { ...this.latest, approximate: true };
   }
 
@@ -113,6 +126,15 @@ class LocationService {
   getCurrentLocation(): Promise<UserLocation | null> {
     this.pendingFix ??= this.requestFix().finally(() => (this.pendingFix = null));
     return this.pendingFix;
+  }
+
+  /** From Wi-Fi and cell towers, good to about 100 meters: enough for a list, not for posting. */
+  private getRoughLocation(): Promise<UserLocation | null> {
+    this.pendingRoughFix ??= Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
+      .then((location) => ({ ...toUserLocation(location), approximate: true }))
+      .catch(() => null)
+      .finally(() => (this.pendingRoughFix = null));
+    return this.pendingRoughFix;
   }
 
   private async requestFix(): Promise<UserLocation | null> {
@@ -219,16 +241,34 @@ class LocationService {
     }
   }
 
+  /** Switched off by hand, until switched on again. */
   async stopSharing() {
     await AsyncStorage.setItem(SWITCHED_OFF, '1');
+    await this.forgetPosition();
+  }
+
+  async isSwitchedOff(): Promise<boolean> {
+    return !!(await AsyncStorage.getItem(SWITCHED_OFF));
+  }
+
+  /** The server forgets where they are, for now. */
+  async forgetPosition() {
     await this.stopTracking();
     websocketService.on('connect', this.takeBack);
     await this.takeBack();
   }
 
-  /** Refreshing the list shares the position too, unless they have switched that off. */
+  /** Opening the app tells the server where to look for gigs for them, unless they have switched that off. */
   async reportOnce({ latitude, longitude }: UserLocation) {
-    if (!(await AsyncStorage.getItem(SWITCHED_OFF))) await websocketService.updateLocation(latitude, longitude);
+    // Without a connection there is nobody to tell: reportLatest does once it is up
+    if (!websocketService.getConnectionStatus() || (await this.isSwitchedOff())) return;
+    websocketService.off('connect', this.takeBack);
+    await websocketService.updateLocation(latitude, longitude);
+  }
+
+  /** The same on a new connection, with the newest exact position if it still says where they are. */
+  async reportLatest() {
+    if (this.latest && Date.now() - this.latest.timestamp < STILL_HERE_MS) await this.reportOnce(this.latest);
   }
 
   /** The next person on this phone decides for themselves. */
