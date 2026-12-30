@@ -7,7 +7,7 @@ import { Bubble, GiftedChat, IMessage, LinkMatcher, Send } from 'react-native-gi
 import { io, Socket } from 'socket.io-client';
 import { API_BASE_URL } from '../../config/api.config';
 import api, { authApi } from '../services/api';
-import websocketService, { socketAuth } from '../services/websocket.service';
+import websocketService, { RECONNECT_MS, socketAuth } from '../services/websocket.service';
 import { chatDrafts, onDraftReturned, returnToDraft } from '../services/chat-drafts';
 import { useFocusEffect } from '@react-navigation/native';
 import { openChat } from '../services/open-chat';
@@ -19,6 +19,7 @@ import { Button, Loading, Message } from '../components/ui';
 import { colors, fonts, radius } from '../theme';
 
 const CATCH_UP_AGAIN_MS = 1500;
+const CHATTING_RECONNECT_MS = 2000;
 
 /** Unlike the library's own, leaves out what follows a link: "see x.com/menu，thanks" */
 const URL_MATCHER: LinkMatcher = {
@@ -178,6 +179,9 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
           transports: ['websocket', 'polling'],
           tryAllTransports: true,
         });
+        // It shares its connection with websocketService, whose pauses between
+        // tries are too long for someone who is waiting to talk
+        chatSocket.io.reconnectionDelayMax(CHATTING_RECONNECT_MS);
         outbox.current = new ChatOutbox(chatSocket, orderId);
 
         // Also after every reconnection: join again and catch up on what was missed
@@ -240,6 +244,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       appState.remove();
       // Messages on their way still get there, and still report a failure
       const leave = () => {
+        chatSocket?.io.reconnectionDelayMax(RECONNECT_MS);
         chatSocket?.disconnect();
         leaveWhenSent.current = null;
       };

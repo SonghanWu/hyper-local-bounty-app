@@ -2,7 +2,8 @@ import type { Socket } from 'socket.io-client';
 import { uuid } from '../utils/uuid';
 
 const SEND_TIMEOUT_MS = 10000;
-const CONNECT_TIMEOUT_MS = 5000;
+/** Longer than a few tries to reconnect, so a lift or a short tunnel goes unnoticed. */
+const CONNECT_TIMEOUT_MS = 8000;
 
 /** 'unknown': it left the phone, but nothing came back in time. */
 export type SendResult = { status: 'sent' | 'offline' | 'unknown' } | { status: 'refused'; reason: string };

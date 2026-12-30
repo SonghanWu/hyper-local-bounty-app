@@ -9,6 +9,8 @@ const BACKEND_URL = API_BASE_URL; // Backend server URL
 /** An answer that takes longer is lost: the connection probably dropped. */
 const ANSWER_TIMEOUT_MS = 5000;
 const COME_BACK_MS = 2000;
+/** The longest pause between two tries to reconnect. */
+export const RECONNECT_MS = 5000;
 
 export interface LocationUpdate {
   latitude: number;
@@ -53,7 +55,7 @@ class WebSocketService {
         transports: ['websocket', 'polling'],
         tryAllTransports: true,
         reconnectionDelay: 1000,
-        reconnectionDelayMax: 5000,
+        reconnectionDelayMax: RECONNECT_MS,
       });
       this.socket = socket;
 

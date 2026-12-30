@@ -41,7 +41,13 @@ jest.mock('@react-navigation/native', () => ({
 }));
 jest.mock('react-native-gifted-chat', () => ({ GiftedChat: () => null, Bubble: () => null, Send: () => null }));
 jest.mock('socket.io-client', () => ({
-  io: () => ({ on: jest.fn(), emit: jest.fn(), disconnect: jest.fn(), connected: true }),
+  io: () => ({
+    on: jest.fn(),
+    emit: jest.fn(),
+    disconnect: jest.fn(),
+    connected: true,
+    io: { reconnectionDelayMax: jest.fn() },
+  }),
 }));
 jest.mock('react-native-maps', () => {
   const { View } = require('react-native');
