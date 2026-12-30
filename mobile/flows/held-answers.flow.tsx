@@ -731,6 +731,8 @@ test('delete account: done, the check afterwards fails too; the next tries end a
   const email = emailFor('Ann');
   const ann = await solo('Ann', email);
   await ann.tap('Profile');
+  // Loaded, so the 503 below isn't for this page's own request
+  await ann.sees("Email can't be changed.");
   balancer.answer(/^DELETE \/users\/me$/, 502, { done: true });
   balancer.answer(/^GET \/users\/me$/, 503);
   await askToDelete(ann);

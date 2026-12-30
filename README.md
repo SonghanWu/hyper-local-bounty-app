@@ -99,19 +99,16 @@ the build. `~/Projects` or similar is fine.
 ### Phase 1 ✅ Complete: Infrastructure & Authentication
 - User registration/login with JWT authentication
 - PostgreSQL database setup with TypeORM
-- Redis integration for caching and geospatial queries
+- Redis integration
 - Docker Compose for local development
 - Basic mobile app navigation
 
 ### Phase 2 ✅ Complete: Real-time Location Tracking
 - WebSocket real-time communication (Socket.io)
 - GPS location tracking (expo-location, every 5 seconds)
-- Redis geospatial queries (GEOADD, GEORADIUS)
 - PostgreSQL location persistence (lastLatitude, lastLongitude, lastLocationUpdatedAt)
-- TTL-based user activity tracking (5-minute auto-expiration)
 - Logout vs background app distinction
 - Push notification control (disabled on logout)
-- Dual storage strategy (Redis for real-time, PostgreSQL for push notifications)
 
 ### Phase 3 ✅ Complete: Order Lifecycle Management
 
@@ -231,68 +228,11 @@ See [Production Operations](#production-operations) for the deployment topology 
 
 ### Phase 2: Location Tracking Architecture
 
-#### Data Storage Strategy
+#### Where a position is kept
 
-**Redis (Real-time, Volatile):**
-- Stores online user locations for instant queries
-- Geospatial commands: `GEOADD users:locations <lng> <lat> <user_id>`
-- Query with: `GEORADIUS users:locations <lng> <lat> <radius> m`
-- TTL mechanism: 5-minute auto-expiration for offline detection
-- Primary use: Determine user online status (for chat, live updates, presence)
-
-**PostgreSQL (Persistent, Reliable):**
-- Stores last known location for all users
-- Fields: `lastLatitude`, `lastLongitude`, `lastLocationUpdatedAt`
-- Use case: Push notifications for nearby orders (even when user is offline)
-
-#### User States
-
-| State | WebSocket | Redis | PostgreSQL | Push Enabled | Receives Push? |
-|-------|-----------|-------|------------|--------------|----------------|
-| Online (foreground) | ✅ Connected | ✅ Location | ✅ Location | ✅ true | ✅ Real-time |
-| Backgrounded | ❌ Disconnected | ❌ Removed | ✅ Last location | ✅ true | ✅ Via push |
-| Logged out | ❌ Disconnected | ❌ Removed | ✅ Last location | ❌ false | ❌ No push |
-
-#### TTL Mechanism
-
-**Purpose:** Automatically clean up stale location data and determine online status
-
-**How it works:**
-1. User updates location → Redis sets TTL marker (300 seconds)
-2. Each update refreshes TTL to 300 seconds
-3. User closes app → Stops updating
-4. After 5 minutes → TTL expires, user removed from Redis
-5. Redis queries only return online users; PostgreSQL still has last location
-
-**Key points:**
-- User staying still won't be marked offline (updates every 5 seconds)
-- Normal disconnect: Immediate cleanup via WebSocket disconnect handler
-- Abnormal disconnect (crash/battery dies): Auto-cleanup after 5 minutes via TTL
-
-**Query Scenarios:**
-- **Online users (chat, live updates):** Query Redis → Only returns users with active TTL
-- **Push notifications:** Query PostgreSQL → Returns all nearby users including offline
-
-#### Location Update Flow
-
-```
-User opens app
-  ↓
-WebSocket connects (JWT auth)
-  ↓
-GPS tracking starts (every 5 seconds)
-  ↓
-Each location update:
-  ├─→ Redis: GEOADD + TTL marker (real-time queries)
-  └─→ PostgreSQL: Update last location (push notifications)
-  ↓
-User closes app / disconnects
-  ↓
-WebSocket disconnect event
-  ↓
-Redis: Location removed immediately
-PostgreSQL: Location kept for push notifications
-```
+Only in PostgreSQL: `lastLatitude`, `lastLongitude`, `lastLocationUpdatedAt` on the user. It is used
+to tell people about new gigs near them, for 24 hours after they last opened the app, and erased when
+they turn "Alerts for new gigs" off or delete their account. It is not cached or logged.
 
 #### WebSocket Heartbeat
 
@@ -627,15 +567,14 @@ cd /path/to/project
 bash tests/run-all-tests.sh
 ```
 
-This runs 7 test suites covering Phases 2 through 5. The suites assume a backend on
+This runs the test suites covering Phases 2 through 5. The suites assume a backend on
 `http://localhost:3000` unless the individual script says otherwise.
 
 ### Test Coverage
 
 **Phase 2 Tests:**
 1. Logout disables push notifications
-2. TTL mechanism (5-minute auto-expiration)
-3. Location persistence (Redis + PostgreSQL dual storage)
+2. Location persistence
 
 **Phase 3 Tests:**
 4. Order lifecycle (CRUD, nearby discovery, race conditions, authorization)

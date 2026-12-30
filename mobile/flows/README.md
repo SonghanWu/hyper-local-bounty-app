@@ -110,3 +110,4 @@ touch areas and native crashes still need a look on a device.
 | `after-the-update` | What older versions left on the phone meets the current app, and the current app meets a server that is one version behind |
 | `told-to-tap` | Every notification the server sends, tapped in every situation: the right page, nothing typed is lost, nobody else's things |
 | `read-and-found` | What reading the app's code turned up: the 24 hours before a dispute is decided, location or notifications refused, a tap on the "far from this gig" notification, a chargeback for the requester |
+| `faraway-phones` | Other languages and number keyboards (Arabic digits, decimal commas), time zones and daylight saving, a clock set back, the equator, 0,0 and the 180° meridian, emoji names |

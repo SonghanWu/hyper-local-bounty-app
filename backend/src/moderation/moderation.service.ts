@@ -38,7 +38,7 @@ const ZH_TERMS = [
 
 /** Everyday phrases that contain a blocked term: "a big hassle", "get documents", "spotless". */
 const HARMLESS =
-  /大麻烦|大麻袋|大麻绳|天津大麻花|办证件|枪手队|\bspic[\s-]+(?:and|&|n)[\s-]+span\b|\bford\s+escorts?\b|\btake\s+my\s+test\s+(?:kit|sample|tube|strip|result)s?\b/gi;
+  /大麻烦|现代考|办证明|(?<=[a-z])k\s*粉|\b(?:en|du|le|un|de)\s+retard\b|大麻袋|大麻绳|天津大麻花|办证件|枪手队|\bspic[\s-]+(?:and|&|n)[\s-]+span\b|\bford\s+escorts?\b|\btake\s+my\s+test\s+(?:kit|sample|tube|strip|result)s?\b/gi;
 
 /** Short for Enrique, and nobody insults others in their own name field. */
 const GIVEN_NAMES = /\bkike\b/gi;

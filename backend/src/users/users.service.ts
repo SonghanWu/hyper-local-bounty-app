@@ -5,12 +5,15 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Not, Repository } from 'typeorm';
+import { DataSource, EntityManager, Not, Repository, IsNull } from 'typeorm';
 import { randomBytes } from 'crypto';
 import * as bcrypt from 'bcrypt';
 import { Subject } from 'rxjs';
 import { User } from './user.entity';
 import { isReviewDemoEmail } from '../orders/review-demo';
+
+/** A request that was on its way while the account was deleted must not write anything back. */
+const stillHere = (id: string) => ({ id, deletedAt: IsNull() });
 
 @Injectable()
 export class UsersService {
@@ -85,7 +88,7 @@ export class UsersService {
       lastLocationUpdatedAt: Date;
     },
   ): Promise<void> {
-    await this.usersRepository.update(userId, locationData);
+    await this.usersRepository.update(stillHere(userId), locationData);
   }
 
   async updatePushNotifications(
@@ -100,7 +103,7 @@ export class UsersService {
   /** Writes only the given columns and returns the fresh user. */
   async update(userId: string, changes: Partial<User>): Promise<User> {
     if (Object.keys(changes).length > 0) {
-      await this.usersRepository.update(userId, changes);
+      await this.usersRepository.update(stillHere(userId), changes);
     }
     return this.findById(userId);
   }
@@ -117,7 +120,7 @@ export class UsersService {
       { expoPushToken, id: Not(userId) },
       { expoPushToken: null },
     );
-    await this.usersRepository.update(userId, {
+    await this.usersRepository.update(stillHere(userId), {
       expoPushToken,
       pushNotificationsEnabled: true, // Auto-enable when token is registered
     });

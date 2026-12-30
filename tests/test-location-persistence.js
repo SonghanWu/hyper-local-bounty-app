@@ -20,7 +20,7 @@ async function ensureUserExists() {
 }
 
 async function testLocationPersistence() {
-  console.log('🧪 Test: Location persistence (Redis + PostgreSQL)\n');
+  console.log('🧪 Test: Location persistence (PostgreSQL)\n');
   await ensureUserExists();
 
   // Step 1: Login
@@ -62,22 +62,8 @@ async function testLocationPersistence() {
           // Wait a bit for database write
           await new Promise(r => setTimeout(r, 500));
 
-          // Step 3: Check Redis has location
-          console.log('4️⃣ Checking Redis location...');
-          const { stdout: redisCheck } = await execPromise(
-            `docker exec bounty-redis redis-cli GEOPOS users:locations ${user.id}`
-          );
-          console.log(`   Redis output: ${redisCheck.trim()}`);
-
-          if (redisCheck.trim().includes('(nil)')) {
-            console.error('❌ FAIL: Location not found in Redis');
-            socket.disconnect();
-            process.exit(1);
-          }
-          console.log('✅ PASS: Location exists in Redis\n');
-
           // Step 4: Check PostgreSQL has location
-          console.log('5️⃣ Checking PostgreSQL location...');
+          console.log('4️⃣ Checking PostgreSQL location...');
           const { stdout: dbCheck } = await execPromise(
             `docker exec bounty-postgres psql -U bounty_user -d bounty_db -t -c "SELECT \\"lastLatitude\\", \\"lastLongitude\\", \\"lastLocationUpdatedAt\\" FROM users WHERE id='${user.id}';"`
           );
@@ -102,25 +88,13 @@ async function testLocationPersistence() {
           }
           console.log('✅ PASS: Location persisted to PostgreSQL\n');
 
-          // Step 5: Disconnect and check Redis removes, PostgreSQL keeps
-          console.log('6️⃣ Disconnecting WebSocket...');
+          // Step 5: Disconnect; the last position stays
+          console.log('5️⃣ Disconnecting WebSocket...');
           socket.disconnect();
 
           await new Promise(r => setTimeout(r, 2000));
 
-          console.log('7️⃣ Checking Redis after disconnect...');
-          const { stdout: redisAfter } = await execPromise(
-            `docker exec bounty-redis redis-cli ZRANK users:locations ${user.id}`
-          );
-
-          if (!redisAfter.includes('(nil)') && redisAfter.trim() !== '') {
-            console.error('❌ FAIL: Location should be removed from Redis after disconnect');
-            console.error(`   Redis response: "${redisAfter.trim()}"`);
-            process.exit(1);
-          }
-          console.log('✅ PASS: Location removed from Redis\n');
-
-          console.log('8️⃣ Checking PostgreSQL after disconnect...');
+          console.log('6️⃣ Checking PostgreSQL after disconnect...');
           const { stdout: dbAfter } = await execPromise(
             `docker exec bounty-postgres psql -U bounty_user -d bounty_db -t -c "SELECT \\"lastLatitude\\", \\"lastLongitude\\" FROM users WHERE id='${user.id}';"`
           );
@@ -137,8 +111,6 @@ async function testLocationPersistence() {
 
           console.log('=' .repeat(50));
           console.log('✅ TEST PASSED: Location persistence working correctly');
-          console.log('   - Location written to both Redis and PostgreSQL');
-          console.log('   - Redis: Fast, temporary (deleted on disconnect)');
           console.log('   - PostgreSQL: Persistent (kept for push notifications)');
           console.log('=' .repeat(50));
 

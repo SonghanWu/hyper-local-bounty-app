@@ -84,7 +84,6 @@ You can run any test individually:
 
 ```bash
 node tests/test-logout-push-notifications.js
-node tests/test-ttl-mechanism.js
 node tests/test-location-persistence.js
 node tests/test-phase3-orders.js
 node tests/test-wallet-system.js
@@ -105,35 +104,15 @@ node tests/test-user-profile.js
 
 **Why it matters:** Privacy + UX - logged out users shouldn't receive push notifications.
 
-#### Test 2: TTL Mechanism
-**File:** `test-ttl-mechanism.js`
-
-**What it tests:**
-- TTL marker set to 300 seconds on location update
-- TTL refreshes to 300 seconds on each update
-- TTL marker removed on disconnect
-- Protection for abnormal disconnects (crashes, battery dies)
-
-**Why it matters:** Prevents stale location data when users abnormally disconnect.
-
-**Real-world behavior:**
-- Normal disconnect: Immediate cleanup (tested)
-- Abnormal disconnect: Auto-cleanup after 5 minutes (TTL expires)
-
 #### Test 3: Location Persistence
 **File:** `test-location-persistence.js`
 
 **What it tests:**
-- Location written to both Redis and PostgreSQL
-- Redis location removed on disconnect
-- PostgreSQL location persists after disconnect
+- Location written to PostgreSQL
+- It persists after disconnect
 - Supports push notifications based on last known location
 
-**Why it matters:** Dual storage enables both real-time queries (Redis) and push notifications (PostgreSQL).
-
-**Use cases:**
-- Redis: "Show nearby online users" (real-time)
-- PostgreSQL: "Send push for nearby orders" (persistent)
+**Why it matters:** People hear of gigs near where they last opened the app.
 
 ---
 
