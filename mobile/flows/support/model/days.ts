@@ -318,14 +318,17 @@ export class Days {
 
   async checkGigPage(who: Name, g: Gig, phone = this.phones[who]) {
     const people = [g.by, ...(g.helper ? [g.helper] : [])].map((name) => called(this.world, name));
+    // Only the phone that paid knows of a payment the server hasn't heard of
+    const awaited = this.awaitsNews(g);
+    const withoutPay = (buttons: string[]) => buttons.filter((b) => !awaited || !b.startsWith('Pay '));
     const state = () => ({
       title: phone.reads(g.title),
       details: phone.reads(g.details),
       people: people.filter((name) => !phone.reads(name)),
       price: phone.reads(price(g.reward)),
-      status: phone.reads(pill(g)),
+      status: awaited && phone.reads('Confirming payment') ? !phone.hasButton(/^Pay /) : phone.reads(pill(g)),
       notices: NOTICES.filter((notice) => phone.reads(notice)),
-      buttons: phone.buttons().filter((b) => b !== 'Open in Maps').sort(),
+      buttons: withoutPay(phone.buttons()).filter((b) => b !== 'Open in Maps').sort(),
     });
     await this.shows(
       phone,
@@ -337,7 +340,7 @@ export class Days {
         price: true,
         status: true,
         notices: noticesFor(g, who),
-        buttons: buttonsFor(this.world, g, who),
+        buttons: withoutPay(buttonsFor(this.world, g, who)),
       },
       `the page of "${g.title}"`,
     );
@@ -488,6 +491,7 @@ export class Days {
         declined: !!o.cancelDeclinedAt,
         onHold: !!o.chargebackAt,
         takenBack: !!o.stripeTransferReversalId,
+        gotBack: !!o.returnedAt,
         chat: (this.chats.get(key) ?? []).map((m) => ({ ...m })),
       });
     }
@@ -541,7 +545,10 @@ export class Days {
     const helping = w.gigs.filter((g) => g.helper === who);
     for (const [tab, gigs] of [['Posted', posted], ['Helping', helping]] as const) {
       await phone.tap(`${tab} (${gigs.length})`);
-      const read = () => this.rows(phone).map((r) => `${r[1]} | ${r[0]} | ${r[3]}`).sort();
+      const paidHere = new Set(gigs.filter((g) => this.awaitsNews(g)).map((g) => g.title));
+      const status = (title: string, shown: string) =>
+        paidHere.has(title) && shown === 'Confirming payment' ? 'Payment needed' : shown;
+      const read = () => this.rows(phone).map((r) => `${r[1]} | ${r[0]} | ${status(r[1], r[3])}`).sort();
       await this.shows(phone, read, gigs.map((g) => `${g.title} | ${price(g.reward)} | ${pill(g)}`).sort(), `My gigs, ${tab}`);
       this.noSpinner(phone);
       for (const g of gigs) await check(g);

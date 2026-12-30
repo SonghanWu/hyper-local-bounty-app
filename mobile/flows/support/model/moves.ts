@@ -74,6 +74,7 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
             declined: false,
             onHold: false,
             takenBack: false,
+            gotBack: false,
             chat: [],
           }),
         prepare: async () => {
@@ -221,7 +222,7 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
       add(6, () =>
         onPage('marks as done', g, 'Mark as done', ['Work finished?', 'Mark as done'], (x) => (x.done = true), {
           watcher: told(g.by),
-          shows: () => phone.sees('Waiting for confirmation'),
+          shows: () => phone.sees(g.onHold ? 'Marked as done' : 'Waiting for confirmation'),
           dialogs: [],
         }),
       );
