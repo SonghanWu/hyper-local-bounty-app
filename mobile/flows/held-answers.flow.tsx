@@ -734,11 +734,14 @@ test('delete account: done, the check afterwards fails too; the next tries end a
   // Loaded, so the 503 below isn't for this page's own request
   await ann.sees("Email can't be changed.");
   balancer.answer(/^DELETE \/users\/me$/, 502, { done: true });
-  balancer.answer(/^GET \/users\/me$/, 503);
+  // Every question, as often as it is asked: the deletion also hangs up the live connection, and on a slow
+  // computer the app finds out that way before the 502 arrives
+  balancer.answer(/^GET /, 503, { times: Infinity });
   await askToDelete(ann);
   await ann.answer('Could not delete account');
-  if (ann.hasButton('Delete account')) await askToDelete(ann);
+  await askToDelete(ann);
   await ann.sees('New to PinGig?');
+  balancer.heal();
   ann.device.dialogs.length = 0;
   await logIn(ann, email);
   await ann.sees(/Invalid|incorrect|wrong/i);

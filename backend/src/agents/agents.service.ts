@@ -1,0 +1,239 @@
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { InjectRepository } from '@nestjs/typeorm';
+import { createHash, randomBytes } from 'crypto';
+import { DataSource, EntityManager, IsNull, MoreThan, Not, Repository } from 'typeorm';
+import { ChatGateway } from '../chat/chat.gateway';
+import { ChatService } from '../chat/chat.service';
+import { Order, OrderPaymentStatus, OrderStatus } from '../orders/order.entity';
+import { OrdersService } from '../orders/orders.service';
+import { demoGroupOf } from '../orders/review-demo';
+import { User } from '../users/user.entity';
+import { UsersService } from '../users/users.service';
+import { AgentKey } from './agent-key.entity';
+import { AGENT_NOTE, AGENT_PREFIX, assertAgentMayAsk } from './agent-policy';
+import { CreateAgentGigDto } from './dto/agent-gig.dto';
+import { CreateAgentKeyDto } from './dto/create-agent-key.dto';
+
+const KEY_PREFIX = 'pingig_agent_';
+const DEFAULT_MAX_REWARD_USD = 20;
+const MAX_KEYS = 5;
+/** Per owner, over all their agents. */
+export const MAX_WAITING_DRAFTS = 3;
+export const MAX_DRAFTS_PER_DAY = 10;
+/** An agent never gets tired of asking "are you there yet?", but the helper does. */
+export const MAX_UNANSWERED_MESSAGES = 3;
+const MAX_MESSAGES_SHOWN = 100;
+const MAX_GIGS_SHOWN = 50;
+
+const hash = (key: string) => createHash('sha256').update(key).digest('hex');
+
+export type GigState =
+  | 'waiting_for_owner_approval'
+  | 'waiting_for_helper'
+  | 'in_progress'
+  | 'helper_says_done'
+  | 'on_hold'
+  | 'completed'
+  | 'cancelled';
+
+const NEXT: Record<GigState, string> = {
+  waiting_for_owner_approval:
+    'Nobody sees this gig yet. The owner has to open PinGig, check it under My gigs and pay for it.',
+  waiting_for_helper: 'The owner approved and paid. Waiting for someone nearby to accept.',
+  in_progress: 'Someone accepted and is working on it. Their answers arrive as messages.',
+  helper_says_done:
+    'The helper says it is done. Only the owner can confirm it or report a problem, in the app. Without an answer the helper is paid 72 hours after marking it done.',
+  on_hold: 'A cancellation, dispute or bank review is open. The owner and PinGig settle it in the app.',
+  completed: 'Finished, and the helper was paid.',
+  cancelled: 'Cancelled. Anything the owner had paid is refunded.',
+};
+
+export function gigState(order: Order): GigState {
+  if (order.status === OrderStatus.CANCELLED) return 'cancelled';
+  if (order.status === OrderStatus.COMPLETED) return 'completed';
+  if (order.status === OrderStatus.PENDING) {
+    return order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT
+      ? 'waiting_for_owner_approval'
+      : 'waiting_for_helper';
+  }
+  if (order.disputedAt || order.cancelRequestedAt || order.chargebackAt) return 'on_hold';
+  return order.doneAt ? 'helper_says_done' : 'in_progress';
+}
+
+/**
+ * Lets AI agents ask for a real person. An agent only ever writes a draft: the
+ * gig stays invisible until its owner pays for it in the app, and only the
+ * owner can confirm the work, dispute it or cancel once it is paid. So no key,
+ * stolen or confused, can move money.
+ */
+@Injectable()
+export class AgentsService {
+  constructor(
+    @InjectRepository(AgentKey) private readonly keys: Repository<AgentKey>,
+    @InjectRepository(Order) private readonly gigs: Repository<Order>,
+    private readonly dataSource: DataSource,
+    private readonly orders: OrdersService,
+    private readonly chat: ChatService,
+    private readonly chatGateway: ChatGateway,
+    private readonly users: UsersService,
+  ) {}
+
+  /** The only time the key itself is known. */
+  async createKey(user: User, { name, maxRewardUsd }: CreateAgentKeyDto): Promise<{ key: string; agent: AgentKey }> {
+    if (demoGroupOf(user.email)) throw new ForbiddenException('Demo accounts cannot connect an AI agent');
+    const key = KEY_PREFIX + randomBytes(32).toString('base64url');
+    const agent = await this.dataSource.transaction(async (manager) => {
+      await this.users.lockActiveUser(manager, user.id);
+      if ((await manager.countBy(AgentKey, { userId: user.id, revokedAt: IsNull() })) >= MAX_KEYS) {
+        throw new BadRequestException(`You can connect at most ${MAX_KEYS} agents. Remove one first.`);
+      }
+      return manager.save(
+        AgentKey,
+        manager.create(AgentKey, {
+          userId: user.id,
+          name,
+          keyHash: hash(key),
+          lastFour: key.slice(-4),
+          maxRewardUsd: maxRewardUsd ?? DEFAULT_MAX_REWARD_USD,
+          createdAt: new Date(),
+        }),
+      );
+    });
+    return { key, agent };
+  }
+
+  listKeys(userId: string): Promise<AgentKey[]> {
+    return this.keys.find({ where: { userId, revokedAt: IsNull() }, order: { createdAt: 'DESC' } });
+  }
+
+  async revokeKey(userId: string, id: string): Promise<void> {
+    const { affected } = await this.keys.update({ id, userId, revokedAt: IsNull() }, { revokedAt: new Date() });
+    if (!affected) throw new NotFoundException('Agent not found');
+  }
+
+  /** Whose key this is. A deleted account or a new password ends its keys too, like its logins. */
+  async findByKey(key: string | undefined): Promise<AgentKey | null> {
+    if (!key?.startsWith(KEY_PREFIX)) return null;
+    const agent = await this.keys.findOne({
+      where: { keyHash: hash(key), revokedAt: IsNull() },
+      relations: ['user'],
+    });
+    if (!agent?.user.emailVerified) return null;
+    return agent.user.acceptsTokenFrom(Math.floor(agent.createdAt.getTime() / 1000)) ? agent : null;
+  }
+
+  async draftGig(agent: AgentKey, dto: CreateAgentGigDto) {
+    assertAgentMayAsk(dto.title, dto.description);
+    if (dto.rewardAmount > Number(agent.maxRewardUsd)) {
+      throw new BadRequestException(
+        `The owner lets you offer at most $${Number(agent.maxRewardUsd)} per gig. They can connect you again with a higher limit.`,
+      );
+    }
+    const order = await this.orders.createOrder(
+      agent.userId,
+      { ...dto, description: dto.description + AGENT_NOTE },
+      { keyId: agent.id, name: agent.name, assertAllowed: (manager) => this.assertMayDraft(manager, agent.userId) },
+    );
+    // An id that was used before, but not by this agent
+    if (order.agentKeyId !== agent.id) throw new ConflictException('This id is already used. Pick another one.');
+    return this.describe(order);
+  }
+
+  /** Called with the owner's row locked, so several requests at once can't get past the limits. */
+  private async assertMayDraft(manager: EntityManager, userId: string): Promise<void> {
+    const byAgents = { requesterId: userId, agentKeyId: Not(IsNull()) };
+    const waiting = await manager.countBy(Order, {
+      ...byAgents,
+      status: OrderStatus.PENDING,
+      paymentStatus: OrderPaymentStatus.REQUIRES_PAYMENT,
+    });
+    if (waiting >= MAX_WAITING_DRAFTS) {
+      throw new BadRequestException(
+        `${waiting} gigs already wait for the owner's approval. Ask the owner to look at them, or withdraw one.`,
+      );
+    }
+    const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
+    if ((await manager.countBy(Order, { ...byAgents, createdAt: MoreThan(dayAgo) })) >= MAX_DRAFTS_PER_DAY) {
+      throw new BadRequestException(`Agents can draft at most ${MAX_DRAFTS_PER_DAY} gigs a day for one owner.`);
+    }
+  }
+
+  async listGigs(agent: AgentKey) {
+    const orders = await this.gigs.find({
+      where: { agentKeyId: agent.id },
+      order: { createdAt: 'DESC' },
+      take: MAX_GIGS_SHOWN,
+    });
+    return orders.map((order) => this.describe(order));
+  }
+
+  async getGig(agent: AgentKey, id: string) {
+    const order = await this.findOwn(agent, id);
+    const messages = await this.chat.getMessages(id, agent.userId);
+    return {
+      ...this.describe(order),
+      messages: messages.slice(-MAX_MESSAGES_SHOWN).map(({ senderId, message, createdAt }) => ({
+        from: senderId !== agent.userId ? 'helper' : message.startsWith(AGENT_PREFIX) ? 'agent' : 'owner',
+        text: message,
+        at: createdAt,
+      })),
+    };
+  }
+
+  async sendMessage(agent: AgentKey, id: string, message: string) {
+    assertAgentMayAsk(message);
+    const order = await this.findOwn(agent, id);
+    if (order.status !== OrderStatus.ACCEPTED) {
+      throw new BadRequestException('You can only write to the helper while they work on the gig.');
+    }
+    await this.dataSource.transaction(async (manager) => {
+      // One at a time, so that several at once can't get past the limit
+      const [{ mine }] = await manager.query(
+        `SELECT pg_try_advisory_xact_lock(hashtext('agent-message'), hashtext($1)) AS mine`,
+        [id],
+      );
+      if (!mine) throw new ConflictException('Your last message is still being sent. Try again in a moment.');
+      const history = (await this.chat.getMessages(id, agent.userId)).filter((m) => m.createdAt >= order.acceptedAt);
+      const lastReply = history.map((m) => m.senderId !== agent.userId).lastIndexOf(true);
+      const unanswered = history.slice(lastReply + 1).filter((m) => m.message.startsWith(AGENT_PREFIX));
+      if (unanswered.length >= MAX_UNANSWERED_MESSAGES) {
+        throw new BadRequestException(
+          `You sent ${MAX_UNANSWERED_MESSAGES} messages without an answer. The helper is busy: wait until they reply.`,
+        );
+      }
+      await this.chatGateway.post(id, agent.userId, AGENT_PREFIX + message);
+    });
+    return this.getGig(agent, id);
+  }
+
+  async withdrawGig(agent: AgentKey, id: string) {
+    const order = await this.findOwn(agent, id);
+    if (gigState(order) !== 'waiting_for_owner_approval') {
+      throw new BadRequestException('Only a gig the owner has not paid for can be withdrawn. After that, only they can cancel it.');
+    }
+    return this.describe(await this.orders.cancelOrder(id, agent.userId, { onlyUnpaid: true }));
+  }
+
+  private async findOwn(agent: AgentKey, id: string): Promise<Order> {
+    const order = await this.gigs.findOneBy({ id, agentKeyId: agent.id });
+    if (!order) throw new NotFoundException('Gig not found');
+    return order;
+  }
+
+  /** Without anything about the helper: the agent has no use for who they are. */
+  private describe(order: Order) {
+    const state = gigState(order);
+    return {
+      id: order.id,
+      state,
+      next: NEXT[state],
+      title: order.title,
+      description: order.description,
+      rewardUsd: Number(order.rewardAmount),
+      createdAt: order.createdAt,
+      acceptedAt: order.acceptedAt ?? null,
+      doneAt: order.doneAt ?? null,
+      completedAt: order.completedAt ?? null,
+    };
+  }
+}

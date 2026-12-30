@@ -103,6 +103,7 @@ test('after the gig: reported and blocked from the wallet, the history stays on 
   await accept(ben);
   await ben.tap('Mark as done');
   await ben.answer('Work finished?', 'Mark as done');
+  await ben.sees('Waiting for confirmation');
   await openMyGig(ann, 'Shovel snow');
   await ann.tap("Confirm it's done");
   await ann.answer('Is the work done?', 'Complete');

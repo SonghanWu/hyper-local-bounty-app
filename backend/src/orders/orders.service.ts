@@ -85,6 +85,14 @@ export enum CancelAnswer {
   DECLINE = 'decline',
 }
 
+/** An AI agent that writes a gig for its owner (AgentsService). */
+export interface DraftingAgent {
+  keyId: string;
+  name: string;
+  /** Throws if it may not write another one. */
+  assertAllowed(manager: EntityManager): Promise<void>;
+}
+
 interface OrderUpdate {
   to: string;
   payload: { orderId: string; title: string; status: string; message: string };
@@ -328,10 +336,15 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   async createOrder(
     userId: string,
     createOrderDto: CreateOrderDto,
+    agent?: DraftingAgent,
   ): Promise<Order> {
     this.moderationService.assertClean(createOrderDto.title, createOrderDto.description);
 
     const demoGroup = await this.demoGroupOfUser(userId);
+    if (agent && (demoGroup || !this.paymentsService.enabled)) {
+      // Paying is how the owner approves it, so nothing may be posted without
+      throw new BadRequestException('Agents can only post gigs that their owner pays for by card');
+    }
     if (demoGroup) {
       // Demo account: no payment, no escrow, and no push to real users
       // nearby. Only other demo accounts of the same group can see it.
@@ -359,10 +372,15 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       // Real money: the order waits for the requester's card payment and is
       // hidden from helpers until Stripe confirms it (see PaymentsService).
       this.paymentsService.assertRewardAllowed(createOrderDto.rewardAmount);
-      return this.dataSource.transaction(async (manager) => {
+      let isNew = true;
+      const order = await this.dataSource.transaction(async (manager) => {
         await this.usersService.lockActiveUser(manager, userId);
         const earlier = await this.findEarlierTry(manager, userId, createOrderDto.id);
-        if (earlier) return earlier;
+        if (earlier) {
+          isNew = false;
+          return earlier;
+        }
+        await agent?.assertAllowed(manager);
         return manager.save(
           Order,
           manager.create(Order, {
@@ -371,9 +389,25 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             status: OrderStatus.PENDING,
             escrowedAmount: 0,
             paymentStatus: OrderPaymentStatus.REQUIRES_PAYMENT,
+            agentKeyId: agent?.keyId,
           }),
         );
       });
+      if (agent && isNew) {
+        void this.notifyOrderUpdate(
+          {
+            to: userId,
+            payload: {
+              orderId: order.id,
+              title: order.title,
+              status: 'NEEDS_APPROVAL',
+              message: `Your AI agent "${agent.name}" wants to post "${order.title}" for $${Number(order.rewardAmount).toFixed(2)}. Check it and pay to approve it, or cancel it. Nobody sees it until you pay.`,
+            },
+          },
+          { email: true },
+        );
+      }
+      return order;
     }
 
     // Create the order and hold its reward in escrow atomically, so a
@@ -471,6 +505,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         'order.longitude',
         'order.createdAt',
         'order.requesterId',
+        'order.agentKeyId',
       ])
       .addSelect(
         `ST_Distance(
@@ -1360,7 +1395,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return this.findOrderById(orderId);
   }
 
-  async cancelOrder(orderId: string, userId: string): Promise<Order> {
+  async cancelOrder(orderId: string, userId: string, { onlyUnpaid = false } = {}): Promise<Order> {
     let notify: OrderUpdate | null = null;
 
     await this.paymentsService.moneyTransaction(async (manager) => {
@@ -1369,6 +1404,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       // Both requester and helper can cancel
       if (order.requesterId !== userId && order.helperId !== userId) {
         throw new BadRequestException('Only the requester or helper can cancel this gig');
+      }
+      if (onlyUnpaid && order.paymentStatus !== OrderPaymentStatus.REQUIRES_PAYMENT) {
+        throw new BadRequestException('This gig has been paid in the meantime');
       }
 
       // Cannot cancel completed orders

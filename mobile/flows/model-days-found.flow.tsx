@@ -67,6 +67,7 @@ test('reporting a problem without a signal leaves the requester on the gig, read
   await accept(ann);
   await ann.tap('Mark as done');
   await ann.answer('Work finished?', 'Mark as done');
+  await ann.sees('Waiting for confirmation');
   await openMyGig(bo, 'Fix the latch');
   await bo.tap('Report a problem');
   const told = await answerOffline(bo, 'Report a problem?', 'Report problem');

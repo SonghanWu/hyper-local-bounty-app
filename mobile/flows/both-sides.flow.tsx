@@ -347,6 +347,7 @@ test('a requester who only later sets up payouts to help: nothing of their own g
   await visit(ann, 'Ben needs a hand', 'Helping');
   await ann.tap('Mark as done');
   await ann.answer('Work finished?', 'Mark as done');
+  await ann.sees('Waiting for confirmation');
   await visit(ben, 'Ben needs a hand', 'Posted');
   await ben.tap("Confirm it's done");
   await ben.answer('Is the work done?', 'Complete');
@@ -396,6 +397,7 @@ test('blocked while each is working for the other: both gigs finish and are paid
     await visit(helper, title, 'Helping');
     await helper.tap('Mark as done');
     await helper.answer('Work finished?', 'Mark as done');
+    await helper.sees('Waiting for confirmation');
     await visit(requester, title, 'Posted');
     await requester.tap("Confirm it's done");
     await requester.answer('Is the work done?', 'Complete');
@@ -420,6 +422,7 @@ test('deleting the account while both a requester and a helper: refused until bo
   await visit(ann, 'Ben’s laundry', 'Helping');
   await ann.tap('Mark as done');
   await ann.answer('Work finished?', 'Mark as done');
+  await ann.sees('Waiting for confirmation');
   await visit(ben, 'Ben’s laundry', 'Posted');
   await ben.tap("Confirm it's done");
   await ben.answer('Is the work done?', 'Complete');
@@ -429,6 +432,7 @@ test('deleting the account while both a requester and a helper: refused until bo
   await visit(ben, 'Ann’s shopping', 'Helping');
   await ben.tap('Mark as done');
   await ben.answer('Work finished?', 'Mark as done');
+  await ben.sees('Waiting for confirmation');
   await visit(ann, 'Ann’s shopping', 'Posted');
   await ann.tap("Confirm it's done");
   await ann.answer('Is the work done?', 'Complete');
