@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react';
 import { NavigationContainer, useNavigationContainerRef } from '@react-navigation/native';
 import { createNativeStackNavigator } from '@react-navigation/native-stack';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import LoginScreen from './src/screens/LoginScreen';
 import RegisterScreen from './src/screens/RegisterScreen';
@@ -11,7 +12,6 @@ import OrderDetailScreen from './src/screens/OrderDetailScreen';
 import ChatScreen from './src/screens/ChatScreen';
 import { RootStackParamList } from './src/navigation/types';
 import notificationService from './src/services/notification.service';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert, AppState, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
@@ -23,13 +23,18 @@ import { Loading } from './src/components/ui';
 import { colors, fonts } from './src/theme';
 import { authApi, setSessionExpiredHandler } from './src/services/api';
 import { clearSession, forgetPreviousInstall } from './src/services/session';
+import { rememberMe } from './src/services/me';
+import { untilReadable } from './src/utils/untilReadable';
+
+/** How long the first screen waits for the server to confirm the saved login. */
+const CHECK_LOGIN_MS = 1000;
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
 export default function App() {
   const navigationRef = useNavigationContainerRef<RootStackParamList>();
   // A tapped notification waits here until the app has finished starting
-  const tappedOrder = useRef<string | null>(null);
+  const tapped = useRef<{ orderId: string } | 'Wallet' | null>(null);
   const handledTap = useRef<string | null>(null);
   const notificationListener = useRef<any>(null);
   const responseListener = useRef<any>(null);
@@ -43,44 +48,68 @@ export default function App() {
     ...Ionicons.font,
   });
 
+  /** The login ended before there was a screen to leave. */
+  const endedTooEarly = useRef(false);
+
+  const sendToLogin = async () => {
+    await clearSession();
+    navigationRef.reset({ index: 0, routes: [{ name: 'Login' }] });
+    Alert.alert('Please log in again', 'Your login has expired.');
+  };
+
+  const handleReady = () => {
+    if (endedTooEarly.current) sendToLogin();
+    else openWhatWasTapped();
+  };
+
   const openTapped = (response: Notifications.NotificationResponse | null) => {
     const { identifier, content } = response?.notification.request ?? {};
     if (!identifier || identifier === handledTap.current) return;
     handledTap.current = identifier;
-    if (typeof content?.data?.orderId !== 'string') return;
-    tappedOrder.current = content.data.orderId;
-    openTappedOrder();
+    const { orderId, type } = content?.data ?? {};
+    if (typeof orderId === 'string') tapped.current = { orderId };
+    // "Open Wallet and check your bank details"
+    else if (type === 'PAYOUT_RETURNED') tapped.current = 'Wallet';
+    else return;
+    openWhatWasTapped();
   };
 
-  const openTappedOrder = () => {
-    const orderId = tappedOrder.current;
-    if (!orderId || !navigationRef.isReady()) return;
-    tappedOrder.current = null;
+  const openWhatWasTapped = () => {
+    const target = tapped.current;
+    if (!target || !navigationRef.isReady()) return;
+    tapped.current = null;
     // pop: back to an open gig page rather than a second one on top.
     // Not from the sign-in screens: there is nobody to show it to
-    if (navigationRef.getRootState().routes[0].name === 'Home') {
-      navigationRef.navigate('OrderDetail', { orderId, tappedAt: Date.now() }, { pop: true });
+    if (navigationRef.getRootState().routes[0].name !== 'Home') return;
+    if (target === 'Wallet') navigationRef.navigate('Home', { screen: 'Wallet' }, { pop: true });
+    else {
+      navigationRef.navigate('OrderDetail', { ...target, tappedAt: Date.now() }, { pop: true });
     }
   };
 
   useEffect(() => {
     // Stay signed in between launches while the saved token is still valid
     const restoreSession = async () => {
-      await forgetPreviousInstall();
-      const token = await authApi.getToken();
+      await untilReadable(forgetPreviousInstall);
+      const token = await untilReadable(authApi.getToken);
       if (!token) {
-        notificationService.finishForgetting();
+        notificationService.finishLoggingOut().catch(() => {});
         return setInitialRoute('Login');
       }
-      try {
-        const user = await authApi.getProfile();
-        await AsyncStorage.setItem('user', JSON.stringify(user));
-      } catch (error: any) {
-        if (error.response?.status === 401) {
-          await clearSession();
-          return setInitialRoute('Login');
-        }
+      const hasEnded = authApi
+        .getProfile()
+        .then(rememberMe)
+        .then(() => false)
         // Offline or server trouble: keep the session, screens show their own errors
+        .catch((error) => error.response?.status === 401);
+      // On a slow network, don't make them look at a spinner: a login that turns
+      // out to have ended later is handled as at any other time
+      const isKnown = !!(await AsyncStorage.getItem('user').catch(() => null));
+      const patience = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), CHECK_LOGIN_MS));
+      if (await (isKnown ? Promise.race([hasEnded, patience]) : hasEnded)) {
+        await clearSession();
+        endedTooEarly.current = false;
+        return setInitialRoute('Login');
       }
       setInitialRoute('Home');
       await notificationService.registerForPushNotifications();
@@ -112,12 +141,10 @@ export default function App() {
       if (state === 'active') notificationService.registerIfAllowed().catch(() => {});
     });
 
-    setSessionExpiredHandler(async () => {
-      // At launch, restoreSession decides where to go
-      if (!navigationRef.isReady()) return;
-      await clearSession();
-      navigationRef.reset({ index: 0, routes: [{ name: 'Login' }] });
-      Alert.alert('Please log in again', 'Your login has expired.');
+    setSessionExpiredHandler(() => {
+      // At launch, restoreSession decides where to go, unless it has just stopped waiting
+      if (navigationRef.isReady()) sendToLogin();
+      else endedTooEarly.current = true;
     });
 
     // Cleanup listeners on unmount
@@ -143,7 +170,7 @@ export default function App() {
   }
 
   return (
-    <NavigationContainer ref={navigationRef} onReady={openTappedOrder}>
+    <NavigationContainer ref={navigationRef} onReady={handleReady}>
       <StatusBar style="dark" />
       <Stack.Navigator
         initialRouteName={initialRoute}

@@ -7,7 +7,7 @@ import { Bubble, GiftedChat, IMessage, LinkMatcher, Send } from 'react-native-gi
 import { io, Socket } from 'socket.io-client';
 import { API_BASE_URL } from '../../config/api.config';
 import api, { authApi } from '../services/api';
-import websocketService, { socketAuth } from '../services/websocket.service';
+import websocketService, { RECONNECT_MS, socketAuth } from '../services/websocket.service';
 import { chatDrafts, onDraftReturned, returnToDraft } from '../services/chat-drafts';
 import { useFocusEffect } from '@react-navigation/native';
 import { openChat } from '../services/open-chat';
@@ -19,6 +19,7 @@ import { Button, Loading, Message } from '../components/ui';
 import { colors, fonts, radius } from '../theme';
 
 const CATCH_UP_AGAIN_MS = 1500;
+const CHATTING_RECONNECT_MS = 2000;
 
 /** Unlike the library's own, leaves out what follows a link: "see x.com/menu，thanks" */
 const URL_MATCHER: LinkMatcher = {
@@ -86,7 +87,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
             showSafetyMenu({
               people: [...(otherUser ? [otherUser] : []), ...earlier.filter(({ id }) => id !== otherUser?.id)],
               orderId,
-              onBlocked: () => navigation.goBack(),
+              onBlocked: () => navigation.isFocused() && navigation.goBack(),
             })
           }
           accessibilityLabel="Report or block"
@@ -122,10 +123,18 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     let closed = false;
     let retry: ReturnType<typeof setTimeout>;
     const login = currentLogin();
+    /** Couldn't be opened: once there is a sign of a connection, try again without being asked. */
+    let broken = false;
+    const tryAgain = () => {
+      if (!broken || closed) return;
+      broken = false;
+      setAttempt((n) => n + 1);
+    };
 
     const loadHistory = async () => {
       const response = await api.get(`/chat/${orderId}/messages`);
       if (!closed) addMessages(response.data.messages);
+      return response.data.messages as Array<{ id: string }>;
     };
 
     /** The other person in this chat, for the report / block menu. */
@@ -147,12 +156,15 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     };
     const handleConnect = () => {
       if (myId) findOther();
+      tryAgain();
     };
     websocketService.on('order_accepted', handleOrderUpdate);
     websocketService.on('connect', handleConnect);
     // The connection may have died unnoticed while the phone was in a pocket
     const appState = AppState.addEventListener('change', (state) => {
-      if (state === 'active' && myId) loadHistory().catch(() => {});
+      if (state !== 'active') return;
+      if (myId) loadHistory().catch(() => {});
+      tryAgain();
     });
 
     const initialize = async () => {
@@ -166,7 +178,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         if (closed) return;
         setUserId(currentUser.id);
         setUserName(currentUser.name);
-        await loadHistory();
+        const history = await loadHistory();
 
         myId = currentUser.id;
         await findOther();
@@ -178,7 +190,17 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
           transports: ['websocket', 'polling'],
           tryAllTransports: true,
         });
+        // It shares its connection with websocketService, whose pauses between
+        // tries are too long for someone who is waiting to talk
+        chatSocket.io.reconnectionDelayMax(CHATTING_RECONNECT_MS);
         outbox.current = new ChatOutbox(chatSocket, orderId);
+        // The app was closed before these got through: theirs to send again, or not
+        outbox.current.leftBehind().then((left) => {
+          if (login !== currentLogin()) return;
+          for (const { id, text } of left) {
+            if (!history.some((message) => message.id === id)) returnToDraft(orderId, text);
+          }
+        });
 
         // Also after every reconnection: join again and catch up on what was missed
         const join = () => {
@@ -224,6 +246,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       } catch (error) {
         console.error('Failed to initialize chat:', error);
         if (!closed) setFailed(true);
+        broken = true;
       } finally {
         if (!closed) setLoading(false);
       }
@@ -240,6 +263,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       appState.remove();
       // Messages on their way still get there, and still report a failure
       const leave = () => {
+        chatSocket?.io.reconnectionDelayMax(RECONNECT_MS);
         chatSocket?.disconnect();
         leaveWhenSent.current = null;
       };

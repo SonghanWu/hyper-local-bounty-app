@@ -101,17 +101,16 @@ test('blocking the requester in the middle of a gig still leaves a way out', asy
 
   await ben.tap('Cancel gig');
   await ben.answer('Drop out of this gig?', 'Drop out');
+  await ben.answer('You dropped out');
   for (let i = 0; i < 10; i++) await ben.rest();
-  const told = ben.device.dialogs.map((dialog) => dialog.title);
-  ben.device.dialogs.length = 0;
+  // It worked, so no error on top of saying so
+  expect(ben.device.dialogs.map((dialog) => dialog.title)).toEqual([]);
   await ann.answer('Gig updated');
   await ann.sees('Open');
   // Back on the list, the blocked person's reopened gig isn't offered again
   await ben.goHome();
   await ben.pullToRefresh();
   await ben.sees(/^No gigs within/);
-  // Dropping out worked, so no error on top of saying so
-  expect(told).toEqual(['You dropped out']);
 });
 
 test('a helper deletes their account, and the next person on the phone starts clean', async () => {

@@ -11,7 +11,9 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { colors, radius, type } from '../theme';
+import { formSheet } from '../utils/formSheet';
 import { parseReward } from '../utils/reward';
+import { interruptedEdits, TypedGig } from '../services/interrupted-edits';
 import { Button, Field, FormError } from './ui';
 
 export interface GigDraft {
@@ -25,6 +27,8 @@ interface Props {
   heading: string;
   submitLabel: string;
   busy: boolean;
+  /** Which gig is being edited, to keep what is typed if something else takes the screen meanwhile. */
+  gigId?: string;
   /** Filled in when the sheet opens, for editing an existing gig. */
   initial?: { title: string; description?: string; rewardAmount: number | string };
   rewardPlaceholder?: string;
@@ -45,6 +49,7 @@ export default function GigFormSheet({
   heading,
   submitLabel,
   busy,
+  gigId,
   initial,
   rewardPlaceholder = '20',
   rewardHint,
@@ -63,8 +68,14 @@ export default function GigFormSheet({
   /** Fields sent without a clear answer: the server may have them, so they are always sent again. */
   const unsure = useRef(new Set<string>());
 
+  const typed = useRef<TypedGig>({ title, description, reward });
+  typed.current = { title, description, reward };
+  /** Closed or saved by the person, so nothing is left to come back to. */
+  const isDone = useRef(false);
+
   useEffect(() => {
     if (!visible) return;
+    isDone.current = false;
     setError(null);
     if (initial) {
       setTitle(initial.title);
@@ -75,9 +86,30 @@ export default function GigFormSheet({
         description: initial.description ?? '',
         rewardAmount: Number(initial.rewardAmount),
       };
+      const kept = gigId && interruptedEdits.get(gigId);
+      if (kept) {
+        setTitle(kept.title);
+        setDescription(kept.description);
+        if (!rewardLocked) setReward(kept.reward);
+        interruptedEdits.delete(gigId);
+      }
     }
+    return () => {
+      if (gigId && !isDone.current) interruptedEdits.set(gigId, typed.current);
+    };
     // Only when the sheet opens: later changes must not overwrite typing
   }, [visible]);
+
+  useEffect(() => {
+    if (!visible) return;
+    formSheet.opened();
+    return formSheet.closed;
+  }, [visible]);
+
+  const close = () => {
+    isDone.current = true;
+    onClose();
+  };
 
   const submit = async () => {
     const rewardAmount = parseReward(reward);
@@ -91,7 +123,9 @@ export default function GigFormSheet({
         ([field, value]) => unsure.current.has(field) || value !== opened.current[field as keyof GigDraft],
       ),
     );
+    isDone.current = true;
     const saved = await onSubmit(draft, changed);
+    isDone.current = saved;
     if (!saved) Object.keys(changed).forEach((field) => unsure.current.add(field));
     if (saved) {
       unsure.current.clear();
@@ -106,8 +140,11 @@ export default function GigFormSheet({
       visible={visible}
       animationType="slide"
       transparent
-      onRequestClose={onClose}
-      onDismiss={onDismiss}
+      onRequestClose={close}
+      onDismiss={() => {
+        formSheet.dismissed();
+        onDismiss?.();
+      }}
     >
       <KeyboardAvoidingView style={styles.overlay} behavior="padding">
         <View style={styles.sheet}>
@@ -116,7 +153,7 @@ export default function GigFormSheet({
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Close"
-              onPress={onClose}
+              onPress={close}
               style={styles.close}
             >
               <Ionicons name="close" size={24} color={colors.navy} />

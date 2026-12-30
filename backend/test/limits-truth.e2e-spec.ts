@@ -1,0 +1,258 @@
+import { createHash, randomUUID } from 'crypto';
+import { AddressInfo, createConnection, createServer, Socket as NetSocket } from 'net';
+import { io, Socket } from 'socket.io-client';
+import { RedisService } from '../src/redis/redis.service';
+import { User } from '../src/users/user.entity';
+import { Harness } from './harness';
+import { secondServer } from './two-servers';
+
+/** The limits switched on, with the people they are about behind them. */
+let a: Harness;
+let b: Harness;
+let port = 0;
+const oldPort = process.env.REDIS_PORT;
+const open: Socket[] = [];
+const PASSWORD = 'Sunny123day';
+jest.setTimeout(90000);
+
+const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
+const until = async (what: () => unknown, ms = 15000) => {
+  for (const end = Date.now() + ms; !(await what()); await pause(20)) {
+    if (Date.now() > end) throw new Error(`Never happened: ${what}`);
+  }
+};
+const within = <T>(ms: number, work: Promise<T>) =>
+  Promise.race([work, pause(ms).then(() => 'no answer' as const)]);
+
+/** The way to Redis, which can be cut, or go silent without closing. */
+const wires = new Set<NetSocket>();
+let silent = false;
+const way = createServer((near) => {
+  const far = createConnection(Number(oldPort ?? 6379), process.env.REDIS_HOST ?? 'localhost');
+  for (const [from, to] of [[near, far], [far, near]]) {
+    wires.add(from);
+    from.pipe(to);
+    if (silent) from.pause();
+    from.on('error', () => undefined);
+    from.on('close', () => (wires.delete(from), to.destroy()));
+  }
+});
+const openWay = () => new Promise<void>((resolve) => way.listen(port, resolve));
+const ready = () => [a, b].map((s) => s.get(RedisService).getClient().isReady);
+async function stopRedis() {
+  way.close();
+  wires.forEach((wire) => wire.destroy());
+  await until(() => ready().every((up) => !up));
+}
+async function restoreRedis() {
+  silent = false;
+  wires.forEach((wire) => wire.resume());
+  if (!way.listening) await openWay();
+  await until(() => ready().every(Boolean));
+}
+
+beforeAll(async () => {
+  await openWay();
+  port = (way.address() as AddressInfo).port;
+  process.env.REDIS_PORT = `${port}`;
+  a = await Harness.start();
+  b = await secondServer(a);
+  jest.spyOn(console, 'error').mockImplementation(() => undefined);
+});
+afterAll(async () => {
+  await restoreRedis();
+  await b.stop();
+  await a.stop();
+  way.close();
+  if (oldPort === undefined) delete process.env.REDIS_PORT;
+  else process.env.REDIS_PORT = oldPort;
+});
+afterEach(async () => {
+  open.splice(0).forEach((s) => s.disconnect());
+  await restoreRedis();
+});
+
+/** Limits outlast a test run, so every address is new. */
+const address = () => `172.${[0, 0, 0].map(() => Math.floor(Math.random() * 256)).join('.')}`;
+
+async function signUp(extra: object = {}) {
+  const email = `${randomUUID()}@test.com`;
+  const { body } = await a.http('POST', '/auth/register', { body: { email, password: PASSWORD, name: 'Eve', ...extra } });
+  return { email, token: body.token as string, id: body.user.id as string };
+}
+const login = (ip: string, identifier: string, password = PASSWORD, server = a) =>
+  server.http('POST', '/auth/login', { ip, body: { identifier, password } });
+async function statuses(times: number, request: (i: number) => Promise<{ status: number }>) {
+  const seen: number[] = [];
+  for (let i = 0; i < times; i++) seen.push((await request(i)).status);
+  return seen;
+}
+const wrongTries = (ip: string, identifier: string, times = 10) =>
+  statuses(times, () => login(ip, identifier, 'Wrong123pass'));
+const count = (seen: number[], status: number) => seen.filter((s) => s === status).length;
+
+async function connect(namespace: '' | '/chat', token: string) {
+  const socket = io(a.url + namespace, { auth: { token }, reconnection: false, forceNew: true, transports: ['websocket'] });
+  open.push(socket);
+  await new Promise((resolve, reject) => {
+    socket.once('connect', () => resolve(null));
+    socket.once('connect_error', reject);
+  });
+  return socket;
+}
+const ask = (socket: Socket, event: string, data: object) => socket.timeout(15000).emitWithAck(event, data);
+
+describe('Guessing a password or a code', () => {
+  it('counts wrong passwords the same when they arrive together', async () => {
+    const [{ email }, ip] = [await signUp(), address()];
+    const seen = (await Promise.all(Array.from({ length: 40 }, () => login(ip, email, 'Wrong123pass')))).map((r) => r.status);
+    expect([count(seen, 401), count(seen, 429)]).toEqual([10, 30]);
+  });
+
+  it('counts them for one account however its phone number is typed', async () => {
+    const digits = `${Math.floor(1e9 + Math.random() * 8e9)}`;
+    const [p, q, r] = [digits.slice(0, 3), digits.slice(3, 6), digits.slice(6)];
+    await signUp({ phone: digits });
+    const ip = address();
+    expect((await login(ip, `${p}-${q}-${r}`)).status).toBe(201);
+    expect(count(await wrongTries(ip, digits), 401)).toBe(10);
+    expect((await login(ip, `(${p}) ${q}-${r}`, 'Wrong123pass')).status).toBe(429);
+  });
+
+  it('gives no extra tries or reset mails for a made-up X-Forwarded-For', async () => {
+    const [{ email }, ip] = [await signUp(), address()];
+    const seen = await statuses(11, (i) => login(`10.0.${i}.1, ${ip}`, email, 'Wrong123pass'));
+    expect(seen).toEqual([...Array(10).fill(401), 429]);
+    const mails = await statuses(11, (i) =>
+      a.http('POST', '/auth/forgot-password', { ip: `10.1.${i}.1,${ip}`, body: { email: `${randomUUID()}@test.com` } }),
+    );
+    expect(mails).toEqual([...Array(10).fill(200), 429]);
+  });
+
+  it('stops a mailed code after five guesses, from however many addresses', async () => {
+    const { email } = await signUp();
+    const { body } = await a.http('POST', '/auth/forgot-password', { body: { email } });
+    const wrong = body.devResetCode === '00000000' ? '00000001' : '00000000';
+    const reset = (code: string) => a.http('POST', '/auth/reset-password', { body: { email, code, newPassword: 'Rainy456day' } });
+    await statuses(5, () => reset(wrong));
+    expect((await reset(body.devResetCode)).status).toBe(400);
+
+    const user = await a.user('New', false, { emailVerified: false });
+    const sent = (await a.http('POST', '/auth/resend-verification', { as: user, body: {} })).body.devVerificationCode;
+    const verify = (code: string) => a.http('POST', '/auth/verify-email', { as: user, body: { code } });
+    await Promise.all(Array.from({ length: 20 }, () => verify(sent === '000000' ? '000001' : '000000')));
+    expect((await verify(sent)).status).toBe(400);
+  });
+
+  it('lets the owner in right after they reset the password', async () => {
+    const [{ email }, ip] = [await signUp(), address()];
+    // They forgot it, tried until told to stop, then asked for a code
+    await wrongTries(ip, email);
+    const { body } = await a.http('POST', '/auth/forgot-password', { ip, body: { email } });
+    const newPassword = 'Rainy456day';
+    const reset = await a.http('POST', '/auth/reset-password', { ip, body: { email, code: body.devResetCode, newPassword } });
+    expect(reset.status).toBe(200);
+    expect((await login(ip, email, newPassword)).status).toBe(201);
+  });
+});
+
+describe('Who else a limit reaches', () => {
+  it('one person on the campus Wi-Fi using theirs up leaves the others alone', async () => {
+    const ip = address();
+    const [mine, theirs] = [await signUp(), await signUp()];
+    await wrongTries(ip, mine.email, 12);
+    expect((await login(ip, theirs.email)).status).toBe(201);
+    const [ann, ben] = [await a.user('Ann'), await a.user('Ben')];
+    const post = (as: User) =>
+      a.http('POST', '/orders', { ip, as, body: { title: 'Boxes', rewardAmount: 20, latitude: 0, longitude: 0 } });
+    expect((await statuses(31, () => post(ann))).at(-1)).toBe(429);
+    expect((await post(ben)).status).toBe(201);
+  });
+
+  it('two servers share one count', async () => {
+    const [{ email }, ip] = [await signUp(), address()];
+    const seen = await statuses(10, (i) => login(ip, email, 'Wrong123pass', i % 2 ? a : b));
+    expect(seen).toEqual(Array(10).fill(401));
+    for (const server of [a, b]) expect((await login(ip, email, PASSWORD, server)).status).toBe(429);
+  });
+
+  it('ends after the 15 minutes it says, and trying meanwhile does not push that back', async () => {
+    const [{ email }, ip] = [await signUp(), address()];
+    await wrongTries(ip, email);
+    const redis = a.get(RedisService).getClient();
+    const key = `rate_limit:${createHash('sha256').update(`login:${email}|${ip}`).digest('hex')}`;
+    await redis.expire(key, 30);
+    const refused = await login(ip, email);
+    expect(refused).toMatchObject({ status: 429, body: { message: expect.stringMatching(/15 minutes/) } });
+    await wrongTries(ip, email, 3);
+    expect(await redis.ttl(key)).toBeLessThanOrEqual(30);
+    await redis.pExpire(key, 50);
+    await pause(100);
+    expect((await login(ip, email)).status).toBe(201);
+  });
+});
+
+describe('Using the app a lot', () => {
+  it('opening every tab and pulling to refresh, over and over, is never refused', async () => {
+    const [ann, ben, ip] = [await a.user('Ann'), await a.user('Ben'), address()];
+    const { id } = await a.acceptedOrder(ann, ben);
+    const screens = [
+      '/auth/me', '/users/me', '/orders/nearby?latitude=40.8&longitude=-73.9', '/orders/my-orders', `/orders/${id}`,
+      `/chat/${id}/messages`, '/wallet/balance', '/wallet/transactions', '/payments/connect/status', '/users/me/blocks',
+    ];
+    for (let round = 0; round < 40; round++) {
+      const seen = await Promise.all(screens.map((path) => a.http('GET', path, { ip, as: round % 2 ? ann : ben })));
+      // Virtual-credit screens may say no, but never "slow down"
+      expect(seen.map((r) => r.status)).not.toContain(429);
+    }
+  });
+
+  it('a quick back and forth of 100 messages, reconnecting all the time, all gets through', async () => {
+    const [ann, ben] = [await a.user('Ann'), await a.user('Ben')];
+    const { id: orderId } = await a.acceptedOrder(ann, ben);
+    for (let round = 0; round < 20; round++) {
+      const phone = await connect('/chat', a.token(round % 2 ? ann : ben));
+      expect(await ask(phone, 'join_chat', { orderId })).toHaveProperty('success', true);
+      const said = await Promise.all(
+        Array.from({ length: 5 }, (_, i) => ask(phone, 'send_message', { id: randomUUID(), orderId, message: `${i}` })),
+      );
+      expect(said.filter((s) => !s.success)).toEqual([]);
+      phone.disconnect();
+    }
+  });
+
+  it('a phone flooding positions and typing does not stop others being served', async () => {
+    const [ann, ben] = [await a.user('Ann'), await a.user('Ben')];
+    const { id: orderId } = await a.acceptedOrder(ann, ben);
+    const [gps, chat] = [await connect('', a.token(ann)), await connect('/chat', a.token(ann))];
+    const flood = Promise.all([
+      ...Array.from({ length: 1500 }, () => ask(gps, 'update_location', { latitude: 40.8, longitude: -73.9 })),
+      ...Array.from({ length: 500 }, () => ask(chat, 'typing', { orderId, isTyping: true })),
+    ]);
+    const other = await within(8000, a.http('GET', '/orders/my-orders', { as: ben }));
+    expect(other).toMatchObject({ status: 200 });
+    const answers = await flood;
+    expect(answers.filter((r) => !r.success)).toEqual([]);
+  });
+});
+
+describe('Redis in trouble', () => {
+  it('gone: nobody is turned away for having tried too often', async () => {
+    const [{ email }, ip] = [await signUp(), address()];
+    await stopRedis();
+    expect(await wrongTries(ip, email, 12)).toEqual(Array(12).fill(401));
+    expect(await within(5000, login(ip, email))).toMatchObject({ status: 201 });
+    expect(await within(5000, signUp())).toHaveProperty('token');
+  });
+
+  it('silent, with the connection still open: people can still log in', async () => {
+    const [{ email }, ip] = [await signUp(), address()];
+    silent = true;
+    wires.forEach((wire) => wire.pause());
+    const work = login(ip, email);
+    const answer = await within(10000, work);
+    await restoreRedis();
+    await work;
+    expect(answer).toMatchObject({ status: 201 });
+  });
+});

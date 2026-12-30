@@ -32,7 +32,7 @@ export class AuthService {
   async register(registerDto: RegisterDto) {
     const { email, phone, password, name } = registerDto;
 
-    this.moderationService.assertClean(name);
+    this.moderationService.assertCleanName(name);
 
     if (!email) {
       throw new BadRequestException('Email is required');
@@ -96,24 +96,9 @@ export class AuthService {
 
   async login(loginDto: LoginDto, ip: string) {
     const { identifier, password } = loginDto;
-    await this.rateLimit.assertLoginAllowed(identifier, ip);
-
-    // Older accounts kept the capitals of their address, and may have a twin
-    // without them: the password tells which one is meant
-    const accounts = identifier.includes('@')
-      ? await this.usersService.findAllByEmail(identifier.trim())
-      : [
-          await this.usersService.findByPhone(identifier.trim()),
-          await this.usersService.findByPhone(normalizePhone(identifier) as string),
-        ];
-    let user: User | null = null;
-    for (const account of accounts) {
-      if (!user && account && (await bcrypt.compare(password, account.password))) user = account;
-    }
-    if (!user) {
-      await this.rateLimit.recordLoginFailure(identifier, ip);
-      throw new UnauthorizedException('Invalid credentials');
-    }
+    const account = (!identifier.includes('@') && (normalizePhone(identifier) as string)) || identifier;
+    const user = await this.rateLimit.login(account, ip, () => this.findByPassword(identifier, password));
+    if (!user) throw new UnauthorizedException('Invalid credentials');
 
     // Generate JWT token
     const token = this.jwtService.sign(user.tokenPayload());
@@ -122,6 +107,21 @@ export class AuthService {
       user: this.publicUser(user),
       token,
     };
+  }
+
+  private async findByPassword(identifier: string, password: string): Promise<User | null> {
+    // Older accounts kept the capitals of their address, and may have a twin
+    // without them: the password tells which one is meant
+    const accounts = identifier.includes('@')
+      ? await this.usersService.findAllByEmail(identifier.trim())
+      : [
+          await this.usersService.findByPhone(identifier.trim()),
+          await this.usersService.findByPhone(normalizePhone(identifier) as string),
+        ];
+    for (const account of accounts) {
+      if (account && (await bcrypt.compare(password, account.password))) return account;
+    }
+    return null;
   }
 
   publicUser(user: any) {

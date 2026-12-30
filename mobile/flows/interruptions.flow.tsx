@@ -15,12 +15,12 @@ async function changePassword(phone: Phone, to: string) {
 
 test('killed on the payment sheet: the gig waits, and is paid once', async () => {
   const [ann] = await neighbours('Ann');
-  ann.device.card = 'cancel';
+  ann.device.card = 'wait';
   await fillInGig(ann, 'Interrupted');
+  for (let i = 0; i < 300 && !ann.device.sheetsShown; i++) await ann.rest();
+  expect(ann.device.sheetsShown).toBe(1);
   await ann.closeApp();
   await ann.openApp();
-  // Our simulated phone can't stop code that was waiting when the app was killed
-  await ann.answer('Payment needed');
   await openMyGig(ann, 'Interrupted');
   ann.device.card = 'pay';
   await ann.tap(/^Pay /);

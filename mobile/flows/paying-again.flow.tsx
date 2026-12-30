@@ -109,3 +109,29 @@ test('cancelled, but the answer was lost: the page shows it is cancelled', async
   await ann.sees('Cancelled');
   expect(ann.hasButton(/^Pay /)).toBe(false);
 });
+
+test('"Pay", then back and "Post a gig" before the card sheet is up: the form stays, and the gig is paid later', async () => {
+  const ann = await newcomer(phoneFor('Ann', server));
+  await unpaidGig(ann, 'Slow sheet');
+  await openMyGig(ann, 'Slow sheet');
+  ann.device.card = 'pay';
+  const release = server.hold(/payment-sheet/);
+  await ann.tap(/^Pay /);
+  await ann.goBack();
+  await ann.tap('Nearby');
+  await ann.tap('Post a gig');
+  await ann.type('What do you need done?', 'Typed meanwhile');
+  release();
+  for (let i = 0; i < 50; i++) await ann.rest();
+  // Coming up over the form, the card sheet would have broken it for good
+  expect(ann.device.sheetsShown).toBe(1);
+  await ann.tap('Close');
+
+  await openMyGig(ann, 'Slow sheet');
+  await ann.tap(/^Pay /);
+  await ann.answer('Payment received');
+  await ann.goHome();
+  await fillInGig(ann, 'Typed meanwhile');
+  await ann.answer('Gig posted');
+  expect((await ann.myGigs()).map((gig) => gig.paymentStatus)).toEqual(['PAID', 'PAID']);
+});

@@ -5,7 +5,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../navigation/types';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { me } from '../services/me';
 import api from '../services/api';
 import { isConfirming, payForOrder, promptPayoutSetup, getPaymentsConfig, PaymentsConfig } from '../services/payments';
 import { openInMaps } from '../utils/links';
@@ -20,7 +20,7 @@ import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
 import { Button, Coin, Loading, Message, StatusPill } from '../components/ui';
 import { colors, fonts, radius, type } from '../theme';
 import { helperShare } from '../utils/reward';
-import { isLoginExpired, showError } from '../utils/showError';
+import { inWords, isLoginExpired, showError } from '../utils/showError';
 
 type OrderDetailScreenNavigationProp = NativeStackNavigationProp<
   RootStackParamList,
@@ -76,7 +76,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [currentUserId, setCurrentUserId] = useState('');
-  const [isProcessing, setIsProcessing] = useState(false);
+  /** The gig something is being done to. A tapped notification can put another one here meanwhile. */
+  const [processingId, setProcessingId] = useState('');
+  const isProcessing = processingId === orderId;
   const [payments, setPayments] = useState<PaymentsConfig | null>(null);
 
   const [showEditForm, setShowEditForm] = useState(false);
@@ -89,17 +91,18 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const [asked, shown] = [useRef(0), useRef(0)];
 
   const loadOrderDetail = async ({ mayBeGone = false, quietly = false } = {}) => {
+    // Another gig has taken its place on this screen
+    if (shownId.current && shownId.current !== orderId) return;
     clearTimeout(retry.current);
     const request = ++asked.current;
     setIsLoading(true);
     try {
       const response = await api.get(`/orders/${orderId}`);
-      const user = await AsyncStorage.getItem('user');
+      const { id: userId } = await me();
       // A tapped notification may have put another gig on this screen meanwhile
       if (shownId.current !== orderId || request < shown.current) return;
       shown.current = request;
       if (response.data.success) {
-        const userId = user ? JSON.parse(user).id : '';
         setCurrentUserId(userId);
         setOrder(response.data.order);
         loadedId.current = orderId;
@@ -176,6 +179,15 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     return () => appState.remove();
   }, [orderId, tappedAt]);
 
+  const finished = () => setProcessingId((id) => (id === orderId ? '' : id));
+  const isStillThere = () => onScreen.current && shownId.current === orderId && navigation.isFocused();
+  /** By the time the server answers, they may be looking at another gig. */
+  const tell = (title: string, message = '') =>
+    Alert.alert(title, isStillThere() ? message || undefined : `About "${order?.title}"${message && `: ${message}`}`);
+  const tellFailed = (title: string, error: any) => {
+    if (!isLoginExpired(error)) tell(title, inWords(error));
+  };
+
   /** Added wherever a real gig would move money. */
   const practice = order?.isDemo ? ' This is a practice gig, so no real money moves.' : '';
 
@@ -187,7 +199,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       {
         text: 'Accept',
         onPress: async () => {
-          setIsProcessing(true);
+          setProcessingId(orderId);
           try {
             const response = await api.post(`/orders/${orderId}/accept`, {
               // What they are saying yes to
@@ -196,7 +208,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
               rewardAmount: Number(order.rewardAmount),
             });
             if (response.data.success) {
-              Alert.alert('Gig accepted', 'Use the chat to agree on the details.');
+              tell('Gig accepted', 'Use the chat to agree on the details.');
               // Reload order detail (which will auto-start geofencing)
               await loadOrderDetail();
             }
@@ -204,14 +216,14 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             if (error.response?.data?.error === 'PAYOUTS_NOT_SET_UP') {
               promptPayoutSetup();
             } else if (!handleEmailNotVerified(error, navigation)) {
-              showError('Could not accept this gig', error);
+              tellFailed('Could not accept this gig', error);
               // Most likely it was taken or cancelled in the meantime
               if (error.response?.status === 400) await loadOrderDetail({ mayBeGone: true });
               // or it went through, and only the answer was lost
               else if (!isLoginExpired(error)) await loadOrderDetail({ quietly: true });
             }
           }
-          setIsProcessing(false);
+          finished();
         },
       },
     ]);
@@ -219,11 +231,11 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
 
   const handlePay = async () => {
     if (!order) return;
-    setIsProcessing(true);
-    const result = await payForOrder(order.id);
+    setProcessingId(orderId);
+    const result = await payForOrder(order.id, isStillThere);
     if (result === 'paid' || result === 'confirming') {
       await loadOrderDetail();
-      Alert.alert(
+      tell(
         'Payment received',
         result === 'paid'
           ? 'Your gig will be visible to helpers in a moment.'
@@ -233,7 +245,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       // It may have been cancelled or paid on another phone
       await loadOrderDetail({ quietly: true });
     }
-    setIsProcessing(false);
+    finished();
   };
 
   const handleCompleteOrder = async () => {
@@ -247,22 +259,22 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         {
           text: 'Complete',
           onPress: async () => {
-            setIsProcessing(true);
+            setProcessingId(orderId);
             try {
               const response = await api.post(`/orders/${orderId}/complete`);
               if (response.data.success) {
                 // Stop geofencing monitoring
                 geofencingService.stopMonitoring(orderId);
 
-                Alert.alert('Gig completed', `Your helper gets the reward.${practice}`);
+                tell('Gig completed', `Your helper gets the reward.${practice}`);
                 await loadOrderDetail();
               }
             } catch (error: any) {
-              showError('Could not complete this gig', error);
+              tellFailed('Could not complete this gig', error);
               // It may have gone through all the same
               if (!isLoginExpired(error)) await loadOrderDetail({ quietly: true });
             }
-            setIsProcessing(false);
+            finished();
           },
         },
       ]
@@ -290,24 +302,24 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         text: dropsOut ? 'Drop out' : 'Cancel gig',
         style: 'destructive',
         onPress: async () => {
-          setIsProcessing(true);
+          setProcessingId(orderId);
           try {
             const response = await api.post(`/orders/${orderId}/cancel`);
             if (response.data.success) {
               if (response.data.order.status === 'ACCEPTED') {
-                Alert.alert('Cancellation requested', 'We asked your helper. They have 48 hours to respond.');
+                tell('Cancellation requested', 'We asked your helper. They have 48 hours to respond.');
               } else {
                 geofencingService.stopMonitoring(orderId);
-                Alert.alert(dropsOut ? 'You dropped out' : 'Gig cancelled');
+                tell(dropsOut ? 'You dropped out' : 'Gig cancelled');
               }
               await loadOrderDetail({ mayBeGone: dropsOut });
             }
           } catch (error: any) {
-            showError('Could not cancel this gig', error);
+            tellFailed('Could not cancel this gig', error);
             // It may have gone through all the same
             if (!isLoginExpired(error)) await loadOrderDetail({ quietly: true, mayBeGone: dropsOut });
           }
-          setIsProcessing(false);
+          finished();
         },
       },
     ]);
@@ -324,16 +336,16 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       {
         text: action,
         onPress: async () => {
-          setIsProcessing(true);
+          setProcessingId(orderId);
           let failed = false;
           try {
             await api.post(`/orders/${orderId}/${path}`);
           } catch (error: any) {
             failed = true;
-            showError(path === 'dispute' ? 'Could not report the problem' : 'Could not mark this gig as done', error);
+            tellFailed(path === 'dispute' ? 'Could not report the problem' : 'Could not mark this gig as done', error);
           }
           await loadOrderDetail({ quietly: failed });
-          setIsProcessing(false);
+          finished();
         },
       },
     ]);
@@ -368,17 +380,17 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
           text: approve ? 'Agree' : 'Decline',
           style: approve ? 'destructive' : 'default',
           onPress: async () => {
-            setIsProcessing(true);
+            setProcessingId(orderId);
             let failed = false;
             try {
               await api.post(`/orders/${orderId}/cancel-request/${answer}`);
               if (approve) geofencingService.stopMonitoring(orderId);
             } catch (error: any) {
               failed = true;
-              showError(approve ? 'Could not cancel this gig' : 'Could not decline', error);
+              tellFailed(approve ? 'Could not cancel this gig' : 'Could not decline', error);
             }
             await loadOrderDetail({ quietly: failed });
-            setIsProcessing(false);
+            finished();
           },
         },
       ],
@@ -386,18 +398,18 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   };
 
   const handleEditOrder = async (_: GigDraft, changed: Partial<GigDraft>): Promise<boolean> => {
-    setIsProcessing(true);
+    setProcessingId(orderId);
     let saved = false;
     try {
       await api.put(`/orders/${orderId}`, changed);
       saved = true;
-      setShowEditForm(false);
+      if (shownId.current === orderId) setShowEditForm(false);
     } catch (error: any) {
-      showError('Could not save your changes', error);
+      tellFailed('Could not save your changes', error);
     }
     // Also after an error: they may have been saved, or a helper took the gig
     await loadOrderDetail({ quietly: true });
-    setIsProcessing(false);
+    finished();
     return saved;
   };
 
@@ -465,7 +477,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   if (order.status === 'ACCEPTED' && order.chargebackAt) {
     notices.push({
       title: 'Payment on hold',
-      body: "The requester's bank is reviewing this payment, so it can't be paid out or refunded yet. Please pause the work. Questions: team@pin-gig.com.",
+      body: isRequester
+        ? "Your bank is reviewing this payment, so it can't be paid out or refunded yet. Questions: team@pin-gig.com."
+        : "The requester's bank is reviewing this payment, so it can't be paid out or refunded yet. Please pause the work. Questions: team@pin-gig.com.",
       urgent: true,
     });
   }
@@ -478,7 +492,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   if (disputed) {
     notices.push({
       title: 'Problem reported',
-      body: "Payment is on hold. If you can't agree in the chat, contact team@pin-gig.com and we will settle it.",
+      body: "Payment is on hold. Explain what happened in the chat within 24 hours; PinGig then reviews both sides and decides. Questions: team@pin-gig.com.",
       urgent: true,
     });
   }
@@ -499,7 +513,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   if (cancelDeclined) {
     notices.push({
       title: 'Cancellation declined',
-      body: "The gig stays open. If you can't agree in the chat, contact team@pin-gig.com and we will settle it.",
+      body: "Explain what happened in the chat within 24 hours; PinGig then reviews both sides and decides. Questions: team@pin-gig.com.",
     });
   }
   if (cancelPending) {
@@ -543,7 +557,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
                   showSafetyMenu({
                     people: others,
                     orderId: order.id,
-                    onBlocked: () => navigation.goBack(),
+                    onBlocked: () => navigation.isFocused() && navigation.goBack(),
                   })
                 }
                 accessibilityRole="button"
@@ -712,6 +726,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         heading="Edit gig"
         submitLabel="Save changes"
         busy={isProcessing}
+        gigId={order.id}
         initial={order}
         rewardLocked={isPaidOrder}
         note={order.status === 'CANCELLED' ? 'Saving opens this gig again for helpers.' : undefined}
@@ -722,11 +737,19 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   );
 }
 
+/** The first letter or emoji. One emoji can be several characters: a flag, a skin tone, a family. */
+function initialOf(name: string): string {
+  const flag = /^(?:\ud83c[\udde6-\uddff]){2}/;
+  const joined = /^[^](?:[\udc00-\udfff])?(?:\ufe0f|[\u0300-\u036f]|\ud83c[\udffb-\udfff]|\u200d(?:[\ud800-\udbff][\udc00-\udfff]|[^]))*/;
+  const text = name.trim();
+  return (text.match(flag) ?? text.match(joined))?.[0].toUpperCase() ?? '';
+}
+
 function Person({ role, name }: { role: string; name: string }) {
   return (
     <View style={styles.person}>
       <View style={styles.avatar}>
-        <Text style={styles.initial}>{Array.from(name.trim())[0]?.toUpperCase()}</Text>
+        <Text style={styles.initial}>{initialOf(name)}</Text>
       </View>
       <View style={styles.fill}>
         <Text style={type.strong} numberOfLines={1}>

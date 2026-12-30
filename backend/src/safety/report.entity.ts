@@ -54,4 +54,8 @@ export class Report {
 
   @CreateDateColumn()
   createdAt: Date;
+
+  /** When the team was told. */
+  @Column({ type: 'timestamp', nullable: true })
+  mailedAt: Date | null;
 }

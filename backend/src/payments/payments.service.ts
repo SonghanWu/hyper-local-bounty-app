@@ -13,6 +13,7 @@ import { Order, OrderPaymentStatus, OrderStatus } from '../orders/order.entity';
 import { FakeStripeGateway, PaymentGateway, StripeGateway } from './stripe-gateway';
 import { toCents } from '../wallet/wallet.service';
 import { atMost } from '../common/at-most';
+import { choiceSetting, numberSetting } from '../common/settings';
 import { Turnstile } from '../common/turnstile';
 
 /** Something Stripe told us about a payment after it was made. */
@@ -75,11 +76,12 @@ export class PaymentsService implements OnModuleInit {
     private readonly config: ConfigService,
     private readonly dataSource: DataSource,
   ) {
-    this.enabled = config.get<string>('PAYMENTS_MODE') === 'stripe';
-    this.feePercentage = Number(config.get<string>('PLATFORM_FEE_PERCENTAGE') ?? 15);
-    this.minRewardCents = toCents(config.get<string>('MIN_REWARD_USD') ?? '10');
-    this.maxRewardCents = toCents(config.get<string>('MAX_REWARD_USD') ?? '200');
-    this.minPayoutCents = toCents(config.get<string>('MIN_PAYOUT_USD') ?? '25');
+    const read = (name: string) => config.get<string>(name);
+    this.enabled = choiceSetting('PAYMENTS_MODE', ['stripe', 'virtual'], read) === 'stripe';
+    this.feePercentage = numberSetting('PLATFORM_FEE_PERCENTAGE', 15, { max: 100, read });
+    this.minRewardCents = toCents(numberSetting('MIN_REWARD_USD', 10, { read }));
+    this.maxRewardCents = toCents(numberSetting('MAX_REWARD_USD', 200, { read }));
+    this.minPayoutCents = toCents(numberSetting('MIN_PAYOUT_USD', 25, { read }));
     this.publishableKey = config.get<string>('STRIPE_PUBLISHABLE_KEY');
     this.onboardingReturnUrl =
       config.get<string>('STRIPE_CONNECT_RETURN_URL') ?? 'https://pin-gig.com/payouts/done';
@@ -214,6 +216,17 @@ export class PaymentsService implements OnModuleInit {
     return order.paymentStatus === OrderPaymentStatus.PAID && !!(await this.gw.findTransfer(order.id));
   }
 
+  /** Whether an earlier try to pay the helper again went through, with its answer lost. */
+  async helperWasRepaid(order: Order): Promise<boolean> {
+    return !!order.stripeTransferReversalId && !!(await this.gw.findTransfer(order.id, order.stripeTransferReversalId));
+  }
+
+  /** Notes a share that was taken back although nobody heard Stripe's answer. */
+  async noteLostReversal(order: Order): Promise<void> {
+    if (order.paymentStatus !== OrderPaymentStatus.PAID_OUT || !order.stripeTransferId) return;
+    order.stripeTransferReversalId ??= await this.gw.findReversal(order.stripeTransferId);
+  }
+
   /** Whether the requester has all of the money back on their card, as Stripe sees it now. */
   isRefunded(order: Order): Promise<boolean> {
     return this.gw.isRefunded(order.paymentIntentId);
@@ -226,12 +239,24 @@ export class PaymentsService implements OnModuleInit {
       if (await this.helperWasPaid(order)) {
         throw new BadRequestException('The helper was already paid for this gig. Contact team@pin-gig.com.');
       }
-      order.stripeRefundId = await this.gw.refundPaymentIntent(order.paymentIntentId, order.id);
+      order.stripeRefundId = await this.refundPayment(order);
       order.paymentStatus = OrderPaymentStatus.REFUNDED;
     } else if (order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT && order.paymentIntentId) {
       await this.voidUnpaidOrder(order);
     } else if (order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT) {
       order.paymentStatus = OrderPaymentStatus.CANCELLED;
+    }
+  }
+
+  /** Stripe forgets idempotency keys after a day, and then refuses what an earlier try has done already. */
+  private async refundPayment({ paymentIntentId, id }: Order): Promise<string> {
+    try {
+      return await this.gw.refundPaymentIntent(paymentIntentId, id);
+    } catch (error) {
+      const done = isRefusal(error) && (await this.gw.isRefunded(paymentIntentId));
+      const earlier = done && (await this.gw.findRefund(paymentIntentId));
+      if (!earlier) throw error;
+      return earlier;
     }
   }
 
@@ -246,7 +271,7 @@ export class PaymentsService implements OnModuleInit {
     } catch (error) {
       const { status } = await this.gw.getPaymentIntent(order.paymentIntentId);
       if (status === 'succeeded') {
-        order.stripeRefundId = await this.gw.refundPaymentIntent(order.paymentIntentId, order.id);
+        order.stripeRefundId = await this.refundPayment(order);
         order.paymentStatus = OrderPaymentStatus.REFUNDED;
         return;
       }
@@ -336,8 +361,10 @@ export class PaymentsService implements OnModuleInit {
       order.stripeTransferReversalId = await this.gw.reverseTransfer(order.stripeTransferId, order.id);
       return true;
     } catch (error) {
-      const refused = isRefusal(error);
-      if (!refused) throw error;
+      if (!isRefusal(error)) throw error;
+      // An earlier try may have gone through, with its answer lost and its key forgotten since
+      order.stripeTransferReversalId = await this.gw.findReversal(order.stripeTransferId);
+      if (order.stripeTransferReversalId) return true;
       this.logger.error(`Could not reverse transfer for order ${order.id}: ${error.message}`);
       return false;
     }
@@ -502,7 +529,7 @@ export class PaymentsService implements OnModuleInit {
       } else if (order.paymentStatus === OrderPaymentStatus.CANCELLED) {
         // Paid after the requester cancelled: give the money back.
         refundLateCancel = true;
-        order.stripeRefundId = await this.gw.refundPaymentIntent(paymentIntentId, order.id);
+        order.stripeRefundId = await this.refundPayment(order);
         order.paymentStatus = OrderPaymentStatus.REFUNDED;
         await manager.save(Order, order);
       }

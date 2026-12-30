@@ -42,7 +42,10 @@ export class Network {
 
   private relay(phone: Socket) {
     if (!this.online || Math.random() < this.loss) return phone.destroy();
-    const backend = net.connect(Number(new URL(process.env.FLOW_URL!).port), 'localhost');
+    const backend = net.connect({
+      port: Number(new URL(process.env.FLOW_URL!).port),
+      host: '127.0.0.1',
+    });
     for (const [from, to] of [[phone, backend], [backend, phone]]) {
       this.links.add(from);
       from.on('data', (data) => {

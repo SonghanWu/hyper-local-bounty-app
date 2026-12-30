@@ -5,9 +5,17 @@
  *   JWT_SECRET=... node tests/load/load-test.js [scenario ...]
  *
  * See tests/README.md for the setup. SECONDS and SOCKETS change the size.
+ *
+ * Without names it runs every scenario except chatpush. Special moments:
+ *   reconnect  SOCKETS phones come back within one second, as after a deploy
+ *   longchat   open a chat with 20,000 messages while others use the app
+ *   chatpush   200 busy chats with a push service that takes 300 ms: do the
+ *              pushes keep up? The server must run with
+ *              EXPO_BASE_URL=http://127.0.0.1:3999, or it calls the real Expo.
  */
 const http = require('http');
 const { createHash, createHmac } = require('crypto');
+const { gunzipSync } = require('zlib');
 const io = require('socket.io-client');
 
 const BASE_URL = process.env.BASE_URL || 'http://localhost:3000';
@@ -117,7 +125,88 @@ async function connectAll(namespace, users) {
   return sockets;
 }
 
+/** A push service on this machine that takes a while to answer, like the real one. */
+function fakeExpo(delayMs) {
+  const seen = { pushes: 0 };
+  const server = http.createServer((req, res) => {
+    const chunks = [];
+    req.on('data', (c) => chunks.push(c));
+    req.on('end', () => {
+      const raw = Buffer.concat(chunks);
+      const messages = [].concat(JSON.parse(req.headers['content-encoding'] === 'gzip' ? gunzipSync(raw) : raw));
+      setTimeout(() => {
+        seen.pushes += messages.length;
+        res.setHeader('Content-Type', 'application/json');
+        res.end(JSON.stringify({ data: messages.map(() => ({ status: 'ok', id: 'load' })) }));
+      }, delayMs);
+    });
+  });
+  return new Promise((resolve) => server.listen(3999, '127.0.0.1', () => resolve(seen)));
+}
+
 const scenarios = {
+  reconnect: async () => {
+    const times = [];
+    let errors = 0;
+    const sockets = [];
+    const start = performance.now();
+    await Promise.all(
+      Array.from({ length: SOCKETS }, async (_, i) => {
+        await new Promise((r) => setTimeout(r, Math.random() * 1000));
+        const user = 1 + i;
+        const [s, chat] = await Promise.all([connect('', user), connect('/chat', user)]);
+        sockets.push(s, chat);
+        const p = place();
+        const results = await Promise.all([
+          emit(s, 'update_location', p),
+          call('GET', '/auth/me', user),
+          call('GET', `/orders/nearby?latitude=${p.latitude}&longitude=${p.longitude}&radius=2000`, user),
+          call('GET', '/orders/my-orders', user),
+        ]);
+        if (!results[0].success || results.slice(1).some((r) => r.status !== 200)) errors++;
+        times.push(performance.now() - start);
+      }),
+    );
+    report(`back after deploy, ${SOCKETS} people`, times, (performance.now() - start) / 1000, errors, '(time until ready)');
+    sockets.forEach((s) => s.disconnect());
+  },
+  longchat: async () => {
+    // Order 6999 of seed.sql has 20,000 old messages
+    const path = `/chat/${uuid('order6999')}/messages`;
+    await closedLoop('open a 20,000-message chat, 1', 1, () => ['GET', path, 7000]);
+    await Promise.all([
+      closedLoop('open a 20,000-message chat, 20', 20, () => ['GET', path, 7000]),
+      closedLoop('  meanwhile GET /users/me', 5, () => ['GET', '/users/me', pick(1, 50000)]),
+    ]);
+  },
+  chatpush: async () => {
+    const expo = await fakeExpo(300);
+    const orders = Array.from({ length: 200 }, (_, i) => 5001 + i);
+    const phone = (n) => ({ expoPushToken: `ExponentPushToken[load${n}]` });
+    const helper = (n) => 25001 + (n % 25000);
+    await Promise.all(orders.map((n) => call('POST', '/users/push-token', helper(n), phone(n))));
+    const sockets = await connectAll('/chat', orders.map((n) => 1 + (n % 25000)));
+    let sent = 0;
+    let errors = 0;
+    const start = Date.now();
+    await Promise.all(
+      orders.map(async (n, i) => {
+        while (Date.now() - start < SECONDS * 1000) {
+          const r = await emit(sockets[i], 'send_message', { orderId: uuid(`order${n}`), message: 'On my way' });
+          if (r.success) sent++;
+          else errors++;
+          await new Promise((r) => setTimeout(r, 5000));
+        }
+      }),
+    );
+    await new Promise((r) => setTimeout(r, 2000));
+    const late = sent - expo.pushes;
+    // 2 seconds is plenty for one push, so anything still missing is waiting in a queue
+    if (errors || late > sent * 0.05) failed = true;
+    console.log(`chat pushes: ${sent} messages, ${expo.pushes} pushed 2 s later, ${late} still waiting, errors ${errors}`);
+    await Promise.all(orders.map((n) => call('POST', '/auth/forget-phone', helper(n), phone(n))));
+    sockets.forEach((s) => s.disconnect());
+  },
   profile: () => closedLoop('GET /users/me, 50 clients', 50, () => ['GET', '/users/me', pick(1, 50000)]),
   nearby: async () => {
     await closedLoop('nearby 2 km, 50 clients', 50, nearby(2000));
@@ -245,7 +334,7 @@ const scenarios = {
 
 (async () => {
   const names = process.argv.slice(2);
-  for (const name of names.length ? names : Object.keys(scenarios)) {
+  for (const name of names.length ? names : Object.keys(scenarios).filter((n) => n !== 'chatpush')) {
     if (!scenarios[name]) throw new Error(`Unknown scenario ${name}. Choose from ${Object.keys(scenarios).join(', ')}`);
     await scenarios[name]();
   }

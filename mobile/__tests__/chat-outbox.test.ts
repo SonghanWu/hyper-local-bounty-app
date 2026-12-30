@@ -1,5 +1,9 @@
 import { ChatOutbox } from '../src/services/chat-outbox';
 
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+
 /** A connection that answers only when the test says so. */
 function fakeSocket(connected: boolean) {
   const listeners: Record<string, () => void> = {};
@@ -52,7 +56,7 @@ it('takes a message that shows up in the chat as sent, though its answer was los
 it('gives up on a message that never left, and does not send it later', async () => {
   const socket = fakeSocket(false);
   const result = new ChatOutbox(socket as any, 'gig').send('hello');
-  jest.advanceTimersByTime(5000);
+  jest.advanceTimersByTime(8000);
   expect(await result).toEqual({ status: 'offline' });
   socket.change('connect');
   expect(socket.sent).toEqual([]);

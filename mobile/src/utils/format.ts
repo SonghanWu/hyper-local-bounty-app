@@ -6,5 +6,5 @@ export function formatMoney(amount: number | string): string {
 
 /** Rounded distance, e.g. "350 m" or "1.2 km". */
 export function formatDistance(meters: number): string {
-  return meters >= 1000 ? `${Number((meters / 1000).toFixed(1))} km` : `${Math.round(meters)} m`;
+  return Math.round(meters) >= 1000 ? `${Number((meters / 1000).toFixed(1))} km` : `${Math.round(meters)} m`;
 }

@@ -254,7 +254,7 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
           'Report a problem',
           ['Report a problem?', 'Report problem'],
           (x) => void (late || (x.disputed = true)),
-          late ? refused('Error') : { watcher: told(g.helper), shows: () => phone.sees('Problem reported'), dialogs: [] },
+          late ? refused('Could not report the problem') : { watcher: told(g.helper), shows: () => phone.sees('Problem reported'), dialogs: [] },
         ),
       );
     }
@@ -275,7 +275,7 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
           'Agree to cancel',
           ['Agree to cancel?', 'Agree'],
           (x) => void (x.onHold || toRefund(x)),
-          g.onHold ? refused('Error') : { watcher: told(g.by), shows: () => phone.sees('Cancelled'), dialogs: [] },
+          g.onHold ? refused('Could not cancel this gig') : { watcher: told(g.by), shows: () => phone.sees('Cancelled'), dialogs: [] },
         ),
       );
       add(12, () =>
@@ -286,7 +286,7 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
           ['Decline cancellation?', 'Decline'],
           (x) => void (days.age(g, 'asked') >= 48 || (x.declined = true)),
           days.age(g, 'asked') >= 48
-            ? refused('Error')
+            ? refused('Could not decline')
             : { watcher: told(g.by), shows: () => phone.sees('Cancellation declined'), dialogs: [] },
         ),
       );

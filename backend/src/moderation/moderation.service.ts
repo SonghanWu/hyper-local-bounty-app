@@ -36,8 +36,12 @@ const ZH_TERMS = [
   '假证', '办证', '代考', '替考', '枪手', '洗钱', '赌博', '博彩',
 ];
 
-/** Everyday phrases that contain a blocked term: "a big hassle", "spotless". */
-const HARMLESS = /大麻烦|\bspic[\s-]+(?:and|&|n)[\s-]+span\b/gi;
+/** Everyday phrases that contain a blocked term: "a big hassle", "get documents", "spotless". */
+const HARMLESS =
+  /大麻烦|现代考|办证明|(?<=[a-z])k\s*粉|\b(?:en|du|le|un|de)\s+retard\b|大麻袋|大麻绳|天津大麻花|办证件|枪手队|\bspic[\s-]+(?:and|&|n)[\s-]+span\b|\bford\s+escorts?\b|\btake\s+my\s+test\s+(?:kit|sample|tube|strip|result)s?\b/gi;
+
+/** Short for Enrique, and nobody insults others in their own name field. */
+const GIVEN_NAMES = /\bkike\b/gi;
 
 function escapeRegex(s: string): string {
   return s.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -53,7 +57,8 @@ export class ModerationService {
   /** Returns the first matched term, or null if the text is clean. */
   findViolation(text: string | null | undefined): string | null {
     if (!text) return null;
-    const normalized = text.normalize('NFKC').replace(HARMLESS, ' … ');
+    // Characters nobody can see would hide a term
+    const normalized = text.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(HARMLESS, ' … ');
     const en = normalized.match(EN_REGEX);
     if (en) return en[0].toLowerCase();
     const compact = normalized.replace(/\s+/g, '');
@@ -61,6 +66,10 @@ export class ModerationService {
       if (compact.toLowerCase().includes(term.toLowerCase())) return term;
     }
     return null;
+  }
+
+  assertCleanName(name: string): void {
+    this.assertClean(name.replace(GIVEN_NAMES, ''));
   }
 
   /** Throws 400 if any of the given texts contains blocked content. */

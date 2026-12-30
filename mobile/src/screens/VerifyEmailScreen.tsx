@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useHeaderHeight } from '@react-navigation/elements';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { me, rememberMe } from '../services/me';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../navigation/types';
@@ -10,6 +10,7 @@ import api from '../services/api';
 import { Button, Field, FormError } from '../components/ui';
 import { colors, fonts, type } from '../theme';
 import { showError } from '../utils/showError';
+import { plainDigits } from '../utils/digits';
 
 interface Props {
   navigation: NativeStackNavigationProp<RootStackParamList, 'VerifyEmail'>;
@@ -43,13 +44,10 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
     setVerifying(true);
     try {
       await api.post('/auth/verify-email', { code });
-      const stored = await AsyncStorage.getItem('user');
-      if (stored) {
-        await AsyncStorage.setItem(
-          'user',
-          JSON.stringify({ ...JSON.parse(stored), emailVerified: true }),
-        );
-      }
+      await me().then(
+        (user) => rememberMe({ ...user, emailVerified: true }),
+        () => undefined,
+      );
       Alert.alert('Email verified', "You're all set.");
       leave();
     } catch (error: any) {
@@ -93,7 +91,7 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
           label="6-digit code"
           style={styles.code}
           value={code}
-          onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, 6))}
+          onChangeText={(t) => setCode(plainDigits(t).replace(/\D/g, '').slice(0, 6))}
           keyboardType="number-pad"
           textContentType="oneTimeCode"
           autoComplete="one-time-code"

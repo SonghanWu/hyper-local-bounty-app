@@ -2,24 +2,26 @@ import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Alert, AppState, FlatList, Linking, Platform, RefreshControl, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { me } from '../services/me';
 import { TabNavigation } from '../navigation/types';
 import websocketService from '../services/websocket.service';
 import locationService, { UserLocation } from '../services/location.service';
+import notificationService from '../services/notification.service';
 import geofencingService from '../services/geofencing.service';
 import api from '../services/api';
 import { currentLogin } from '../services/login';
 import { isDemoAccount } from '../utils/demo';
+import { unfinishedGig, UnfinishedGig } from '../services/unfinished-gig';
 import { getPaymentsConfig, payForOrder, PaymentsConfig } from '../services/payments';
 import { handleEmailNotVerified } from '../utils/verifyEmail';
 import { formatDistance } from '../utils/format';
 import { distanceBetween } from '../utils/distance';
-import { followGig } from '../utils/followGig';
+import { followMyGigs } from '../utils/followGig';
 import { formatRelativeTime } from '../utils/dateFormatter';
 import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
 import { Button, Choices, GigRow, Loading, Message } from '../components/ui';
-import { colors, type } from '../theme';
-import { isAnswerLost, isLoginExpired, showError } from '../utils/showError';
+import { colors, fonts, type } from '../theme';
+import { inWords, isAnswerLost, isLoginExpired, showError } from '../utils/showError';
 import { useReload } from '../utils/useReload';
 import { uuid } from '../utils/uuid';
 
@@ -44,14 +46,20 @@ const RADII = [500, 1000, 2000, 5000, 10000];
 const SAME_PLACE_METERS = 25;
 /** With only approximate location allowed, phones are off by a mile or more. */
 const ROUGH_METERS = 500;
-/** After a lost answer, the same words again this soon mean the same gig. */
+/** After a lost answer, the same words again this soon mean the same gig. Later, only at the same place. */
 const SAME_GIG_MS = 10 * 60 * 1000;
+const SAME_GIG_AT_ALL_MS = 24 * 60 * 60 * 1000;
+const SAME_GIG_METERS = 200;
 const MAX_RADIUS = RADII[RADII.length - 1];
 
 export default function HomeScreen({ navigation }: Props) {
   const [isConnected, setIsConnected] = useState(false);
   const [isStarting, setIsStarting] = useState(true);
   const [isTracking, setIsTracking] = useState(false);
+  /** Whether the server may know where they last opened the app. */
+  const [wantsAlerts, setWantsAlerts] = useState(true);
+  /** Then no alert can arrive, whatever the switch says. */
+  const [refusesNotifications, setRefusesNotifications] = useState(false);
   const [currentLocation, setCurrentLocation] = useState<UserLocation | null>(null);
   const locationRef = useRef<UserLocation | null>(null);
   // Where the list was searched from; stays put while the phone does
@@ -73,18 +81,34 @@ export default function HomeScreen({ navigation }: Props) {
   const sheetDismissed = useRef<(() => void) | null>(null);
   // Only the newest search may update the list
   const latestSearch = useRef(0);
-  const posting = useRef<{ content: string; id: string; lostAt?: number } | null>(null);
+  const posting = useRef<UnfinishedGig | null>(null);
 
   useEffect(() => {
     start();
     // Also when the connection only succeeds later, e.g. after a start offline
     const handleConnect = () => {
       setIsConnected(true);
-      if (!starting.current && !locationRef.current) locate();
+      // The phone may have found itself before the connection was up
+      locationService.reportLatest().then((isKnown) => {
+        if (starting.current || AppState.currentState === 'background') return;
+        if (!locationRef.current) locate();
+        else if (!isKnown) locateAgain();
+      });
+      loadRules();
+      followMine();
     };
+    unfinishedGig.read().then((gig) => (posting.current ??= gig));
+    locationService.isSwitchedOff().then((off) => {
+      setWantsAlerts(!off);
+      // The server may not have heard of it yet, or got a position from another phone
+      if (off) locationService.forgetPosition();
+    });
     websocketService.on('connect', handleConnect);
     const appState = AppState.addEventListener('change', (state) => {
-      if (state === 'active') locateAgain();
+      if (state !== 'active') return;
+      locateAgain();
+      followMine();
+      notificationService.isRefused().then(setRefusesNotifications);
     });
 
     return () => {
@@ -101,7 +125,10 @@ export default function HomeScreen({ navigation }: Props) {
     setIsStarting(true);
     // The list needs no live connection, so neither waits for the other
     const connecting = websocketService.connect().then(setIsConnected);
-    await geofencingService.initialize();
+    // Neither for notifications, except when the phone still has to ask about
+    // both: one question at a time
+    const askingForNotifications = geofencingService.initialize();
+    if (!(await locationService.isAllowed())) await askingForNotifications;
     await Promise.all([connecting, locate()]);
     starting.current = false;
     setIsStarting(false);
@@ -111,26 +138,35 @@ export default function HomeScreen({ navigation }: Props) {
   const locateAgain = async () => {
     if (starting.current) return;
     if (await locationService.isAllowed()) return void locate();
-    // Taken away in Settings
-    if (locationService.isLocationTracking()) stopSharing();
+    forgetPosition();
+  };
+
+  /** Location was taken away in Settings. */
+  const forgetPosition = () => {
+    locationService.forgetPosition();
+    setIsTracking(false);
   };
 
   const stopSharing = () => {
     locationService.stopSharing();
     setIsTracking(false);
+    setWantsAlerts(false);
   };
 
-  const locate = async ({ report = false } = {}) => {
+  const locate = async () => {
     const hasPermission = await locationService.requestPermissions();
     setLocationDenied(!hasPermission);
-    if (!hasPermission) return null;
+    if (!hasPermission) {
+      forgetPosition();
+      return null;
+    }
     return locationService.locate((location) => {
       locationRef.current = location;
       setCurrentLocation(location);
       setSearchFrom((from) =>
         from && distanceBetween(from, location) < SAME_PLACE_METERS ? from : location,
       );
-      if (report && !location.approximate) locationService.reportOnce(location);
+      if (!location.approximate) locationService.reportOnce(location);
     });
   };
 
@@ -150,15 +186,20 @@ export default function HomeScreen({ navigation }: Props) {
       // They asked for nothing, and the list they are looking at is still of use
       if (search !== latestSearch.current || (quietly && hasList.current)) return;
       hasList.current = false;
-      setLoadError(error.response?.data?.message || 'Check your connection and try again.');
+      setLoadError(inWords(error, 'Check your connection and try again.'));
     }
   }, []);
 
-  // Rules like the smallest reward; asked again if the app started offline
+  /** Rules like the smallest reward; asked again if the app started offline. */
+  const loadRules = () => {
+    notificationService.isRefused().then(setRefusesNotifications);
+    getPaymentsConfig().then(setPayments).catch(() => {});
+    isDemoAccount().then(setIsDemo);
+  };
+
   useFocusEffect(
     useCallback(() => {
-      getPaymentsConfig().then(setPayments).catch(() => {});
-      isDemoAccount().then(setIsDemo);
+      loadRules();
       locateAgain();
     }, []),
   );
@@ -172,7 +213,7 @@ export default function HomeScreen({ navigation }: Props) {
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
-    const location = await locate({ report: isConnected });
+    const location = await locate();
     if (location) await loadGigs(location, searchRadius);
     setIsRefreshing(false);
   };
@@ -181,6 +222,13 @@ export default function HomeScreen({ navigation }: Props) {
     setIsStarting(true);
     await locate();
     setIsStarting(false);
+  };
+
+  const handleAlertsChange = async (on: boolean) => {
+    if (!on) return stopSharing();
+    setWantsAlerts(true);
+    await locationService.forgetChoice();
+    await locate();
   };
 
   const handleTrackingChange = async (on: boolean) => {
@@ -194,12 +242,21 @@ export default function HomeScreen({ navigation }: Props) {
       Alert.alert('Location not available', 'Check location access in Settings.');
       return;
     }
-    // Distance alerts for gigs from before the app was opened
+    setWantsAlerts(true);
+    followMine();
+  };
+
+  /** Distance alerts for gigs from before the app was opened, and none for those given up elsewhere. */
+  const followMine = async () => {
+    if (!locationService.isLocationTracking()) return;
     const login = currentLogin();
-    const user = await AsyncStorage.getItem('user');
-    const mine = await api.get('/orders/my-orders').catch(() => null);
-    if (!user || !mine || login !== currentLogin()) return;
-    mine.data.orders.forEach((gig: any) => followGig(gig, JSON.parse(user).id));
+    const followed = geofencingService.getMonitoredOrders();
+    try {
+      const [{ data }, { id }] = await Promise.all([api.get('/orders/my-orders'), me()]);
+      if (login === currentLogin()) followMyGigs(data.orders, id, followed);
+    } catch (error) {
+      console.log('Could not look up the gigs to follow:', error);
+    }
   };
 
   // iOS can't present Stripe's PaymentSheet (or an alert) while our own sheet
@@ -226,7 +283,7 @@ export default function HomeScreen({ navigation }: Props) {
     }
     if (!location) {
       setIsPosting(false);
-      if (currentLocation) {
+      if (currentLocation && (await locationService.isAllowed())) {
         Alert.alert("Can't find your exact location", 'Move closer to a window or outside, then try again.');
       } else {
         Alert.alert('Location needed', 'Allow location access in Settings, so helpers can find your gig.');
@@ -237,8 +294,12 @@ export default function HomeScreen({ navigation }: Props) {
     try {
       // The same gig again after a lost answer keeps its id, so it is posted once
       const content = JSON.stringify(draft);
-      const { lostAt } = posting.current ?? {};
-      if (posting.current?.content !== content || (lostAt && Date.now() - lostAt > SAME_GIG_MS)) posting.current = { content, id: uuid() };
+      const startNew = async () => {
+        posting.current = { content, id: uuid(), startedAt: Date.now() };
+        await unfinishedGig.keep(posting.current);
+      };
+      const age = Date.now() - (posting.current?.startedAt ?? 0);
+      if (posting.current?.content !== content || age > SAME_GIG_AT_ALL_MS) await startNew();
       const post = () =>
         api.post('/orders', {
           id: posting.current!.id,
@@ -247,16 +308,20 @@ export default function HomeScreen({ navigation }: Props) {
           longitude: location.longitude,
         });
       let response = await post();
-      const { status, paymentStatus } = response.data.order ?? {};
-      if (status === 'CANCELLED' || paymentStatus === 'PAID') {
-        // It had arrived, and they found it and cancelled or paid it since: this is a new one
-        posting.current = { content, id: uuid() };
+      const { status, paymentStatus, latitude, longitude } = response.data.order ?? {};
+      const isElsewhere = () =>
+        distanceBetween({ latitude: Number(latitude), longitude: Number(longitude) }, location) > SAME_GIG_METERS;
+      if (status === 'CANCELLED' || status === 'COMPLETED' || paymentStatus === 'PAID' || (age > SAME_GIG_MS && isElsewhere())) {
+        // It had arrived, and they found it and cancelled, paid or finished it since, or
+        // want the same done somewhere else: this is a new one
+        await startNew();
         response = await post();
       }
 
       if (response.data.success) {
         const createdOrder = response.data.order;
         posting.current = null;
+        unfinishedGig.forget().catch(() => undefined);
 
         // Start geofencing monitoring for requester
         geofencingService.startMonitoring(
@@ -268,7 +333,7 @@ export default function HomeScreen({ navigation }: Props) {
 
         await closePostForm();
         if (createdOrder.paymentStatus === 'REQUIRES_PAYMENT') {
-          const result = await payForOrder(createdOrder.id);
+          const result = await payForOrder(createdOrder.id, navigation.isFocused);
           if (result === 'paid') {
             Alert.alert('Gig posted', 'Payment received. Your gig is now visible to helpers nearby.');
           } else if (result === 'confirming') {
@@ -276,7 +341,7 @@ export default function HomeScreen({ navigation }: Props) {
           } else {
             Alert.alert(
               'Payment needed',
-              'Your gig is saved but hidden until you pay. Open it from My gigs to finish paying.',
+              `"${createdOrder.title}" is saved but hidden until you pay. Open it from My gigs to finish paying.`,
             );
           }
         } else {
@@ -286,7 +351,7 @@ export default function HomeScreen({ navigation }: Props) {
         return true;
       }
     } catch (error: any) {
-      if (posting.current && isAnswerLost(error)) posting.current.lostAt = Date.now();
+      if (posting.current && isAnswerLost(error)) posting.current.mayHaveArrived = true;
       if (isLoginExpired(error)) return false;
       if (error.response?.data?.error === 'EMAIL_NOT_VERIFIED') {
         await closePostForm();
@@ -307,8 +372,9 @@ export default function HomeScreen({ navigation }: Props) {
   };
 
   const emptyState = () => {
-    if (isStarting) return <Loading label="Looking for gigs near you" />;
-    if (!isConnected) {
+    const isLoaded = !!gigs && gigsRadius === searchRadius;
+    if (isStarting && !isLoaded) return <Loading label="Looking for gigs near you" />;
+    if (!isConnected && !isStarting) {
       return (
         <Message
           icon="cloud-offline-outline"
@@ -338,7 +404,7 @@ export default function HomeScreen({ navigation }: Props) {
         </Message>
       );
     }
-    if (!gigs || gigsRadius !== searchRadius) return <Loading label="Looking for gigs near you" />;
+    if (!isLoaded) return <Loading label="Looking for gigs near you" />;
     return (
       <Message
         icon="compass-outline"
@@ -392,17 +458,37 @@ export default function HomeScreen({ navigation }: Props) {
         ListHeaderComponent={
           ready ? (
             <View style={styles.alerts}>
-              <View style={styles.alertsText}>
-                <Text style={type.strong}>Share my location</Text>
-                <Text style={type.small}>Hear about new gigs nearby while the app is open</Text>
+              <View style={styles.setting}>
+                <View style={styles.settingText}>
+                  <Text style={type.strong}>Alerts for new gigs</Text>
+                  <Text style={type.small}>Near where you last opened PinGig, for 24 hours</Text>
+                  {refusesNotifications && wantsAlerts && (
+                    <Text style={[type.small, styles.link]} accessibilityRole="link" onPress={() => Linking.openSettings()}>
+                      Notifications are turned off. Allow them in Settings.
+                    </Text>
+                  )}
+                </View>
+                <Switch
+                  accessibilityLabel="Alerts for new gigs"
+                  value={wantsAlerts}
+                  onValueChange={handleAlertsChange}
+                  trackColor={{ true: colors.navy, false: colors.line }}
+                  thumbColor={colors.white}
+                />
               </View>
-              <Switch
-                accessibilityLabel="Share my location"
-                value={isTracking}
-                onValueChange={handleTrackingChange}
-                trackColor={{ true: colors.navy, false: colors.line }}
-                thumbColor={colors.white}
-              />
+              <View style={styles.setting}>
+                <View style={styles.settingText}>
+                  <Text style={type.strong}>Share my location</Text>
+                  <Text style={type.small}>Keep it up to date while the app is open</Text>
+                </View>
+                <Switch
+                  accessibilityLabel="Share my location"
+                  value={isTracking}
+                  onValueChange={handleTrackingChange}
+                  trackColor={{ true: colors.navy, false: colors.line }}
+                  thumbColor={colors.white}
+                />
+              </View>
             </View>
           ) : null
         }
@@ -450,7 +536,7 @@ export default function HomeScreen({ navigation }: Props) {
         onClose={() => {
           // The next time they fill in the form it is a new gig, unless this
           // one is on its way or may have arrived, and has to be sent again
-          if (!isPosting && !posting.current?.lostAt) posting.current = null;
+          if (!isPosting && !posting.current?.mayHaveArrived) posting.current = null;
           formClosed.current += 1;
           setShowPostForm(false);
         }}
@@ -461,21 +547,21 @@ export default function HomeScreen({ navigation }: Props) {
 }
 
 const styles = StyleSheet.create({
+  link: { fontFamily: fonts.semibold, color: colors.navy, textDecorationLine: 'underline' },
   screen: { flex: 1, backgroundColor: colors.paper },
   header: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16, gap: 14 },
   list: { flex: 1, backgroundColor: colors.white, borderTopWidth: 1, borderTopColor: colors.line },
   listContent: { flexGrow: 1 },
   alerts: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 12,
+    gap: 14,
     paddingHorizontal: 20,
     paddingVertical: 14,
     backgroundColor: colors.paper,
     borderBottomWidth: 1,
     borderBottomColor: colors.line,
   },
-  alertsText: { flex: 1 },
+  setting: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  settingText: { flex: 1 },
   footer: {
     paddingHorizontal: 20,
     paddingVertical: 12,

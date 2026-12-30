@@ -10,6 +10,10 @@ declare module 'axios' {
     forAnyone?: boolean;
     /** The login that asked. */
     login?: number;
+    /** This request replaces or ends the login itself, see whileLoginChanges(). */
+    changesLogin?: boolean;
+    /** Asked a second time, with the new login. */
+    again?: boolean;
   }
 }
 
@@ -43,6 +47,30 @@ api.interceptors.request.use(
 
 /** Stops here for good if whoever asked has logged out since. */
 const stillAsked = (config?: { login?: number }) => ifStillOn(config?.login ?? currentLogin(), undefined);
+
+let loginChange: Promise<unknown> = Promise.resolve();
+
+/**
+ * For a new password or deleting the account: the server ends the old login
+ * before its answer says so, and what is asked meanwhile must not take that for
+ * an expired login. Requests within `work` need `changesLogin`.
+ */
+export function whileLoginChanges<T>(work: () => Promise<T>): Promise<T> {
+  const change = work();
+  loginChange = change.catch(() => undefined);
+  return change;
+}
+
+/** Refused with the old login while a new one was on its way: ask again with that. */
+async function withNewLogin(error: any) {
+  const { config, response } = error;
+  const sent = config?.headers?.Authorization;
+  if (response?.status !== 401 || !sent || config.changesLogin || config.forAnyone || config.again) return null;
+  await loginChange;
+  await stillAsked(config);
+  const token = await SecureStore.getItemAsync('token');
+  return token && sent !== `Bearer ${token}` ? api.request({ ...config, again: true }) : null;
+}
 
 let onSessionExpired: (() => void) | null = null;
 let expiredToken: string | null = null;
@@ -87,6 +115,8 @@ api.interceptors.response.use(
     } else {
       console.log('[API Error]', error.message);
     }
+    const answer = await withNewLogin(error);
+    if (answer) return answer;
     await dropExpiredSession(error).catch(() => {});
     return Promise.reject(error);
   }

@@ -7,10 +7,16 @@ export type Fault =
   | 'lost' // done by the server, but the answer never arrives
   | '502' // a gateway page, nothing done
   | '502 late' // a gateway page after the server did it
+  | '503' // the same from a load balancer with nobody to send it to
+  | '503 late'
+  | '504' // or one that has stopped waiting
+  | '504 late'
   | 'slow'; // done and answered, but only after a few seconds
 
 export class Faulty {
   next: Fault | null = null;
+  /** While set, every ordinary request gets the load balancer's page instead. */
+  sick: 502 | 503 | 504 | null = null;
   /** Requests met by `next`, so a test knows its trouble really happened. */
   hits = 0;
   private down = false;
@@ -96,9 +102,13 @@ export class Faulty {
       this.next = null;
       this.hits += 1;
     }
+    const sick = !request.url!.startsWith('/socket.io') && this.sick;
+    const status = sick || Number(fault?.slice(0, 3)) || 502;
     const badGateway = () =>
-      response.writeHead(502, { 'Content-Type': 'text/html' }).end('<html><body>502 Bad Gateway</body></html>');
-    if (fault === '502') {
+      response
+        .writeHead(status, { 'Content-Type': 'text/html' })
+        .end(`<html><body>${status} ${{ 502: 'Bad Gateway', 503: 'Service Temporarily Unavailable', 504: 'Gateway Time-out' }[status]}</body></html>`);
+    if (sick || fault === '502' || fault === '503' || fault === '504') {
       request.resume();
       return void request.on('end', badGateway);
     }

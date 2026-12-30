@@ -41,7 +41,13 @@ jest.mock('@react-navigation/native', () => ({
 }));
 jest.mock('react-native-gifted-chat', () => ({ GiftedChat: () => null, Bubble: () => null, Send: () => null }));
 jest.mock('socket.io-client', () => ({
-  io: () => ({ on: jest.fn(), emit: jest.fn(), disconnect: jest.fn(), connected: true }),
+  io: () => ({
+    on: jest.fn(),
+    emit: jest.fn(),
+    disconnect: jest.fn(),
+    connected: true,
+    io: { reconnectionDelayMax: jest.fn() },
+  }),
 }));
 jest.mock('react-native-maps', () => {
   const { View } = require('react-native');
@@ -50,7 +56,7 @@ jest.mock('react-native-maps', () => {
 jest.mock('@stripe/stripe-react-native', () => ({}));
 jest.mock('../src/services/notification.service', () => ({
   __esModule: true,
-  default: { registerForPushNotifications: jest.fn(async () => null) },
+  default: { registerForPushNotifications: jest.fn(async () => null), isRefused: jest.fn(async () => false) },
 }));
 jest.mock('../src/services/geofencing.service', () => ({
   __esModule: true,
@@ -62,11 +68,17 @@ jest.mock('../src/services/location.service', () => ({
   default: {
     requestPermissions: jest.fn(async () => true),
     getLatest: () => null,
+    follow: async () => () => undefined,
     locate: jest.fn(async (onLocation) => {
       const location = { latitude: 40.8, longitude: -73.9, accuracy: 5, timestamp: 0 };
       onLocation(location);
       return location;
     }),
+    isAllowed: async () => true,
+    isSwitchedOff: async () => false,
+    reportOnce: jest.fn(),
+    reportLatest: jest.fn(),
+    forgetPosition: jest.fn(),
     stopTracking: jest.fn(),
   },
 }));
@@ -112,7 +124,7 @@ const OK: Record<string, unknown> = {
 };
 const works: Answer = (config) => answer(200, OK[config.url!])(config);
 
-const navigation: any = { navigate: jest.fn(), goBack: jest.fn(), reset: jest.fn(), setOptions: jest.fn() };
+const navigation: any = { navigate: jest.fn(), goBack: jest.fn(), isFocused: () => true, reset: jest.fn(), setOptions: jest.fn() };
 let alert: jest.SpyInstance;
 beforeEach(async () => {
   jest.clearAllMocks();

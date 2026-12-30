@@ -10,7 +10,6 @@ import {
 } from '@nestjs/websockets';
 import { Server, Socket } from 'socket.io';
 import { UseGuards } from '@nestjs/common';
-import { RedisService } from '../redis/redis.service';
 import { JwtService } from '@nestjs/jwt';
 import { admitSocket } from '../auth/socket-login';
 import { UsersService } from '../users/users.service';
@@ -35,7 +34,6 @@ export class LocationGateway
   server: Server;
 
   constructor(
-    private redisService: RedisService,
     private jwtService: JwtService,
     private usersService: UsersService,
   ) {}
@@ -55,14 +53,15 @@ export class LocationGateway
   async handleDisconnect(client: Socket) {
     const userId = client.data.userId;
     if (userId) {
-      // Remove user location from Redis when they disconnect
-      // (This happens for both logout and backgrounding)
-      // (A failure here has nobody to answer to and would stop the server.)
-      await this.redisService
-        .removeUserLocation(userId)
-        .catch((error) => console.error('Could not remove a location:', error.message));
       console.log(`❌ User ${userId} disconnected from WebSocket`);
     }
+  }
+
+  /** One at a time per phone, in the order sent: a slow update must not undo a "stop sharing" after it. */
+  private inTurn<T>(client: Socket, work: () => Promise<T>): Promise<T> {
+    const mine: Promise<T> = (client.data.locationTurn ?? Promise.resolve()).then(work);
+    client.data.locationTurn = mine.catch(() => undefined);
+    return mine;
   }
 
   /** Only from older apps: they don't say which phone it is. Newer ones use /auth/forget-phone. */
@@ -77,9 +76,6 @@ export class LocationGateway
     try {
       // Disable push notifications for logged out users
       await this.usersService.updatePushNotifications(userId, false);
-
-      // Remove from Redis
-      await this.redisService.removeUserLocation(userId);
 
       console.log(`🚪 User ${userId} logged out - push notifications disabled`);
 
@@ -118,20 +114,18 @@ export class LocationGateway
       return { error: 'Invalid coordinates' };
     }
 
-    try {
-      // Update location in Redis (for real-time queries)
-      await this.redisService
-        .updateUserLocation(userId, longitude, latitude)
-        .catch((error) => console.error('Location not in Redis:', error.message));
+    return this.inTurn(client, () => this.keepLocation(userId, latitude, longitude));
+  }
 
-      // Update location in PostgreSQL (for persistent storage and push notifications)
+  private async keepLocation(userId: string, latitude: number, longitude: number) {
+    try {
       await this.usersService.updateUserLocation(userId, {
         lastLatitude: latitude,
         lastLongitude: longitude,
         lastLocationUpdatedAt: new Date(),
       });
 
-      console.log(`📍 Updated location for user ${userId}: (${latitude}, ${longitude})`);
+      console.log(`📍 Updated location for user ${userId}`);
 
       return {
         success: true,
@@ -148,10 +142,11 @@ export class LocationGateway
   async handleStopSharing(@ConnectedSocket() client: Socket) {
     const userId = client.data.userId;
     if (!userId) return { error: 'Unauthorized' };
+    return this.inTurn(client, () => this.forgetLocation(userId));
+  }
+
+  private async forgetLocation(userId: string) {
     try {
-      await this.redisService
-        .removeUserLocation(userId)
-        .catch((error) => console.error('Could not remove a location:', error.message));
       await this.usersService.updateUserLocation(userId, {
         lastLatitude: null,
         lastLongitude: null,

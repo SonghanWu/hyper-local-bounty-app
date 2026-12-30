@@ -33,4 +33,7 @@ module.exports = {
     '^engine.io-client$': '<rootDir>/node_modules/engine.io-client/build/cjs/index.js',
   },
   testTimeout: 120000,
+  // Every simulated phone loads its own copy of the app, and not all of that is
+  // freed. A worker that has grown starts afresh instead of running out (4 GB).
+  workerIdleMemoryLimit: '2GB',
 };

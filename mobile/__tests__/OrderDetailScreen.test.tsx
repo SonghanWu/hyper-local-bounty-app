@@ -63,7 +63,7 @@ const ACTIONS = [
 ];
 
 let alert: jest.SpyInstance;
-const navigation: any = { navigate: jest.fn(), goBack: jest.fn() };
+const navigation: any = { navigate: jest.fn(), goBack: jest.fn(), isFocused: () => true };
 
 beforeEach(() => {
   jest.clearAllMocks();
@@ -123,7 +123,7 @@ describe('Actions', () => {
     (payForOrder as jest.Mock).mockResolvedValue('canceled');
     await open('ann', { ...OPEN, paymentStatus: 'REQUIRES_PAYMENT' });
     await act(async () => fireEvent.press(screen.getByText('Pay $20.00 to publish')));
-    expect(payForOrder).toHaveBeenCalledWith('o1');
+    expect(payForOrder).toHaveBeenCalledWith('o1', expect.any(Function));
     expect(alert).not.toHaveBeenCalled();
   });
 

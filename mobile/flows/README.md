@@ -23,7 +23,7 @@ services. It also fails if the backend logged an error that no screen showed.
 | `full-lifecycle` | Sign up, post, pay, accept, chat, finish, get paid; repeated with roles swapped; closing the payment sheet over and over |
 | `cancel-and-dispute` | Cancelling, dropping out, reported problems, chargebacks, two helpers racing for one gig |
 | `accounts-and-screens` | Tabs and map, late verification, shared phone, editing, deleting, blocking, no location, impatient taps |
-| `slow-gps` | A phone that takes seconds to find itself: nothing waits for it, a wrong last known position gets corrected |
+| `slow-gps` | A phone that takes seconds to find itself: nothing waits for it, a rough position will do for the list, a wrong last known position gets corrected |
 | `weak-network` | Slow, lossy and broken connections (`support/network.ts`): in the chat, while paying, at the start, for longer than 20 seconds |
 | `interruptions` | App killed while paying or chatting, tapped notifications, refused permissions, expired logins, updating and reinstalling |
 | `busy-week` | One helper, two neighbours and a gig of their own: lists and wallets stay right without restarting |
@@ -81,6 +81,7 @@ services. It also fails if the backend logged an error that no screen showed.
 | `neighbourhood-found` | What `neighbourhood` turned up, each as a short fixed story |
 | `many-hands` | One gig through three or four helpers, dropped, cancelled and reopened: old notifications, second phones, open chats, problems and pushes never reach the next helper's gig; an earlier helper can still be blocked |
 | `both-sides` | Two people who each work for the other, over two weeks: buttons, chats, lists, wallets, pushes and deadlines stay with their own gig and role, through blocking, late payout setup and account deletion |
+| `kept-on-the-phone` | What stays in storage and the Keychain: left by an older version, cut off, missing, restored onto a new phone, unreadable at startup, a full disk, the app killed midway, a login that expired weeks ago |
 
 `support/phone.tsx` only does what a person can: tapping something hidden,
 disabled or behind a dialog fails. When a step fails, it prints what was on screen.
@@ -95,3 +96,18 @@ Stand-ins replace the native parts (`support/device.tsx`): Stripe's sheet, the
 map, GPS, push, and iOS's own animations. The rule that a modal gets stuck when
 the payment sheet opens too early is copied from a real iPhone, but layout,
 touch areas and native crashes still need a look on a device.
+| `walked-away` | A button tapped, then on to something else before the server answers: no pop-up about the wrong gig, no payment sheet over other work, nothing typed is lost |
+| `anything-goes` | Seeded random walks on three phones (one Android, one account on two) where the signal, the server, the app, storage, the Keychain, location, the card and the login go wrong between taps, load balancer pages appear, killed apps come back as a fresh copy, the map is used, alerts are switched and tabs opened mid-action; then everything is repaired and phones, server and money are compared (`SEEDS`, `STEPS`) |
+| `anything-goes-found` | What `anything-goes` turned up, each as a short fixed story |
+| `android-days` | Whole gigs on Android: the Back button at every moment, walking away before the answer, leaving the app and coming back |
+| `a-day-later` | New-gig alerts for a day after the app was opened, and none after switching them off, logging out or losing permission |
+| `held-answers` | The load balancer answers 502, 503 or 504, at once or late, whether or not the server did the work: nothing twice, nothing untrue |
+| `regulars` | The same few people doing many gigs for each other over weeks: lists, chats, wallets and money keep agreeing |
+| `map-days` | People who use the map as their main screen: pins, cards, distances, Back, walking with the map open, gigs that go while a card shows them |
+| `every-label` | A walker over every screen in long stories: labels for screen readers, amounts, dates, plurals, long names, large text |
+| `swiped-away` | The app closed at the worst moment of every action and opened again: nothing twice, nothing lost without a word |
+| `signal-comes-back` | Opened or used without signal, which returns after seconds, minutes or hours: every screen recovers by itself |
+| `after-the-update` | What older versions left on the phone meets the current app, and the current app meets a server that is one version behind |
+| `told-to-tap` | Every notification the server sends, tapped in every situation: the right page, nothing typed is lost, nobody else's things |
+| `read-and-found` | What reading the app's code turned up: the 24 hours before a dispute is decided, location or notifications refused, a tap on the "far from this gig" notification, a chargeback for the requester |
+| `faraway-phones` | Other languages and number keyboards (Arabic digits, decimal commas), time zones and daylight saving, a clock set back, the equator, 0,0 and the 180° meridian, emoji names |

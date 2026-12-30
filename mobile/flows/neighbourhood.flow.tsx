@@ -836,7 +836,9 @@ class Neighbourhood {
       const result = serverDoes(after, who, gigNo(after, s.n)!, s.press, shown);
       const now = gigNo(after, s.n)!;
       if (s.press === 'pay' && result && s.card === 'pay' && !trouble) now.money = 'PAID';
-      if (s.press === 'pay' && s.card === 'pay' && trouble === 'slow') now.money = 'PAID';
+      // Gone before the slow answer: the sheet never comes over other work
+      const walkedOff = s.press === 'pay' && trouble === 'slow' && !!s.leave;
+      if (s.press === 'pay' && s.card === 'pay' && trouble === 'slow' && !walkedOff) now.money = 'PAID';
       if (reaches(trouble)) {
         this.world = after;
         if (result?.length) told.push({ n: s.n, to: result });
@@ -848,7 +850,9 @@ class Neighbourhood {
         arm();
         await phone.tap(button);
         expected =
-          fails(trouble) || !result || s.card === 'decline'
+          walkedOff && result
+            ? []
+            : fails(trouble) || !result || s.card === 'decline'
             ? ['Payment failed']
             : s.card === 'pay'
               ? ['Payment received']
@@ -1192,7 +1196,8 @@ class Neighbourhood {
     for (const title of this.read(d)) expect(title).toMatch(couldNot);
     link.restore();
     await this.connected(d);
-    if (phone.hasButton('Try again')) await phone.tap('Try again');
+    // The list may fetch itself again the moment the connection is back, taking the button with it
+    if (phone.buttons().includes('Try again')) await phone.tapNow('Try again');
     await this.quiet(d, 500);
     this.read(d).forEach((title) => expect(title).toMatch(couldNot));
     // And then it is all there

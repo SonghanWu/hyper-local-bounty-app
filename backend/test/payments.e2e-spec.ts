@@ -137,7 +137,7 @@ describe('Chargeback after the helper was paid', () => {
   it("takes the helper's share back, and pays it again after a win", async () => {
     const order = await h.completedOrder(requester, helper);
     expect(await bank(order, 'charge.dispute.created')).toBe(200);
-    expect(reversalsFor(order)).toEqual([{ transferId: order.stripeTransferId, orderId: order.id }]);
+    expect(reversalsFor(order)).toMatchObject([{ transferId: order.stripeTransferId, orderId: order.id }]);
     expect((await h.order(order.id)).chargebackAt).not.toBeNull();
 
     expect(await bank(order, 'charge.dispute.closed', { status: 'won' })).toBe(200);

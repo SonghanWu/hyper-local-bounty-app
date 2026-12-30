@@ -23,6 +23,9 @@ export interface Dialog {
   cancelable?: boolean;
 }
 
+/** The gig a notification is about, or all of its data. */
+export type Tapped = string | Record<string, unknown>;
+
 export interface DeviceState {
   os: 'ios' | 'android';
   /** Android stops asking after a second refusal. */
@@ -45,10 +48,13 @@ export interface DeviceState {
   locationAllowed: boolean;
   /** How long a fresh GPS fix takes. Indoors, often several seconds. */
   gpsMs: number;
+  /** The same for a rough position, which Wi-Fi can give sooner. Null: no sooner. */
+  roughMs: number | null;
   /** Where the system last saw this phone, if it remembers. */
   lastKnown: { latitude: number; longitude: number } | null;
   /** What the person does on Stripe's sheet. */
-  card: 'pay' | 'cancel' | 'decline';
+  /** 'wait': the sheet stays open, untouched. */
+  card: 'pay' | 'cancel' | 'decline' | 'wait';
   /** Dialogs on screen, newest last. */
   dialogs: Dialog[];
   openedLinks: string[];
@@ -64,11 +70,16 @@ export interface DeviceState {
   /** Expo hands the token out only once this resolves, as on a slow network. */
   pushTokenHeld: Promise<void> | null;
   /** The gig of the notification whose tap started the app. */
-  startedFrom: string | null;
+  startedFrom: Tapped | null;
   /** Tap a notification while the app is running. */
-  tapNotification: (orderId: string) => void;
+  tapNotification: (what: Tapped) => void;
   /** Whether a notification that arrives while the app is on screen is shown. */
   showsNotification: (data: object) => Promise<boolean>;
+  /** The Keychain's entries, and the app's AsyncStorage (its methods are jest.fn). */
+  keychain: Map<string, string>;
+  storage: any;
+  /** This many reads of the Keychain fail, as while the phone is locked. */
+  keychainFailures: number;
   /** Stripe's id of the newest payment. */
   lastPayment: string;
   /** Stripe's side of a payment. Set by phone.tsx. */
@@ -89,6 +100,7 @@ jest.mock('./device-state', () => ({
     locationAllowed: true,
     accuracy: 5,
     gpsMs: 0,
+    roughMs: null,
     lastKnown: null,
     card: 'pay',
     dialogs: [],
@@ -102,6 +114,9 @@ jest.mock('./device-state', () => ({
     startedFrom: null,
     tapNotification: () => undefined,
     showsNotification: async () => true,
+    keychain: new Map(),
+    storage: null,
+    keychainFailures: 0,
     lastPayment: '',
     onPaid: () => undefined,
   },
@@ -114,26 +129,35 @@ jest.mock('../../config/api.config', () => {
 });
 
 jest.mock('expo-secure-store', () => {
-  const store = new Map<string, string>();
+  const { device } = require('./device-state');
+  const store: Map<string, string> = device.keychain;
   return {
-    getItemAsync: async (key: string) => store.get(key) ?? null,
+    getItemAsync: async (key: string) => {
+      if (device.keychainFailures > 0 && device.keychainFailures--) {
+        throw new Error('User interaction is not allowed');
+      }
+      return store.get(key) ?? null;
+    },
     setItemAsync: async (key: string, value: string) => void store.set(key, value),
     deleteItemAsync: async (key: string) => void store.delete(key),
   };
 });
 
-jest.mock('@react-native-async-storage/async-storage', () =>
-  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
-);
+jest.mock('@react-native-async-storage/async-storage', () => {
+  const storage = require('@react-native-async-storage/async-storage/jest/async-storage-mock');
+  require('./device-state').device.storage = storage;
+  return storage;
+});
 
 jest.mock('expo-location', () => {
   const { device } = require('./device-state');
   const position = () => ({ coords: { ...device.location, accuracy: device.accuracy }, timestamp: Date.now() });
-  const fix = async () => {
+  const fix = async ({ accuracy }: { accuracy?: number } = {}) => {
     if (!device.locationOn) throw new Error('Location services are turned off');
     // As iOS: without permission there is no position to be had
     if (!device.locationAllowed) throw new Error('Location permission is not granted');
-    if (device.gpsMs) await new Promise((resolve) => setTimeout(resolve, device.gpsMs));
+    const ms = accuracy === 3 ? (device.roughMs ?? device.gpsMs) : device.gpsMs;
+    if (ms) await new Promise((resolve) => setTimeout(resolve, ms));
     return position();
   };
   return {
@@ -173,8 +197,8 @@ jest.mock('expo-notifications', () => {
   const { device } = require('./device-state');
   const permission = async () => ({ status: device.notificationsAllowed ? 'granted' : 'denied' });
   let taps = 0;
-  const tapOn = (orderId: string) => ({
-    notification: { request: { identifier: `tap-${++taps}`, content: { data: { orderId } } } },
+  const tapOn = (what: string | object) => ({
+    notification: { request: { identifier: `tap-${++taps}`, content: { data: typeof what === 'string' ? { orderId: what } : what } } },
   });
   return {
     setNotificationHandler: ({ handleNotification }: any) => {
@@ -193,7 +217,7 @@ jest.mock('expo-notifications', () => {
     getLastNotificationResponse: () => (device.startedFrom ? tapOn(device.startedFrom) : null),
     addNotificationReceivedListener: () => ({ remove: () => undefined }),
     addNotificationResponseReceivedListener: (onTap: (response: unknown) => void) => {
-      device.tapNotification = (orderId: string) => onTap(tapOn(orderId));
+      device.tapNotification = (what: Tapped) => onTap(tapOn(what));
       return { remove: () => undefined };
     },
   };
@@ -310,6 +334,7 @@ jest.mock('@stripe/stripe-react-native', () => {
     presentPaymentSheet: async () => {
       if (device.modalOnScreen && device.os === 'ios') device.modalStuck = true;
       device.sheetsShown += 1;
+      if (device.card === 'wait') return new Promise(() => undefined);
       if (device.card === 'cancel') return { error: { code: 'Canceled', message: 'Canceled' } };
       if (device.card === 'decline') {
         return { error: { code: 'Failed', message: 'Your card was declined.' } };

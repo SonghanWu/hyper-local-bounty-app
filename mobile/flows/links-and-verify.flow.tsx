@@ -112,7 +112,7 @@ test('fees, limits, payout day and waiting times agree: app, website and server'
   const orders = read('backend/src/orders/orders.service.ts');
   expect(orders).toContain('CANCEL_RESPONSE_MS = 48 * 60 * 60 * 1000');
   expect(orders).toContain('DONE_RESPONSE_MS = 72 * 60 * 60 * 1000');
-  expect(orders).toContain('AI_DISPUTE_DELAY_HOURS ?? 24');
+  expect(orders).toContain("'AI_DISPUTE_DELAY_HOURS', 24");
   expect(orders).toContain('now.getUTCDate() !== 1');
 
   const terms = page('terms.html');
