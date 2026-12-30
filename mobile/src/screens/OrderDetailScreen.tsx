@@ -7,7 +7,7 @@ import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../navigation/types';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../services/api';
-import { payForOrder, promptPayoutSetup, getPaymentsConfig, PaymentsConfig } from '../services/payments';
+import { isConfirming, payForOrder, promptPayoutSetup, getPaymentsConfig, PaymentsConfig } from '../services/payments';
 import { openInMaps } from '../utils/links';
 import { handleEmailNotVerified } from '../utils/verifyEmail';
 import { followGig } from '../utils/followGig';
@@ -98,6 +98,10 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         loadedId.current = orderId;
         // It may have been ended by the other person, or by the 48-hour timeout
         followGig(response.data.order, userId);
+        // Paid on this phone, and the server will hear of it any moment
+        if (response.data.order.paymentStatus === 'REQUIRES_PAYMENT' && isConfirming(orderId) && onScreen.current) {
+          retry.current = setTimeout(() => loadOrderDetail({ quietly: true }), RETRY_MS);
+        }
       }
     } catch (error: any) {
       if (shownId.current !== orderId || !onScreen.current) return;
@@ -210,9 +214,14 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     if (!order) return;
     setIsProcessing(true);
     const result = await payForOrder(order.id);
-    if (result === 'paid') {
+    if (result === 'paid' || result === 'confirming') {
       await loadOrderDetail();
-      Alert.alert('Payment received', 'Your gig will be visible to helpers in a moment.');
+      Alert.alert(
+        'Payment received',
+        result === 'paid'
+          ? 'Your gig will be visible to helpers in a moment.'
+          : 'It is being confirmed. Helpers can see your gig as soon as it is.',
+      );
     } else {
       // It may have been cancelled or paid on another phone
       await loadOrderDetail({ quietly: true });
@@ -411,6 +420,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const cancelPending =
     order.status === 'ACCEPTED' && !!order.cancelRequestedAt && !order.cancelDeclinedAt;
   const disputed = order.status === 'ACCEPTED' && !!order.disputedAt;
+  const unpaid = order.paymentStatus === 'REQUIRES_PAYMENT';
+  const confirming = unpaid && isConfirming(order.id);
   const awaitingConfirmation = order.status === 'ACCEPTED' && !!order.doneAt && !disputed;
   const canMarkDone =
     isHelper && order.status === 'ACCEPTED' && !order.doneAt && !order.cancelRequestedAt;
@@ -423,7 +434,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     order.status !== 'COMPLETED' &&
     order.status !== 'CANCELLED';
   const isPaidOrder = !!order.paymentStatus && order.paymentStatus !== 'NOT_REQUIRED';
-  const canPay = isRequester && order.status === 'PENDING' && order.paymentStatus === 'REQUIRES_PAYMENT';
+  const canPay = isRequester && order.status === 'PENDING' && unpaid && !confirming;
   const canEdit =
     isRequester &&
     (order.status === 'PENDING' || (order.status === 'CANCELLED' && !isPaidOrder));
@@ -449,6 +460,12 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       urgent: true,
     });
   }
+  if (order.status === 'PENDING' && confirming) {
+    notices.push({
+      title: 'Confirming your payment',
+      body: 'Helpers can see your gig as soon as it is confirmed. You don\'t need to pay again.',
+    });
+  }
   if (disputed) {
     notices.push({
       title: 'Problem reported',
@@ -456,7 +473,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       urgent: true,
     });
   }
-  if (awaitingConfirmation) {
+  // The deadlines stand still while the bank decides
+  if (awaitingConfirmation && !order.chargebackAt) {
     notices.push(
       isRequester
         ? {
@@ -478,7 +496,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   if (cancelPending) {
     notices.push({
       title: 'Cancellation requested',
-      body: isHelper
+      body: order.chargebackAt
+        ? "This is settled once the requester's bank has decided."
+        : isHelper
         ? "The requester wants to cancel. If you don't respond within 48 hours, the gig is cancelled and refunded."
         : "Waiting for your helper. If they don't respond within 48 hours, the gig is cancelled and you are refunded.",
     });
@@ -505,7 +525,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         <View style={styles.top}>
           <View style={styles.statusRow}>
             <View>
-              <StatusPill status={order.status} paymentStatus={order.paymentStatus} />
+              <StatusPill status={order.status} paymentStatus={order.paymentStatus} confirming={confirming} />
             </View>
             {/* Report / block menu (App Store guideline 1.2) */}
             {other && (

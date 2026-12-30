@@ -16,10 +16,14 @@ interface MonitoredOrder {
   maxDistance: number;
   title: string;
   lastAlertTime: number; // Prevent alert spam
+  /** Whether they have been there: until then they are still on their way */
+  arrived: boolean;
 }
 
 class GeofencingService {
   private monitoredOrders: Map<string, MonitoredOrder> = new Map();
+  /** Where they were last seen */
+  private here: { latitude: number; longitude: number } | null = null;
   private settings: GeofenceSettings = {
     enabled: true,
     alertDistance: 500, // Default 500m
@@ -79,22 +83,35 @@ class GeofencingService {
       return;
     }
 
+    const radius = maxDistance || this.settings.alertDistance;
     this.monitoredOrders.set(orderId, {
       latitude: orderLocation.latitude,
       longitude: orderLocation.longitude,
-      maxDistance: maxDistance || this.settings.alertDistance,
+      maxDistance: radius,
       title,
       // Looking at the gig again is no reason to warn again
       lastAlertTime: this.monitoredOrders.get(orderId)?.lastAlertTime ?? 0,
+      arrived:
+        this.monitoredOrders.get(orderId)?.arrived ||
+        (!!this.here && distanceBetween(this.here, orderLocation) <= radius),
     });
 
     console.log(`🎯 Started monitoring order ${orderId} (max distance: ${maxDistance || this.settings.alertDistance}m)`);
+  }
+
+  /** They were here, sharing their location or not: being at a gig counts as having arrived. */
+  seenAt(here: { latitude: number; longitude: number }) {
+    this.here = here;
+    this.monitoredOrders.forEach((order) => {
+      if (distanceBetween(here, order) <= order.maxDistance) order.arrived = true;
+    });
   }
 
   /**
    * Check current location against all monitored orders
    */
   checkLocation(currentLocation: { latitude: number; longitude: number; accuracy?: number | null }) {
+    this.seenAt(currentLocation);
     if (!this.settings.enabled || this.monitoredOrders.size === 0) {
       return;
     }
@@ -105,7 +122,7 @@ class GeofencingService {
       const distance = distanceBetween(currentLocation, order);
 
       // Surely outside: with only a rough location they may be standing right there
-      if (distance - (currentLocation.accuracy ?? 0) > order.maxDistance) {
+      if (order.arrived && distance - (currentLocation.accuracy ?? 0) > order.maxDistance) {
         // Check cooldown to prevent alert spam
         if (now - order.lastAlertTime > this.alertCooldown) {
           console.log(`⚠️ Geofence violation: Order ${orderId}, distance: ${Math.round(distance)}m`);
@@ -178,6 +195,7 @@ class GeofencingService {
    */
   stopAllMonitoring() {
     this.monitoredOrders.clear();
+    this.here = null;
     console.log('🛑 Stopped monitoring all orders');
   }
 

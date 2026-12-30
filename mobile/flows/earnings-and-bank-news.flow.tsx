@@ -218,8 +218,7 @@ test('a cancellation request, then the bank steps in: the helper cannot give the
   expect(ann.reads(/^Refunded/)).toBe(false);
 });
 
-// Product bug: while the bank holds the money nothing is paid or refunded by
-// itself, but the page goes on promising that it will be
+// While the bank holds the money nothing is paid or refunded by itself
 test('while the payment is on hold, the page does not promise money after a deadline', async () => {
   const [ann, ben] = await pair();
   const { id } = await bothOnPage(ann, ben, 'Frozen after done');

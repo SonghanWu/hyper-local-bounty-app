@@ -45,9 +45,14 @@ class NotificationService {
   /** Whether the server has this phone's token for the current login. */
   private registered = false;
 
-  /** Back in the app: notifications may have been allowed in Settings meanwhile. */
+  /**
+   * Back in the app: notifications may have been allowed in Settings meanwhile,
+   * or another phone with this account took them over.
+   */
   async registerIfAllowed(): Promise<void> {
-    if (this.registered || !(await authApi.getToken())) return;
+    const login = currentLogin();
+    if (!(await authApi.getToken()) || login !== currentLogin()) return;
+    if (this.registered && this.expoPushToken) return this.savePushTokenToBackend(this.expoPushToken);
     const { status } = await Notifications.getPermissionsAsync();
     if (status === 'granted') await this.registerForPushNotifications();
   }

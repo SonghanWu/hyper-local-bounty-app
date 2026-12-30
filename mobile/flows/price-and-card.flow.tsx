@@ -237,9 +237,10 @@ test('two cards declined, a bank check given up, the app killed after the next o
   ann.device.card = 'pay';
   await ann.tap('Pay $47.05 to publish');
   await ann.closeApp();
-  // Jest can't kill what the app had started: let it run out, and drop its dialog
+  // Jest can't kill what the app had started: let it run out, and drop what it left
   await new Promise((resolve) => setTimeout(resolve, 7000));
   ann.device.dialogs.length = 0;
+  await ann.closeApp();
   await ann.openApp();
   await openMyGig(ann, 'Errand with a fussy bank');
   await ann.sees('Payment needed');
@@ -279,8 +280,6 @@ test('left unpaid for days, then paid: helpers see it only then, and it is charg
   expect(await walletRows(ann, ['Paid: Errand for later'])).toEqual(['Paid: Errand for later', '−$10.00']);
 });
 
-// Product bug: after waiting 5 s the app says "Payment received" whether or not
-// the server has heard, and the page behind it goes on asking for the money
 test('Stripe is slow with the news: a page that says the payment was received does not ask for it again', async () => {
   const { ann } = await pair();
   ann.device.card = 'cancel';

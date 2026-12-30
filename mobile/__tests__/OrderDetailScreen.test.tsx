@@ -20,6 +20,7 @@ jest.mock('../src/services/api', () => ({
 jest.mock('../src/services/payments', () => ({
   getPaymentsConfig: jest.fn().mockResolvedValue({ enabled: true, platformFeePercentage: 15 }),
   payForOrder: jest.fn(),
+  isConfirming: jest.fn(() => false),
   promptPayoutSetup: jest.fn(),
 }));
 jest.mock('../src/services/websocket.service', () => ({

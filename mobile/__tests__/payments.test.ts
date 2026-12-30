@@ -56,15 +56,17 @@ describe('payForOrder', () => {
     expect(api.get).toHaveBeenCalledWith('/orders/o1', expect.anything());
   });
 
-  it('stops waiting after about five seconds when the network hangs', async () => {
+  it('stops waiting after a while when the network hangs, and does not say the server knows', async () => {
     api.get.mockImplementation(
       (_url: string, { timeout }: { timeout: number }) =>
         new Promise((_resolve, reject) => setTimeout(() => reject(new Error('timeout')), timeout)),
     );
     const start = Date.now();
-    expect(await payments.payForOrder('o1')).toBe('paid');
-    expect(Date.now() - start).toBeLessThan(7000);
-  }, 10000);
+    expect(await payments.payForOrder('o1')).toBe('confirming');
+    expect(Date.now() - start).toBeLessThan(10000);
+    expect(payments.isConfirming('o1')).toBe(true);
+    expect(payments.isConfirming('o2')).toBe(false);
+  }, 15000);
 
   it('stays quiet when the user closes the sheet', async () => {
     stripe.presentPaymentSheet.mockResolvedValue({ error: { code: 'Canceled', message: 'x' } });

@@ -172,10 +172,21 @@ const STATUS: Record<string, { label: string; background: string; text: string }
   CANCELLED: { label: 'Cancelled', background: '#E8ECF0', text: colors.muted },
 };
 
-export function StatusPill({ status, paymentStatus }: { status: string; paymentStatus?: string }) {
+export function StatusPill({
+  status,
+  paymentStatus,
+  confirming,
+}: {
+  status: string;
+  paymentStatus?: string;
+  /** Paid just now, but the server hasn't heard so yet */
+  confirming?: boolean;
+}) {
   const unpaid = status === 'PENDING' && paymentStatus === 'REQUIRES_PAYMENT';
   const look = unpaid
-    ? { label: 'Payment needed', background: colors.redTint, text: colors.red }
+    ? confirming
+      ? { label: 'Confirming payment', background: colors.navyTint, text: colors.navy }
+      : { label: 'Payment needed', background: colors.redTint, text: colors.red }
     : (STATUS[status] ?? { ...STATUS.CANCELLED, label: status });
   return (
     <View style={[styles.pill, { backgroundColor: look.background }]}>
@@ -264,6 +275,7 @@ export function GigRow({
   meta,
   onPress,
   showStatus = false,
+  confirming,
 }: {
   gig: {
     title: string;
@@ -275,6 +287,7 @@ export function GigRow({
   meta: string;
   onPress: () => void;
   showStatus?: boolean;
+  confirming?: boolean;
 }) {
   return (
     <Pressable
@@ -295,7 +308,7 @@ export function GigRow({
         <Text style={[type.small, styles.rowMeta]} numberOfLines={1}>
           {meta}
         </Text>
-        {showStatus && <StatusPill status={gig.status} paymentStatus={gig.paymentStatus} />}
+        {showStatus && <StatusPill status={gig.status} paymentStatus={gig.paymentStatus} confirming={confirming} />}
       </View>
       <Ionicons name="chevron-forward" size={18} color={colors.muted} />
     </Pressable>

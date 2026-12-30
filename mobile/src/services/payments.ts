@@ -44,22 +44,33 @@ async function ensureStripe(publishableKey: string) {
   stripeReadyFor = publishableKey;
 }
 
-export type PayResult = 'paid' | 'canceled' | 'failed';
+/** 'confirming': the card was charged, but the server hasn't heard so yet. */
+export type PayResult = 'paid' | 'confirming' | 'canceled' | 'failed';
+
+/** Gigs paid on this phone that the server still shows as unpaid. */
+export const confirming = new Map<string, number>();
+/** By then paying again is safe: the server asks Stripe first. */
+const CONFIRMING_MS = 10 * 60 * 1000;
+export const isConfirming = (orderId: string) => Date.now() - (confirming.get(orderId) ?? 0) < CONFIRMING_MS;
 
 /**
  * The server marks the order paid when Stripe's webhook arrives, usually within
  * a few seconds. Until then the app would still ask to pay, so give it a moment.
  */
-async function waitUntilPaid(orderId: string) {
-  const deadline = Date.now() + 5000;
-  for (let left = 5000; left > 0; left = deadline - Date.now()) {
-    const paid = await api
-      .get(`/orders/${orderId}`, { timeout: left })
+async function waitUntilPaid(orderId: string): Promise<boolean> {
+  const isPaid = (timeout: number) =>
+    api
+      .get(`/orders/${orderId}`, { timeout })
       .then(({ data }) => data.order.paymentStatus !== 'REQUIRES_PAYMENT')
       .catch(() => false);
-    if (paid) return;
+  const deadline = Date.now() + 5000;
+  for (let left = 5000; left > 0; left = deadline - Date.now()) {
+    if (await isPaid(left)) return true;
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
+  // Asked for the sheet again, the server looks the payment up at Stripe
+  await api.post(`/payments/orders/${orderId}/payment-sheet`, undefined, { timeout: 3000 }).catch(() => {});
+  return isPaid(3000);
 }
 
 /** Show Stripe's PaymentSheet for an unpaid order. */
@@ -83,8 +94,9 @@ export async function payForOrder(orderId: string): Promise<PayResult> {
 
     const { error } = await presentPaymentSheet();
     if (!error) {
-      await waitUntilPaid(orderId);
-      return 'paid';
+      if (await waitUntilPaid(orderId)) return 'paid';
+      confirming.set(orderId, Date.now());
+      return 'confirming';
     }
     if (error.code === 'Canceled') return 'canceled';
     Alert.alert('Payment failed', error.message);
