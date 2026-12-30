@@ -1,4 +1,4 @@
-import React, { useCallback, useState } from 'react';
+import React, { useCallback, useRef, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -48,12 +48,18 @@ export default function MyOrdersScreen({ navigation }: Props) {
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabType>('posted');
 
+  // An answer that took longer must not replace a newer one
+  const [asked, shown] = [useRef(0), useRef(0)];
+
   const loadMyOrders = useCallback(async () => {
+    const request = ++asked.current;
     try {
       const user = await AsyncStorage.getItem('user');
       const userId = user ? JSON.parse(user).id : '';
       setCurrentUserId(userId);
       const response = await api.get('/orders/my-orders');
+      if (request < shown.current) return;
+      shown.current = request;
       const orders: Order[] = response.data.orders;
       setMyOrders(orders);
       if (userId) orders.forEach((gig) => followGig(gig, userId));
@@ -64,12 +70,12 @@ export default function MyOrdersScreen({ navigation }: Props) {
       setFailed(false);
     } catch (error) {
       console.error('Failed to load orders:', error);
-      setFailed(true);
+      if (request > shown.current) setFailed(true);
     }
     setRefreshing(false);
   }, []);
 
-  // Gigs change on other screens, so load them each time this tab opens
+  // Gigs change on other screens and other phones
   useReload(loadMyOrders);
 
   const posted = (myOrders ?? []).filter((order) => order.requester?.id === currentUserId);
@@ -110,7 +116,7 @@ export default function MyOrdersScreen({ navigation }: Props) {
   const describe = (order: Order) => {
     const when = formatTimestamp(order.createdAt);
     if (activeTab === 'helping') return `For ${order.requester.name}, posted ${when}`;
-    return order.helper
+    return order.helper && order.status !== 'CANCELLED'
       ? `${order.helper.name} is your helper`
       : `Posted ${when}`;
   };

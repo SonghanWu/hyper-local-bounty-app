@@ -61,8 +61,8 @@ interface OrderDetail {
     name: string;
     email: string;
   };
-  /** Someone who wrote to the requester and then dropped out. */
-  lastHelper?: { id: string; name: string } | null;
+  /** For the requester: who wrote to them and then dropped out, latest first. */
+  earlierHelpers?: Array<{ id: string; name: string }>;
 }
 
 const RETRY_MS = 5000;
@@ -82,15 +82,19 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const loadedId = useRef('');
   const onScreen = useRef(true);
   const retry = useRef<ReturnType<typeof setTimeout>>(undefined);
+  // An answer that took longer must not replace a newer one
+  const [asked, shown] = [useRef(0), useRef(0)];
 
   const loadOrderDetail = async ({ mayBeGone = false, quietly = false } = {}) => {
     clearTimeout(retry.current);
+    const request = ++asked.current;
     setIsLoading(true);
     try {
       const response = await api.get(`/orders/${orderId}`);
       const user = await AsyncStorage.getItem('user');
       // A tapped notification may have put another gig on this screen meanwhile
-      if (shownId.current !== orderId) return;
+      if (shownId.current !== orderId || request < shown.current) return;
+      shown.current = request;
       if (response.data.success) {
         const userId = user ? JSON.parse(user).id : '';
         setCurrentUserId(userId);
@@ -446,7 +450,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const latitude = typeof order.latitude === 'string' ? parseFloat(order.latitude) : order.latitude;
   const longitude = typeof order.longitude === 'string' ? parseFloat(order.longitude) : order.longitude;
 
-  const other = isRequester ? (order.helper ?? order.lastHelper) : order.requester;
+  const others = isRequester
+    ? [...(order.helper ? [order.helper] : []), ...(order.earlierHelpers ?? [])]
+    : [order.requester];
   const helperEarns = payments
     ? `$${helperShare(Number(order.rewardAmount), payments.platformFeePercentage).toFixed(2)}`
     : null;
@@ -528,12 +534,11 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
               <StatusPill status={order.status} paymentStatus={order.paymentStatus} confirming={confirming} />
             </View>
             {/* Report / block menu (App Store guideline 1.2) */}
-            {other && (
+            {!!others.length && (
               <Pressable
                 onPress={() =>
                   showSafetyMenu({
-                    userId: other.id,
-                    userName: other.name,
+                    people: others,
                     orderId: order.id,
                     onBlocked: () => navigation.goBack(),
                   })
@@ -550,7 +555,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             <Text style={[type.title, styles.fill]}>{order.title}</Text>
             <Coin amount={order.rewardAmount} size={76} />
           </View>
-          {isPaidOrder && !isRequester && helperEarns && payments && (
+          {isPaidOrder && !isRequester && order.status !== 'CANCELLED' && helperEarns && payments && (
             <Text style={[type.small, styles.fee]}>
               The helper receives {helperEarns} after PinGig's {payments.platformFeePercentage}% fee.
             </Text>
@@ -683,7 +688,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             <Button
               kind="secondary"
               icon="chatbubble-ellipses-outline"
-              label={other ? `Chat with ${other.name}` : 'Open chat'}
+              label={`Chat with ${others[0].name}`}
               onPress={() =>
                 navigation.navigate('Chat', { orderId: order.id, orderTitle: order.title })
               }

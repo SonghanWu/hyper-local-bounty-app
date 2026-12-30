@@ -117,6 +117,11 @@ class WebSocketService {
     return !!response?.success;
   }
 
+  /** The server forgets where this phone was. */
+  async stopSharing(): Promise<boolean> {
+    return !!(await this.ask('stop_sharing', {}))?.success;
+  }
+
   /**
    * Disconnect WebSocket. Listeners stay for the next connection.
    */

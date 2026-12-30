@@ -1,0 +1,340 @@
+/**
+ * Notifications from first launch to logout: permission refused, allowed late
+ * and taken away, registering while the server or the signal is bad, a new push
+ * address, the next person on the phone, and the "Share my location" switch.
+ * What counts is what the server would send where, read from its log.
+ */
+import fs from 'fs';
+import { database, Network, phoneFor, pushedTo, ServerTrouble, type Phone } from './support';
+import { emailFor, logIn, logOut, newcomer, PASSWORD, somewhere } from './support/people';
+import { paidGig, setUpPayouts } from './support/seed';
+
+const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
+/** Longer than the app's own wait before it tries something again (15 s after a logout). */
+const PAST_A_RETRY_MS = 18_000;
+
+const pushAddress = () => `ExponentPushToken[${Math.random().toString(36).slice(2, 14)}]`;
+
+/** Every notification the server has sent to this address. */
+const pushesTo = (token: string): Array<{ body: string; data: { type: string; orderId: string } }> =>
+  fs
+    .readFileSync(process.env.FLOW_BACKEND_LOG!, 'utf8')
+    .split('\n')
+    .filter((line) => line.startsWith('FLOW push '))
+    .map((line) => JSON.parse(line.slice('FLOW push '.length)))
+    .filter((push) => push.to === token);
+
+const pushedAbout = (token: string, orderId: string) => pushesTo(token).filter((p) => p.data.orderId === orderId);
+
+async function until(done: () => boolean, ms = 10_000) {
+  for (const end = Date.now() + ms; !done() && Date.now() < end; ) await sleep(100);
+}
+
+async function pushSettles(token: string, names: string[]) {
+  await until(() => pushedTo(token).join() === names.join());
+  expect(pushedTo(token)).toEqual(names);
+}
+
+/** A phone that can get notifications, at the login screen's door. */
+function realPhone(owner: string, network?: { url: string }, location = somewhere()) {
+  const phone = phoneFor(owner, network);
+  phone.device.location = { ...location };
+  phone.device.pushToken = pushAddress();
+  return phone;
+}
+
+/** An account made on a phone of its own, which is then put away. */
+async function account(name: string, location: ReturnType<typeof somewhere>) {
+  const email = emailFor(name);
+  const phone = await newcomer(phoneFor(name), location, email);
+  await phone.closeApp();
+  return email;
+}
+
+async function signIn(phone: Phone, email: string) {
+  await logIn(phone, email);
+  await phone.sees('Gigs near you');
+}
+
+/** Someone near this spot who can take a gig. */
+async function helperAt(location: ReturnType<typeof somewhere>) {
+  const hal = await newcomer(phoneFor('Hal'), location);
+  await setUpPayouts(hal);
+  return hal;
+}
+
+let server: ServerTrouble;
+beforeEach(async () => {
+  server = await ServerTrouble.start();
+});
+afterEach(() => server.stop());
+
+// ── Permission ────────────────────────────────────────────────────────
+
+test('refused at first, allowed in Settings while the app is away: the next news reaches the phone', async () => {
+  const nan = realPhone('Nan');
+  const token = nan.device.pushToken!;
+  nan.device.notificationsAllowed = false;
+  await newcomer(nan, nan.device.location);
+  const hal = await helperAt(nan.device.location);
+  const first = await paidGig(nan, 'Carry a sofa');
+  const second = await paidGig(nan, 'Walk the dog');
+  await hal.call('post', `/orders/${first}/accept`);
+  await sleep(500);
+  expect(pushesTo(token)).toEqual([]);
+
+  await nan.goTo('background');
+  nan.device.notificationsAllowed = true;
+  await nan.goTo('active');
+  await pushSettles(token, ['Nan']);
+  await nan.goTo('background');
+  await hal.call('post', `/orders/${second}/accept`);
+  await until(() => pushedAbout(token, second).length > 0);
+  expect(pushedAbout(token, second).map((p) => p.body)).toEqual(['Hal accepted "Walk the dog".']);
+  expect(pushedAbout(token, first)).toEqual([]);
+});
+
+test('allowed, then taken away, then the phone changes hands: the old account is off it, the new one follows later', async () => {
+  const home = somewhere();
+  const ann = await account('Ann', home);
+  const bo = await account('Bo', home);
+  const phone = realPhone('Family', undefined, home);
+  const token = phone.device.pushToken!;
+  await phone.openApp();
+  await signIn(phone, ann);
+  await pushSettles(token, ['Ann']);
+
+  await phone.goTo('background');
+  phone.device.notificationsAllowed = false;
+  await phone.goTo('active');
+  await logOut(phone);
+  await pushSettles(token, []);
+  await signIn(phone, bo);
+  await sleep(1000);
+  expect(pushedTo(token)).toEqual([]);
+
+  await phone.goTo('background');
+  phone.device.notificationsAllowed = true;
+  await phone.goTo('active');
+  await pushSettles(token, ['Bo']);
+});
+
+// ── Registering on a bad day ──────────────────────────────────────────
+
+test('registering meets a 502: coming back to the app registers, with no restart', async () => {
+  const rosa = realPhone('Rosa', server);
+  const token = rosa.device.pushToken!;
+  server.on(/push-token$/, { status: 502 });
+  await newcomer(rosa, rosa.device.location);
+  await until(() => server.hits === 1);
+  expect(server.hits).toBe(1);
+  expect(pushedTo(token)).toEqual([]);
+  await rosa.leaveAndReturn();
+  await pushSettles(token, ['Rosa']);
+});
+
+test('registering meets a 502 and the app is simply used, then pocketed: news still reaches the phone', async () => {
+  const rosa = realPhone('Rosa', server);
+  const token = rosa.device.pushToken!;
+  server.on(/push-token$/, { status: 502 });
+  await newcomer(rosa, rosa.device.location);
+  await until(() => server.hits === 1);
+  expect(server.hits).toBe(1);
+  const hal = await helperAt(rosa.device.location);
+
+  // All is well again. She posts a gig, looks around, and puts the phone away to wait
+  const id = await paidGig(rosa, 'Water the plants');
+  await rosa.tap('My gigs');
+  await rosa.sees('Water the plants');
+  await rosa.tap('Nearby');
+  await rosa.goTo('background');
+  await sleep(PAST_A_RETRY_MS);
+  await hal.call('post', `/orders/${id}/accept`);
+  await until(() => pushedAbout(token, id).length > 0, 3000);
+
+  expect(pushedAbout(token, id).map((p) => p.body)).toEqual(['Hal accepted "Water the plants".']);
+});
+
+test('a new push address, first seen with no internet: once the signal is back, only the new one is used', async () => {
+  const network = await Network.start();
+  try {
+    // Restored onto a new phone: still logged in, and the server has the old address.
+    // (Signed up without an address, so that the app has none in memory, as after a restart)
+    const dee = phoneFor('Dee', network);
+    dee.device.location = somewhere();
+    await newcomer(dee, dee.device.location);
+    const old = pushAddress();
+    await dee.call('post', '/users/push-token', { expoPushToken: old });
+    await pushSettles(old, ['Dee']);
+    await dee.closeApp();
+
+    // First opened in a basement
+    const now = (dee.device.pushToken = pushAddress());
+    const noSignal = Promise.reject(new Error('Network request failed'));
+    noSignal.catch(() => {});
+    dee.device.pushTokenHeld = noSignal;
+    network.cut();
+    await dee.openApp();
+    await dee.sees('Gigs near you');
+
+    network.restore();
+    dee.device.pushTokenHeld = null;
+    await dee.leaveAndReturn();
+    await pushSettles(now, ['Dee']);
+    expect(pushedTo(old)).toEqual([]);
+  } finally {
+    network.stop();
+  }
+});
+
+// ── Logging out and in ────────────────────────────────────────────────
+
+test('logged out while the server could not hear it, and the next registration fails: nothing of theirs arrives', async () => {
+  const home = somewhere();
+  const ann = await account('Ann', home);
+  const bo = await account('Bo', home);
+  const hal = await helperAt(home);
+  const phone = realPhone('Family', server, home);
+  const token = phone.device.pushToken!;
+  await phone.openApp();
+  await signIn(phone, ann);
+  await pushSettles(token, ['Ann']);
+  const id = await paidGig(phone, "Ann's spare key");
+
+  server.on(/forget-phone$/, { status: 502 });
+  await logOut(phone);
+  await until(() => server.hits === 1);
+  server.on(/push-token$/, { status: 502 });
+  await signIn(phone, bo);
+  await until(() => server.hits === 2);
+  expect(server.hits).toBe(2);
+
+  // The server is fine again, for longer than the app waits before trying again
+  await phone.goTo('background');
+  await sleep(PAST_A_RETRY_MS);
+  await hal.call('post', `/orders/${id}/accept`);
+  await until(() => pushedAbout(token, id).length > 0, 3000);
+
+  // Bo's, or nobody's for now: never still Ann's
+  expect({ stillAnns: pushedTo(token).includes('Ann'), arrived: pushedAbout(token, id).map((p) => p.body) }).toEqual({
+    stillAnns: false,
+    arrived: [],
+  });
+});
+
+test('the answer to logging out is lost and the same person logs in again: the late retry leaves them registered', async () => {
+  const home = somewhere();
+  const ann = await account('Ann', home);
+  const phone = realPhone('Ann', server, home);
+  const token = phone.device.pushToken!;
+  await phone.openApp();
+  await signIn(phone, ann);
+  await pushSettles(token, ['Ann']);
+
+  server.on(/forget-phone$/, { status: 502, afterDoingIt: true });
+  await logOut(phone);
+  await until(() => server.hits === 1);
+  await pushSettles(token, []);
+  await signIn(phone, ann);
+  await pushSettles(token, ['Ann']);
+  await sleep(PAST_A_RETRY_MS);
+  expect(pushedTo(token)).toEqual(['Ann']);
+});
+
+test('one account on two phones: the one in use takes the notifications, and logging out the other leaves them', async () => {
+  const email = emailFor('Ann');
+  const old = realPhone('Ann');
+  await newcomer(old, old.device.location, email);
+  await pushSettles(old.device.pushToken!, ['Ann']);
+  const tablet = realPhone('Ann', undefined, old.device.location);
+  await tablet.openApp();
+  await signIn(tablet, email);
+  await pushSettles(tablet.device.pushToken!, ['Ann']);
+  await pushSettles(old.device.pushToken!, []);
+
+  await old.leaveAndReturn();
+  await pushSettles(old.device.pushToken!, ['Ann']);
+  await pushSettles(tablet.device.pushToken!, []);
+  await logOut(tablet);
+  await sleep(1000);
+  expect(pushedTo(old.device.pushToken!)).toEqual(['Ann']);
+
+  await logOut(old);
+  await pushSettles(old.device.pushToken!, []);
+  await logIn(old, email, PASSWORD);
+  await old.sees('Gigs near you');
+  await pushSettles(old.device.pushToken!, ['Ann']);
+});
+
+// ── The switch ────────────────────────────────────────────────────────
+
+const sharing = (phone: Phone): boolean =>
+  phone.elements().find((n) => n.props.accessibilityLabel === 'Share my location' && n.props.onChange)!.props.value;
+
+test('"Share my location" switched off again: no more news of gigs near that spot', async () => {
+  const home = somewhere();
+  const hal = realPhone('Hal', undefined, home);
+  const wes = realPhone('Wes', undefined, home);
+  for (const phone of [hal, wes]) {
+    await newcomer(phone, home);
+    await pushSettles(phone.device.pushToken!, [phone.owner]);
+    await phone.toggle('Share my location');
+    expect(sharing(phone)).toBe(true);
+  }
+  const poster = await newcomer(phoneFor('Pia'), home);
+  // The server has heard where both of them are
+  for (const phone of [hal, wes]) {
+    const { user } = await phone.call('get', '/users/me');
+    const located = 'SELECT 1 FROM users WHERE id = $1 AND "lastLocationUpdatedAt" IS NOT NULL';
+    await until(() => database(located, [user.id]).length > 0);
+  }
+  const first = await paidGig(poster, 'While it is on');
+  await until(() => pushedAbout(hal.device.pushToken!, first).length > 0);
+  expect(pushedAbout(hal.device.pushToken!, first)).toHaveLength(1);
+
+  await hal.toggle('Share my location');
+  expect(sharing(hal)).toBe(false);
+  await sleep(1000);
+  const second = await paidGig(poster, 'After it is off');
+  // Wes still shares, so hearing it shows that the news has gone out
+  await until(() => pushedAbout(wes.device.pushToken!, second).length > 0);
+  expect(pushedAbout(wes.device.pushToken!, second)).toHaveLength(1);
+  await sleep(500);
+  expect(pushedAbout(hal.device.pushToken!, second).map((p) => p.body)).toEqual([]);
+});
+
+test('sharing switched off, the app closed and opened again: refreshing the list does not share the spot', async () => {
+  const sam = await newcomer(phoneFor('Sam'));
+  const { user } = await sam.call('get', '/users/me');
+  const kept = () => database('SELECT 1 FROM users WHERE id = $1 AND "lastLocationUpdatedAt" IS NOT NULL', [user.id]).length > 0;
+  await sam.toggle('Share my location');
+  await until(kept);
+  expect(kept()).toBe(true);
+  await sam.toggle('Share my location');
+  await until(() => !kept());
+  await sam.closeApp();
+  await sam.openApp();
+  await sam.sees('Gigs near you');
+  await until(() => sam.buttons().includes('Post a gig'));
+  await sam.pullToRefresh();
+  for (let i = 0; i < 15; i++) await sam.rest();
+  expect(kept()).toBe(false);
+
+  // Switched on again, it is shared
+  await sam.toggle('Share my location');
+  await until(kept);
+  expect(kept()).toBe(true);
+});
+
+test('location taken away in Settings while sharing: the switch no longer says it is on', async () => {
+  const sam = await newcomer(phoneFor('Sam'));
+  await sam.toggle('Share my location');
+  expect(sharing(sam)).toBe(true);
+
+  await sam.goTo('background');
+  sam.device.locationAllowed = false;
+  sam.device.watchers.clear();
+  await sam.goTo('active');
+  for (let i = 0; i < 20; i++) await sam.rest();
+  expect(sharing(sam)).toBe(false);
+});

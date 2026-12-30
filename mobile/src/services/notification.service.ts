@@ -42,6 +42,9 @@ const RETRY_MS = 15000;
 class NotificationService {
   private expoPushToken: string | null = null;
   private retry?: ReturnType<typeof setTimeout>;
+  private registerAgain?: ReturnType<typeof setTimeout>;
+  /** One request about this phone at a time: a late "forget" must not undo a new registration. */
+  private talking: Promise<unknown> = Promise.resolve();
   /** Whether the server has this phone's token for the current login. */
   private registered = false;
 
@@ -59,6 +62,7 @@ class NotificationService {
 
   /** Logged out: this phone must not show that account's notifications any more. */
   async forgetThisPhone(): Promise<void> {
+    clearTimeout(this.registerAgain);
     this.registered = false;
     const token = await AsyncStorage.getItem(REGISTERED);
     if (!token) return;
@@ -68,7 +72,17 @@ class NotificationService {
   }
 
   /** Works without a login. Offline, it tries again until it gets through or someone logs in. */
-  async finishForgetting(): Promise<void> {
+  finishForgetting(): Promise<void> {
+    return this.inTurn(() => this.tellForget());
+  }
+
+  private inTurn(work: () => Promise<void>): Promise<void> {
+    const mine = this.talking.then(work);
+    this.talking = mine.catch(() => undefined);
+    return mine;
+  }
+
+  private async tellForget(): Promise<void> {
     clearTimeout(this.retry);
     const token = await AsyncStorage.getItem(LOGGED_OUT);
     if (!token) return;
@@ -147,22 +161,34 @@ class NotificationService {
   /**
    * Save push token to backend
    */
-  private async savePushTokenToBackend(token: string): Promise<void> {
+  private savePushTokenToBackend(token: string): Promise<void> {
+    const login = currentLogin();
+    return this.inTurn(async () => {
+      if (login === currentLogin()) await this.tellRegister(token, login);
+    });
+  }
+
+  private async tellRegister(token: string, login: ReturnType<typeof currentLogin>): Promise<void> {
+    clearTimeout(this.registerAgain);
     try {
-      // From here on the phone belongs to this login
-      clearTimeout(this.retry);
-      await AsyncStorage.removeItem(LOGGED_OUT);
+      // Before the answer, which may get lost: logging out has to undo it then
       await AsyncStorage.setItem(REGISTERED, token);
-      const response = await api.post('/users/push-token', {
-        expoPushToken: token,
-      });
+      // Answered even if they log out meanwhile, as forgetting the phone waits its turn
+      const response = await api.post('/users/push-token', { expoPushToken: token }, { forAnyone: true });
+      if (login !== currentLogin()) return;
 
       if (response.data.success) {
         this.registered = true;
+        // From here on the phone belongs to this login. Until then, the one before still has to be forgotten.
+        clearTimeout(this.retry);
+        await AsyncStorage.removeItem(LOGGED_OUT);
         console.log('Push token saved to backend successfully');
       }
-    } catch (error) {
+    } catch (error: any) {
       console.error('Failed to save push token to backend:', error);
+      if (login === currentLogin() && !(error.response?.status < 500)) {
+        this.registerAgain = setTimeout(() => this.registerIfAllowed(), RETRY_MS);
+      }
     }
   }
 

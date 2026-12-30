@@ -1,9 +1,31 @@
 import { Injectable } from '@nestjs/common';
+import { Agent as HttpAgent } from 'http';
+import { Agent as HttpsAgent } from 'https';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository } from 'typeorm';
-import { Expo, ExpoPushMessage } from 'expo-server-sdk';
+import { In, Repository } from 'typeorm';
+import { Expo, ExpoClientOptions, ExpoPushMessage } from 'expo-server-sdk';
 import { User } from '../users/user.entity';
 import { demoGroupOf } from '../orders/review-demo';
+
+/** The library itself waits forever, and lets only six requests wait at once. */
+const EXPO_SILENCE_MS = 10_000;
+const TRY_AGAIN_MS = 1000;
+
+function impatient<T extends HttpAgent>(agent: T): T {
+  const connect = (agent as any).createConnection.bind(agent);
+  (agent as any).createConnection = (...args: unknown[]) => {
+    const socket = connect(...args);
+    return socket.setTimeout(EXPO_SILENCE_MS, () => socket.destroy(new Error('Expo did not answer')));
+  };
+  return agent;
+}
+
+export function expoClient(options: Partial<ExpoClientOptions> = {}): Expo {
+  const [http, https] = [impatient(new HttpAgent()), impatient(new HttpsAgent())];
+  // node-fetch also takes a function here, which the library's types leave out
+  const httpAgent = ((url: URL) => (url.protocol === 'http:' ? http : https)) as unknown as HttpAgent;
+  return new Expo({ httpAgent, ...options });
+}
 
 @Injectable()
 export class NotificationsService {
@@ -13,7 +35,7 @@ export class NotificationsService {
     @InjectRepository(User)
     private usersRepository: Repository<User>,
   ) {
-    this.expo = new Expo();
+    this.expo = expoClient();
   }
 
   /**
@@ -123,19 +145,7 @@ export class NotificationsService {
         priority: 'high',
       }));
 
-      // Send notifications in chunks
-      const chunks = this.expo.chunkPushNotifications(messages);
-
-      for (const chunk of chunks) {
-        try {
-          const ticketChunk = await this.expo.sendPushNotificationsAsync(chunk);
-          console.log('Push notification tickets:', ticketChunk);
-
-          // TODO: Store tickets for later verification if needed
-        } catch (error) {
-          console.error('Error sending push notification chunk:', error);
-        }
-      }
+      await this.deliver(messages);
     } catch (error) {
       console.error('Error in sendNewOrderNotification:', error);
     }
@@ -150,9 +160,48 @@ export class NotificationsService {
   ): Promise<void> {
     const user = await this.usersRepository.findOne({ where: { id: userId } });
     if (!user?.pushNotificationsEnabled || !Expo.isExpoPushToken(user.expoPushToken)) return;
-    await this.expo.sendPushNotificationsAsync([
-      { to: user.expoPushToken, sound: 'default', title, body, data, priority: 'high' },
-    ]);
+    await this.deliver([{ to: user.expoPushToken, sound: 'default', title, body, data, priority: 'high' }]);
+  }
+
+  private async deliver(messages: ExpoPushMessage[]): Promise<void> {
+    for (const chunk of this.expo.chunkPushNotifications(messages)) {
+      await this.deliverTogether(chunk).catch((error) => console.error('Error sending push notifications:', error));
+    }
+  }
+
+  private async deliverTogether(messages: ExpoPushMessage[], isRetry = false): Promise<void> {
+    try {
+      const tickets = await this.expo.sendPushNotificationsAsync(messages);
+      const gone = messages
+        .filter((_, i) => {
+          const ticket = tickets?.[i];
+          return ticket?.status === 'error' && ticket.details?.error === 'DeviceNotRegistered';
+        })
+        .map((message) => message.to as string);
+      // By token, as they may have a new phone by now
+      if (gone.length) await this.usersRepository.update({ expoPushToken: In(gone) }, { expoPushToken: null });
+    } catch (error) {
+      if (!isRetry && [502, 503].includes(error.statusCode)) {
+        await new Promise((resolve) => setTimeout(resolve, TRY_AGAIN_MS));
+        return this.deliverTogether(messages, true);
+      }
+      // Expo takes all of a request or nothing, so one phone must not cost the others their news
+      if (error.statusCode !== 400 || messages.length < 2) throw error;
+      for (const part of this.takeApart(messages, error)) {
+        await this.deliverTogether(part).catch((e) => console.error('Error sending push notifications:', e));
+      }
+    }
+  }
+
+  private takeApart(messages: ExpoPushMessage[], error: any): ExpoPushMessage[][] {
+    if (error.code === 'PUSH_TOO_MANY_EXPERIENCE_IDS' && error.details) {
+      // Which phones belong to which Expo project
+      const tokens = Object.values(error.details).filter(Array.isArray).map((list) => new Set(list));
+      const parts = tokens.map((mine) => messages.filter(({ to }) => mine.has(to))).filter((part) => part.length);
+      if (parts.length > 1 && parts.flat().length === messages.length) return parts;
+    }
+    const half = Math.ceil(messages.length / 2);
+    return [messages.slice(0, half), messages.slice(half)];
   }
 
   /**

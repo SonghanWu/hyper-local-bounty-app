@@ -13,6 +13,7 @@ const INSTALLED = 'installed';
 export async function clearSession() {
   loginChanged();
   await locationService.stopTracking();
+  await locationService.forgetChoice();
   geofencingService.stopAllMonitoring();
   websocketService.disconnect();
   chatDrafts.clear();

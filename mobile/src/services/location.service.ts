@@ -1,4 +1,5 @@
 import * as Location from 'expo-location';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import websocketService from './websocket.service';
 import geofencingService from './geofencing.service';
 
@@ -13,6 +14,9 @@ export interface UserLocation {
 
 /** An older or vaguer position than this is no use for finding gigs nearby. */
 const LAST_KNOWN = { maxAge: 60 * 60 * 1000, requiredAccuracy: 500 };
+
+/** Kept on the phone once this person has switched sharing off. */
+const SWITCHED_OFF = 'location_sharing_off';
 
 /** The server forgets a position after 30 minutes, and a phone that lies still reports none. */
 const STILL_HERE_MS = 10 * 60 * 1000;
@@ -32,6 +36,10 @@ class LocationService {
   private latest: UserLocation | null = null;
   private pendingFix: Promise<UserLocation | null> | null = null;
   private nextReport?: ReturnType<typeof setTimeout>;
+  /** Switched off by hand: the server has to forget the last position too, as soon as it can be reached. */
+  private readonly takeBack = async () => {
+    if (await websocketService.stopSharing()) websocketService.off('connect', this.takeBack);
+  };
   /** The server forgets where a phone is when its connection drops. */
   private readonly handleConnect = () => void this.report();
 
@@ -151,6 +159,8 @@ class LocationService {
       );
 
       this.isTracking = true;
+      websocketService.off('connect', this.takeBack);
+      await AsyncStorage.removeItem(SWITCHED_OFF);
       websocketService.on('connect', this.handleConnect);
       console.log('✅ Location tracking started');
       return true;
@@ -197,6 +207,8 @@ class LocationService {
    * Stop location tracking
    */
   async stopTracking() {
+    // Whoever logs in next starts afresh
+    websocketService.off('connect', this.takeBack);
     clearTimeout(this.nextReport);
     websocketService.off('connect', this.handleConnect);
     if (this.watchSubscription) {
@@ -205,6 +217,23 @@ class LocationService {
       this.isTracking = false;
       console.log('🛑 Location tracking stopped');
     }
+  }
+
+  async stopSharing() {
+    await AsyncStorage.setItem(SWITCHED_OFF, '1');
+    await this.stopTracking();
+    websocketService.on('connect', this.takeBack);
+    await this.takeBack();
+  }
+
+  /** Refreshing the list shares the position too, unless they have switched that off. */
+  async reportOnce({ latitude, longitude }: UserLocation) {
+    if (!(await AsyncStorage.getItem(SWITCHED_OFF))) await websocketService.updateLocation(latitude, longitude);
+  }
+
+  /** The next person on this phone decides for themselves. */
+  async forgetChoice() {
+    await AsyncStorage.removeItem(SWITCHED_OFF);
   }
 
   /**

@@ -130,8 +130,9 @@ test('the phone reconnects while the database is away: once it is back, gig upda
     await ann.answer('Gig updated');
     await ann.sees('Chat with Ben');
   } finally {
-    await cloud.stop();
     link.stop();
+    // Her phone looks for news as soon as it is back, which is while the database is still away
+    await cloud.stop(/Connection terminated|ECONNRESET|ECONNREFUSED|connection timeout/);
   }
 });
 

@@ -1,7 +1,6 @@
-import React, { useCallback, useState } from 'react';
-import { Alert, AppState, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useRef, useState } from 'react';
+import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { TabNavigation } from '../navigation/types';
 import AsyncStorage from '@react-native-async-storage/async-storage';
@@ -17,6 +16,7 @@ import { Button, IconName, Loading, Message } from '../components/ui';
 import { colors, fonts, radius, type } from '../theme';
 import { helperShare } from '../utils/reward';
 import { showError } from '../utils/showError';
+import { useReload } from '../utils/useReload';
 
 const PAYOUTS_HELP =
   'Rewards for gigs you complete collect in your Stripe balance. On the 1st of each month ' +
@@ -127,16 +127,14 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
   const [realMoney, setRealMoney] = useState(false);
   const [payouts, setPayouts] = useState<PayoutStatus | null>(null);
 
-  // Payments happen on other screens, so load them each time this tab opens
-  useFocusEffect(
-    useCallback(() => {
+  // An answer that took longer must not replace a newer one
+  const [asked, shown] = [useRef(0), useRef(0)];
+
+  // Payments happen on other screens and phones, and payout details are filled in in the browser
+  useReload(
+    useCallback((quietly?: boolean) => {
       loadCurrentUser();
-      loadWalletData();
-      // Payout details are filled in in the browser
-      const appState = AppState.addEventListener('change', (state) => {
-        if (state === 'active') loadWalletData();
-      });
-      return () => appState.remove();
+      loadWalletData(quietly);
     }, []),
   );
 
@@ -152,7 +150,9 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
     }
   };
 
-  const loadWalletData = async () => {
+  const loadWalletData = async (quietly = false) => {
+    const request = ++asked.current;
+    const isOld = () => request < shown.current;
     try {
       // Fetch balance and transactions in parallel
       const [balanceResponse, transactionsResponse] = await Promise.all([
@@ -173,6 +173,8 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
           api.get('/orders/my-orders'),
           AsyncStorage.getItem('user'),
         ]);
+        if (isOld()) return;
+        shown.current = request;
         setTransactions(
           paymentsFromOrders(orders.data.orders, JSON.parse(stored!).id, config.platformFeePercentage),
         );
@@ -180,6 +182,8 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
         return;
       }
 
+      if (isOld()) return;
+      shown.current = request;
       if (transactionsResponse.data.success) {
         // Filter out any invalid transactions and platform fees (internal records)
         const validTransactions = (transactionsResponse.data.transactions || []).filter(
@@ -190,7 +194,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
       setLoaded(true);
     } catch (error: any) {
       console.error('Failed to load wallet data:', error);
-      showError("Couldn't load your wallet", error, 'Check your connection and try again.');
+      if (!quietly) showError("Couldn't load your wallet", error, 'Check your connection and try again.');
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
