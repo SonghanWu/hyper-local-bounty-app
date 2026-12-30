@@ -237,12 +237,11 @@ test('sharing on: it follows from every screen; off, logged out or deleted: noth
   await ben.goBack();
 
   await ben.toggle('Share my location');
-  const last = north(home, meters);
   await moveOn();
   await ben.tap('Map');
   await ben.tap('Nearby');
   await rests(ben);
-  expect(metersApart(kept(id), last)).toBeLessThan(5);
+  expect(kept(id)).toBeFalsy();
   expect(ben.device.watchers.size).toBe(0);
 
   await share(ben);

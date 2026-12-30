@@ -4,6 +4,11 @@ import { showError } from './showError';
 
 type ReportReason = 'SPAM' | 'INAPPROPRIATE' | 'HARASSMENT' | 'SCAM' | 'SAFETY' | 'OTHER';
 
+export interface Person {
+  id: string;
+  name: string;
+}
+
 interface SafetyTarget {
   /** The other person (requester or helper). */
   userId?: string;
@@ -93,8 +98,41 @@ function confirmBlock(target: SafetyTarget) {
   );
 }
 
+interface SafetyMenu {
+  /** Who it can be about, the current other person first. */
+  people: Person[];
+  orderId: string;
+  /** Called after the first of them was blocked, e.g. to leave the screen. */
+  onBlocked: () => void;
+}
+
 /** Report / block menu required by App Store guideline 1.2. */
-export function showSafetyMenu(target: SafetyTarget) {
+export function showSafetyMenu(menu: SafetyMenu, start = 0) {
+  const { people, orderId, onBlocked } = menu;
+  const show = (person?: Person) =>
+    showOptions({
+      userId: person?.id,
+      userName: person?.name,
+      orderId,
+      onBlocked: person === people[0] ? onBlocked : undefined,
+    });
+  if (people.length < 2) return show(people[0]);
+  // Two at a time, like the reasons on Android
+  const hasMore = start + 2 < people.length;
+  Alert.alert(
+    'Who is this about?',
+    undefined,
+    [
+      ...people.slice(start, start + 2).map((person) => ({ text: person.name, onPress: () => show(person) })),
+      hasMore
+        ? { text: 'More…', onPress: () => showSafetyMenu(menu, start + 2) }
+        : { text: 'Cancel', style: 'cancel' as const },
+    ],
+    { cancelable: true },
+  );
+}
+
+function showOptions(target: SafetyTarget) {
   const options: any[] = [{ text: 'Report', onPress: () => showReasons(target) }];
   if (target.userId) {
     options.push({ text: 'Block user', style: 'destructive', onPress: () => confirmBlock(target) });

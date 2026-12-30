@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Alert, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, AppState, Pressable, StyleSheet, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useHeaderHeight } from '@react-navigation/elements';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -12,7 +12,7 @@ import { chatDrafts, onDraftReturned, returnToDraft } from '../services/chat-dra
 import { ChatOutbox } from '../services/chat-outbox';
 import { currentLogin } from '../services/login';
 import { isLoginExpired } from '../utils/showError';
-import { showSafetyMenu } from '../utils/safety';
+import { Person, showSafetyMenu } from '../utils/safety';
 import { Button, Loading, Message } from '../components/ui';
 import { colors, fonts, radius } from '../theme';
 
@@ -62,7 +62,9 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
   const unanswered = useRef(0);
   const leaveWhenSent = useRef<(() => void) | null>(null);
 
-  const [otherUser, setOtherUser] = useState<{ id: string; name: string } | null>(null);
+  const [otherUser, setOtherUser] = useState<Person | null>(null);
+  /** For the requester: whose messages are here too, though they dropped out. */
+  const [earlier, setEarlier] = useState<Person[]>([]);
 
   // Set navigation title and the report / block menu
   useEffect(() => {
@@ -72,8 +74,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         <Pressable
           onPress={() =>
             showSafetyMenu({
-              userId: otherUser?.id,
-              userName: otherUser?.name,
+              people: [...(otherUser ? [otherUser] : []), ...earlier.filter(({ id }) => id !== otherUser?.id)],
               orderId,
               onBlocked: () => navigation.goBack(),
             })
@@ -86,7 +87,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         </Pressable>
       ),
     });
-  }, [navigation, orderTitle, orderId, otherUser]);
+  }, [navigation, orderTitle, orderId, otherUser, earlier]);
 
   /** Add messages, newest first, each one once. */
   const addMessages = useCallback((added: any[]) => {
@@ -124,6 +125,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         const orderResponse = await api.get(`/orders/${orderId}`);
         const order = orderResponse.data.order ?? orderResponse.data;
         const other = order.requester?.id === myId ? order.helper : order.requester;
+        if (!closed) setEarlier(order.earlierHelpers ?? []);
         if (!closed && other?.id) setOtherUser({ id: other.id, name: other.name });
       } catch (e) {
         console.warn('Could not load order for chat menu', e);
@@ -138,6 +140,10 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     };
     websocketService.on('order_accepted', handleOrderUpdate);
     websocketService.on('connect', handleConnect);
+    // The connection may have died unnoticed while the phone was in a pocket
+    const appState = AppState.addEventListener('change', (state) => {
+      if (state === 'active' && myId) loadHistory().catch(() => {});
+    });
 
     const initialize = async () => {
       setLoading(true);
@@ -221,6 +227,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       clearTimeout(retry);
       websocketService.off('order_accepted', handleOrderUpdate);
       websocketService.off('connect', handleConnect);
+      appState.remove();
       // Messages on their way still get there, and still report a failure
       const leave = () => {
         chatSocket?.disconnect();

@@ -32,6 +32,10 @@ class LocationService {
   private latest: UserLocation | null = null;
   private pendingFix: Promise<UserLocation | null> | null = null;
   private nextReport?: ReturnType<typeof setTimeout>;
+  /** Switched off by hand: the server has to forget the last position too, as soon as it can be reached. */
+  private readonly takeBack = async () => {
+    if (await websocketService.stopSharing()) websocketService.off('connect', this.takeBack);
+  };
   /** The server forgets where a phone is when its connection drops. */
   private readonly handleConnect = () => void this.report();
 
@@ -151,6 +155,7 @@ class LocationService {
       );
 
       this.isTracking = true;
+      websocketService.off('connect', this.takeBack);
       websocketService.on('connect', this.handleConnect);
       console.log('✅ Location tracking started');
       return true;
@@ -197,6 +202,8 @@ class LocationService {
    * Stop location tracking
    */
   async stopTracking() {
+    // Whoever logs in next starts afresh
+    websocketService.off('connect', this.takeBack);
     clearTimeout(this.nextReport);
     websocketService.off('connect', this.handleConnect);
     if (this.watchSubscription) {
@@ -205,6 +212,12 @@ class LocationService {
       this.isTracking = false;
       console.log('🛑 Location tracking stopped');
     }
+  }
+
+  async stopSharing() {
+    await this.stopTracking();
+    websocketService.on('connect', this.takeBack);
+    await this.takeBack();
   }
 
   /**

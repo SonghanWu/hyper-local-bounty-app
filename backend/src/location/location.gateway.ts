@@ -143,6 +143,27 @@ export class LocationGateway
     }
   }
 
+  /** Switched off on the phone: no more news of gigs near the last known spot. */
+  @SubscribeMessage('stop_sharing')
+  async handleStopSharing(@ConnectedSocket() client: Socket) {
+    const userId = client.data.userId;
+    if (!userId) return { error: 'Unauthorized' };
+    try {
+      await this.redisService
+        .removeUserLocation(userId)
+        .catch((error) => console.error('Could not remove a location:', error.message));
+      await this.usersService.updateUserLocation(userId, {
+        lastLatitude: null,
+        lastLongitude: null,
+        lastLocationUpdatedAt: null,
+      });
+      return { success: true };
+    } catch (error) {
+      console.error('Failed to forget a location:', error);
+      return { error: 'Failed to forget location' };
+    }
+  }
+
   // Send notification to a specific user (for order acceptance)
   sendOrderAcceptedNotification(userId: string, orderData: any) {
     // No socket server when running as a script (scripts/resolve-dispute)

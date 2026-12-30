@@ -105,14 +105,15 @@ export class Deployment {
     await takeOver();
   }
 
-  /** As the shared backend's teardown: a server error is never fine. */
-  async stop() {
+  /** As the shared backend's teardown: a server error is never fine, except those a test causes itself. */
+  async stop(caused?: RegExp) {
     if (this.current) await this.down();
     this.server.close();
     const errors = this.logs
       .flatMap((log) => fs.readFileSync(log, 'utf8').split('\n'))
       .filter((line) => / ERROR /.test(line.replace(/\x1b\[\d+m/g, '')));
-    if (errors.length) throw new Error(`The backend logged errors:\n${errors.slice(0, 20).join('\n')}`);
+    const bad = errors.filter((line) => !caused?.test(line));
+    if (bad.length) throw new Error(`The backend logged errors:\n${bad.slice(0, 20).join('\n')}`);
   }
 
   /** Every phone's connections break, and the server carries on. */

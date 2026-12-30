@@ -15,6 +15,8 @@ import api from '../../src/services/api';
 import locationService from '../../src/services/location.service';
 import geofencingService from '../../src/services/geofencing.service';
 import { chatDrafts } from '../../src/services/chat-drafts';
+import { loginChanged } from '../../src/services/login';
+import notificationService from '../../src/services/notification.service';
 import { confirming } from '../../src/services/payments';
 import type { Dialog } from './device';
 import { device } from './device-state';
@@ -142,6 +144,12 @@ export class Phone {
     });
     geofencingService.stopAllMonitoring();
     chatDrafts.clear();
+    // Nothing that was still on its way or waiting for a next try goes on
+    loginChanged();
+    const pushes = notificationService as any;
+    clearTimeout(pushes.retry);
+    clearTimeout(pushes.registerAgain);
+    Object.assign(pushes, { registered: false, expoPushToken: null, talking: Promise.resolve() });
     confirming.clear();
     device.watchers.clear();
     device.dialogs.length = 0;

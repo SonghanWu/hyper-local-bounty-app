@@ -109,7 +109,18 @@ export default function HomeScreen({ navigation }: Props) {
 
   /** They may be somewhere else by now, or have allowed location in Settings. */
   const locateAgain = async () => {
-    if (!starting.current && (await locationService.isAllowed())) locate();
+    if (starting.current) return;
+    if (await locationService.isAllowed()) return void locate();
+    // Taken away in Settings
+    if (locationService.isLocationTracking()) stopSharing();
+  };
+
+  /** Refreshing the list shares the position too, but not once they have switched that off. */
+  const switchedOff = useRef(false);
+  const stopSharing = () => {
+    switchedOff.current = true;
+    locationService.stopSharing();
+    setIsTracking(false);
   };
 
   const locate = async ({ report = false } = {}) => {
@@ -122,13 +133,14 @@ export default function HomeScreen({ navigation }: Props) {
       setSearchFrom((from) =>
         from && distanceBetween(from, location) < SAME_PLACE_METERS ? from : location,
       );
-      if (report && !location.approximate) {
+      if (report && !switchedOff.current && !location.approximate) {
         websocketService.updateLocation(location.latitude, location.longitude);
       }
     });
   };
 
-  const loadGigs = useCallback(async (location: UserLocation, radius: number) => {
+  const hasList = useRef(false);
+  const loadGigs = useCallback(async (location: UserLocation, radius: number, quietly = false) => {
     const search = ++latestSearch.current;
     try {
       const response = await api.get('/orders/nearby', {
@@ -138,8 +150,11 @@ export default function HomeScreen({ navigation }: Props) {
       setGigs(response.data.orders);
       setGigsRadius(radius);
       setLoadError(null);
+      hasList.current = true;
     } catch (error: any) {
-      if (search !== latestSearch.current) return;
+      // They asked for nothing, and the list they are looking at is still of use
+      if (search !== latestSearch.current || (quietly && hasList.current)) return;
+      hasList.current = false;
       setLoadError(error.response?.data?.message || 'Check your connection and try again.');
     }
   }, []);
@@ -153,17 +168,12 @@ export default function HomeScreen({ navigation }: Props) {
     }, []),
   );
 
-  // Search again whenever this tab opens, the location is found or the distance changes
+  // Search again whenever this tab opens, the location is found, the distance changes or the connection returns
   useReload(
-    useCallback(() => {
-      if (searchFrom) loadGigs(searchFrom, searchRadius);
+    useCallback((quietly?: boolean) => {
+      if (searchFrom) loadGigs(searchFrom, searchRadius, quietly);
     }, [searchFrom, searchRadius, loadGigs]),
   );
-
-  // Back online after a start without internet
-  useEffect(() => {
-    if (isConnected && loadError && searchFrom) loadGigs(searchFrom, searchRadius);
-  }, [isConnected]);
 
   const handleRefresh = async () => {
     setIsRefreshing(true);
@@ -180,12 +190,12 @@ export default function HomeScreen({ navigation }: Props) {
 
   const handleTrackingChange = async (on: boolean) => {
     if (!on) {
-      locationService.stopTracking();
-      setIsTracking(false);
+      stopSharing();
       return;
     }
     const success = await locationService.startTracking();
     setIsTracking(success);
+    if (success) switchedOff.current = false;
     if (!success) {
       Alert.alert('Location not available', 'Check location access in Settings.');
       return;

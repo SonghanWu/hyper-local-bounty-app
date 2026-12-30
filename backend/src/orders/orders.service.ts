@@ -511,10 +511,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
    */
   async findOrderForViewer(orderId: string, viewerId: string): Promise<Order> {
     const order = await this.findOrderById(orderId);
-    if (order.requesterId === viewerId && !order.helperId) {
-      return Object.assign(order, { lastHelper: await this.findLastHelper(order) });
+    if (order.requesterId === viewerId) {
+      const earlierHelpers = await this.findEarlierHelpers(order);
+      // lastHelper is for apps from before earlierHelpers
+      return Object.assign(order, { earlierHelpers, ...(!order.helperId && { lastHelper: earlierHelpers[0] ?? null }) });
     }
-    if (order.requesterId === viewerId || order.helperId === viewerId) return order;
+    if (order.helperId === viewerId) return order;
 
     const isOpen =
       order.status === OrderStatus.PENDING &&
@@ -530,14 +532,20 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return order;
   }
 
-  /** Who wrote to the requester and then dropped out, so they can still be blocked. */
-  private async findLastHelper(order: Order): Promise<{ id: string; name: string } | null> {
-    const last = await this.dataSource.getRepository(ChatMessage).findOne({
-      where: { orderId: order.id, senderId: Not(order.requesterId) },
-      relations: ['sender'],
-      order: { createdAt: 'DESC' },
-    });
-    return last?.sender ? { id: last.sender.id, name: last.sender.name } : null;
+  /** Who wrote to the requester and then dropped out, latest first, so they can still be blocked. */
+  private findEarlierHelpers(order: Order): Promise<Array<{ id: string; name: string }>> {
+    return this.dataSource
+      .getRepository(ChatMessage)
+      .createQueryBuilder('m')
+      .innerJoin('m.sender', 'u')
+      .select(['u.id AS id', 'u.name AS name'])
+      .where('m.orderId = :id AND m.senderId NOT IN (:...current)', {
+        id: order.id,
+        current: [order.requesterId, order.helperId].filter(Boolean),
+      })
+      .groupBy('u.id')
+      .orderBy('MAX(m.createdAt)', 'DESC')
+      .getRawMany();
   }
 
   async findOrdersByUser(userId: string): Promise<Order[]> {

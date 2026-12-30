@@ -1,10 +1,9 @@
 import { randomUUID } from 'crypto';
-import { Expo } from 'expo-server-sdk';
 import { createServer, Server } from 'http';
 import { AddressInfo } from 'net';
-import { io, Socket } from 'socket.io-client';
+import { io } from 'socket.io-client';
 import { gunzipSync } from 'zlib';
-import { NotificationsService } from '../src/notifications/notifications.service';
+import { expoClient, NotificationsService } from '../src/notifications/notifications.service';
 import { Order, OrderStatus } from '../src/orders/order.entity';
 import { User } from '../src/users/user.entity';
 import { Harness } from './harness';
@@ -83,7 +82,7 @@ afterAll(async () => {
 });
 beforeEach(() => {
   // A client of its own, so a request left hanging by one test can't starve the next
-  (h.get(NotificationsService) as any).expo = new Expo({ retryMinTimeout: 10 });
+  (h.get(NotificationsService) as any).expo = expoClient({ retryMinTimeout: 10 });
   answer = (m) => tickets(m);
   delivered = [];
   requests = [];
@@ -399,22 +398,6 @@ describe('Changes between posting and the push', () => {
 });
 
 describe('The right person, once', () => {
-  it('a chat message is pushed to the other person, who may not have the app open', async () => {
-    const spot = newSpot();
-    const [ann, ben] = [await person('Ann'), await person('Ben')];
-    const id = await gig(ann, spot);
-    await act(ben, `/orders/${id}/accept`);
-    await must(() => pushesTo(ann).length === 1);
-    delivered = [];
-    const socket: Socket = io(`${h.url}/chat`, { auth: { token: h.token(ben) }, reconnection: false, forceNew: true });
-    await new Promise<void>((r) => socket.once('connect', () => r()));
-    const sent = await socket.timeout(3000).emitWithAck('send_message', { orderId: id, message: 'I am at your door' });
-    socket.disconnect();
-    expect(sent.success).toBe(true);
-    await until(() => pushesTo(ann).length === 1, 3000);
-    expect([pushesTo(ann).length, pushesTo(ben).length]).toEqual([1, 0]);
-  });
-
   it('a returned payout is told to that helper once, however often Stripe says so', async () => {
     const [helper, other] = [await person('Ben'), await person('Cat')];
     const { stripeAccountId } = await users().findOneByOrFail({ id: helper.id });

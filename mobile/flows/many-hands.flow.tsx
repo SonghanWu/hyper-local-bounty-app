@@ -249,13 +249,15 @@ test('the requester never leaves the chat: each message and the menu are for who
   await takes(ben, ann, title);
   await ann.tap('Chat with Ben');
 
+  let previous: Phone | undefined;
   const menuNames = async (name: string) => {
     await ann.tap('Report or block');
+    // Earlier helpers wrote here too, but whoever helps now comes first
+    if (previous) await ann.answer('Who is this about?', name);
     await ann.answer('Options', 'Block user');
     await ann.answer(`Block ${name}?`, 'Cancel');
   };
 
-  let previous: Phone | undefined;
   for (const helper of [ben, cat, dan]) {
     if (previous) {
       await previous.goBack();
@@ -509,12 +511,20 @@ test('a helper who was nasty can still be blocked after someone else has already
   await ann.sees('Do it yourself, loser');
   const offered: string[] = [];
   for (const where of ['the chat', 'the gig page']) {
-    await ann.tap('Report or block');
-    await ann.answer('Options', 'Block user');
-    const asked = ann.lines().find((line) => /^Block .+\?$/.test(line))!;
-    offered.push(`${where}: ${asked}`);
-    await ann.answer(asked, 'Cancel');
+    for (const name of ['Ben', 'Cat']) {
+      await ann.tap('Report or block');
+      await ann.answer('Who is this about?', name);
+      await ann.answer('Options', 'Block user');
+      const asked = ann.lines().find((line) => /^Block .+\?$/.test(line))!;
+      offered.push(`${where}: ${asked}`);
+      await ann.answer(asked, 'Cancel');
+    }
     if (where === 'the chat') await ann.goBack();
   }
-  expect(offered).toContainEqual(expect.stringContaining('Block Ben?'));
+  expect(offered).toEqual([
+    'the chat: Block Ben?',
+    'the chat: Block Cat?',
+    'the gig page: Block Ben?',
+    'the gig page: Block Cat?',
+  ]);
 });
