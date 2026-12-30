@@ -243,8 +243,9 @@ export default function HomeScreen({ navigation }: Props) {
           longitude: location.longitude,
         });
       let response = await post();
-      if (response.data.order?.status === 'CANCELLED') {
-        // It had arrived, and they cancelled it since: this is a new one
+      const { status, paymentStatus } = response.data.order ?? {};
+      if (status === 'CANCELLED' || paymentStatus === 'PAID') {
+        // It had arrived, and they found it and cancelled or paid it since: this is a new one
         posting.current = { content, id: uuid() };
         response = await post();
       }
