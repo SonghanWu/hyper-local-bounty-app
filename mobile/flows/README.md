@@ -70,6 +70,8 @@ services. It also fails if the backend logged an error that no screen showed.
 | `old-news` | Buttons tapped late on screens the world has moved past: the refusal is in plain words, says "gig", and the screen then shows the truth |
 | `deploy-midway` | The backend really killed and started again, or replaced by a new one, while a message, Accept, a cancel request, Mark as done or Confirm is half way (`support/deploys.ts`, a backend of the file's own) |
 | `dropped-midway` | Outages, a failed or hanging request and a changed password while two people accept, finish, cancel and chat: each thing happens once, and both screens end up right |
+| `getting-in` | Logins that answer after the person has moved on, a forgotten password with the usual detours, verifying late or on another phone, a login that ends mid-task |
+| `staying-in` | Gig updates after the server has hung up (a backend of the file's own that loses its database), and a push address that arrives after logout or after the next login |
 
 `support/phone.tsx` only does what a person can: tapping something hidden,
 disabled or behind a dialog fails. When a step fails, it prints what was on screen.
