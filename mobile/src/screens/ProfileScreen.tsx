@@ -277,7 +277,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
 
             <Text style={type.strong}>Tell me about new gigs within</Text>
             <Text style={[type.small, styles.radiusHint]}>
-              We send a notification when someone posts that close to you.
+              We send a notification when someone posts that close to you, if alerts for new gigs are on under Nearby.
             </Text>
             <Choices
               options={RADII.map((value) => ({ value, label: formatDistance(value) }))}

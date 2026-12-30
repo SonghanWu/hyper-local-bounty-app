@@ -97,7 +97,7 @@ export class EmailVerificationService {
       await this.mailService.send(
         user.email,
         `${code} is your PinGig verification code`,
-        `Hi ${user.name},\n\nYour PinGig verification code is ${code}.\n` +
+        `Hi,\n\nYour PinGig verification code is ${code}.\n` +
           `It expires in 15 minutes.\n\nIf you didn't sign up for PinGig, you can ignore this email.`,
       );
     } catch (error) {

@@ -25,4 +25,8 @@ FROM generate_series(1, 200000) i;
 INSERT INTO chat_messages ("orderId", "senderId", message, "createdAt")
 SELECT pg_temp.uid('order' || n), pg_temp.uid('user' || (1 + n % 25000)), 'On my way, five minutes.', now() - interval '1 day'
 FROM (SELECT 5001 + i % 195000 AS n FROM generate_series(1, 300000) i) x;
+-- One chat that went on and on, older than most of the others (load-test.js longchat)
+INSERT INTO chat_messages ("orderId", "senderId", message, "createdAt")
+SELECT pg_temp.uid('order6999'), pg_temp.uid('user7000'), 'Are you there?', now() - interval '300 days' + i * interval '1 second'
+FROM generate_series(1, 20000) i;
 ANALYZE;

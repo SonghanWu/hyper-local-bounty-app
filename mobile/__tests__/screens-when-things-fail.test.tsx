@@ -56,7 +56,7 @@ jest.mock('react-native-maps', () => {
 jest.mock('@stripe/stripe-react-native', () => ({}));
 jest.mock('../src/services/notification.service', () => ({
   __esModule: true,
-  default: { registerForPushNotifications: jest.fn(async () => null) },
+  default: { registerForPushNotifications: jest.fn(async () => null), isRefused: jest.fn(async () => false) },
 }));
 jest.mock('../src/services/geofencing.service', () => ({
   __esModule: true,

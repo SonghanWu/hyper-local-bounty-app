@@ -76,7 +76,7 @@ export class PasswordResetService {
       .send(
         user.email,
         'Reset your PinGig password',
-        `Hi ${user.name},\n\nYour PinGig password reset code is ${code}.\n` +
+        `${user.emailVerified ? `Hi ${user.name}` : 'Hi'},\n\nYour PinGig password reset code is ${code}.\n` +
           `It expires in 15 minutes.\n\nIf you didn't ask for this, you can ignore this email. Your password has not changed.`,
       )
       .catch((error) =>

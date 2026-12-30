@@ -477,7 +477,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   if (order.status === 'ACCEPTED' && order.chargebackAt) {
     notices.push({
       title: 'Payment on hold',
-      body: "The requester's bank is reviewing this payment, so it can't be paid out or refunded yet. Please pause the work. Questions: team@pin-gig.com.",
+      body: isRequester
+        ? "Your bank is reviewing this payment, so it can't be paid out or refunded yet. Questions: team@pin-gig.com."
+        : "The requester's bank is reviewing this payment, so it can't be paid out or refunded yet. Please pause the work. Questions: team@pin-gig.com.",
       urgent: true,
     });
   }
@@ -490,7 +492,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   if (disputed) {
     notices.push({
       title: 'Problem reported',
-      body: "Payment is on hold. If you can't agree in the chat, contact team@pin-gig.com and we will settle it.",
+      body: "Payment is on hold. Explain what happened in the chat within 24 hours; PinGig then reviews both sides and decides. Questions: team@pin-gig.com.",
       urgent: true,
     });
   }
@@ -511,7 +513,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   if (cancelDeclined) {
     notices.push({
       title: 'Cancellation declined',
-      body: "The gig stays open. If you can't agree in the chat, contact team@pin-gig.com and we will settle it.",
+      body: "Explain what happened in the chat within 24 hours; PinGig then reviews both sides and decides. Questions: team@pin-gig.com.",
     });
   }
   if (cancelPending) {
