@@ -388,8 +388,8 @@ test('pocketed or closed, a neighbour is still told for a while; logged out, not
   expect(told(closed, first)).toHaveLength(1);
   expect(told(out, first)).toEqual([]);
 
-  // Half an hour on, the server no longer says where they are
-  database('UPDATE users SET "lastLocationUpdatedAt" = now() - interval \'31 minutes\' WHERE id = ANY($1)', [
+  // A day on, the server no longer says where they are
+  database('UPDATE users SET "lastLocationUpdatedAt" = now() - interval \'25 hours\' WHERE id = ANY($1)', [
     [asleep.id, closed.id],
   ]);
   const second = await postedNear(ann.phone, witness, 'Carry a bed');

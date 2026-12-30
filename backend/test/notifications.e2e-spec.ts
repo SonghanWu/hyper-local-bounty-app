@@ -44,9 +44,10 @@ it('reaches people within their own radius who were recently active and want not
   await neighbour('Far', 3000);
   await neighbour('Narrow', 900, { notificationRadius: 500 });
   await neighbour('Muted', 100, { pushNotificationsEnabled: false });
-  await neighbour('Stale', 100, { lastLocationUpdatedAt: new Date(Date.now() - HOUR) });
+  const thisMorning = await neighbour('This morning', 100, { lastLocationUpdatedAt: new Date(Date.now() - 23 * HOUR) });
+  await neighbour('Stale', 100, { lastLocationUpdatedAt: new Date(Date.now() - 25 * HOUR) });
   await h.paidOrder(requester);
-  expect(pushedTo.sort()).toEqual([near.expoPushToken, wide.expoPushToken].sort());
+  expect(pushedTo.sort()).toEqual([near.expoPushToken, wide.expoPushToken, thisMorning.expoPushToken].sort());
 });
 
 it('skips the requester and anyone blocked in either direction', async () => {

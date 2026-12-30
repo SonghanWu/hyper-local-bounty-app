@@ -41,3 +41,18 @@ test('a last known position elsewhere is corrected, and never used for a new gig
   await dan.tap('Map');
   await dan.sees(/^1 gig within/);
 });
+
+test('no last known position: a rough one from Wi-Fi is enough for the list', async () => {
+  const location = somewhere();
+  const eve = await newcomer(phoneFor('Eve'), location);
+  await postGig(eve, 'Fix a shelf');
+
+  const fay = await newcomer(phoneFor('Fay'), location);
+  await fay.closeApp();
+  fay.device.gpsMs = 10_000;
+  fay.device.roughMs = 500;
+  const opened = Date.now();
+  await fay.openApp();
+  await fay.sees('Fix a shelf');
+  expect(Date.now() - opened).toBeLessThan(fay.device.gpsMs);
+});

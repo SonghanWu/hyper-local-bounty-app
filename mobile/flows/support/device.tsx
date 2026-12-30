@@ -45,6 +45,8 @@ export interface DeviceState {
   locationAllowed: boolean;
   /** How long a fresh GPS fix takes. Indoors, often several seconds. */
   gpsMs: number;
+  /** The same for a rough position, which Wi-Fi can give sooner. Null: no sooner. */
+  roughMs: number | null;
   /** Where the system last saw this phone, if it remembers. */
   lastKnown: { latitude: number; longitude: number } | null;
   /** What the person does on Stripe's sheet. */
@@ -89,6 +91,7 @@ jest.mock('./device-state', () => ({
     locationAllowed: true,
     accuracy: 5,
     gpsMs: 0,
+    roughMs: null,
     lastKnown: null,
     card: 'pay',
     dialogs: [],
@@ -129,11 +132,12 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 jest.mock('expo-location', () => {
   const { device } = require('./device-state');
   const position = () => ({ coords: { ...device.location, accuracy: device.accuracy }, timestamp: Date.now() });
-  const fix = async () => {
+  const fix = async ({ accuracy }: { accuracy?: number } = {}) => {
     if (!device.locationOn) throw new Error('Location services are turned off');
     // As iOS: without permission there is no position to be had
     if (!device.locationAllowed) throw new Error('Location permission is not granted');
-    if (device.gpsMs) await new Promise((resolve) => setTimeout(resolve, device.gpsMs));
+    const ms = accuracy === 3 ? (device.roughMs ?? device.gpsMs) : device.gpsMs;
+    if (ms) await new Promise((resolve) => setTimeout(resolve, ms));
     return position();
   };
   return {

@@ -67,6 +67,11 @@ jest.mock('../src/services/location.service', () => ({
       onLocation(location);
       return location;
     }),
+    isAllowed: async () => true,
+    isSwitchedOff: async () => false,
+    reportOnce: jest.fn(),
+    reportLatest: jest.fn(),
+    forgetPosition: jest.fn(),
     stopTracking: jest.fn(),
   },
 }));
