@@ -5,6 +5,9 @@ import { NestExpressApplication } from '@nestjs/platform-express';
 import { ConfigService } from '@nestjs/config';
 import { Client } from 'pg';
 
+/** ECS kills the server after 30 seconds. */
+const STOP_WAIT_MS = 25_000;
+
 async function ensureDatabaseExists() {
   const client = new Client({
     host: process.env.DB_HOST,
@@ -37,6 +40,16 @@ async function bootstrap() {
   const port = configService.get<number>('PORT', 3000);
 
   configureApp(app);
+
+  // A deploy stops this server: finish what is being paid, then leave. Node does
+  // nothing by itself here, because it runs as process 1 in its container.
+  process.once('SIGTERM', () => {
+    setTimeout(() => process.exit(1), STOP_WAIT_MS).unref();
+    app.close().then(
+      () => process.exit(0),
+      () => process.exit(1),
+    );
+  });
 
   await app.listen(port);
   console.log(`🚀 Server is running on: http://localhost:${port}`);

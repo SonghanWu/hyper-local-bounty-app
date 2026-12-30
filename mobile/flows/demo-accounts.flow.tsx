@@ -48,6 +48,10 @@ test('an app reviewer goes through everything with the two demo accounts', async
   await logIn(rae, first);
   await rae.sees('Gigs near you');
 
+  // Opened again, it is still a practice account
+  await rae.closeApp();
+  await rae.openApp();
+  await rae.sees('Gigs near you');
   await postFree(rae, 'Review errand');
   await sam.tap('Map');
   await sam.sees('1 gig within 2 km');

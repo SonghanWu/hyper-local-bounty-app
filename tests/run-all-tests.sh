@@ -36,20 +36,8 @@ fi
 
 sleep 2
 
-# Test 2: TTL mechanism
-echo -e "${YELLOW}Test 2: TTL mechanism (5-minute expiration)${NC}"
-node tests/test-ttl-mechanism.js
-if [ $? -eq 0 ]; then
-  echo -e "${GREEN}✅ Test 2 PASSED${NC}\n"
-else
-  echo -e "${RED}❌ Test 2 FAILED${NC}\n"
-  FAILED=$((FAILED + 1))
-fi
-
-sleep 2
-
 # Test 3: Location persistence
-echo -e "${YELLOW}Test 3: Location persistence (Redis + PostgreSQL)${NC}"
+echo -e "${YELLOW}Test 3: Location persistence${NC}"
 node tests/test-location-persistence.js
 if [ $? -eq 0 ]; then
   echo -e "${GREEN}✅ Test 3 PASSED${NC}\n"

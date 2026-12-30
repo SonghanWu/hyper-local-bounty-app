@@ -3,7 +3,7 @@ import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } 
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { TabNavigation } from '../navigation/types';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { me } from '../services/me';
 import api from '../services/api';
 import { formatTimestamp } from '../utils/dateFormatter';
 import {
@@ -140,11 +140,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
 
   const loadCurrentUser = async () => {
     try {
-      const user = await AsyncStorage.getItem('user');
-      if (user) {
-        const userData = JSON.parse(user);
-        setCurrentUserId(userData.id);
-      }
+      setCurrentUserId((await me()).id);
     } catch (error) {
       console.error('Failed to load user ID:', error);
     }
@@ -164,19 +160,20 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
         setBalance(balanceResponse.data.balance);
       }
 
-      const config = await getPaymentsConfig().catch(() => null);
-      setRealMoney(!!config?.enabled);
-      if (config?.enabled) {
+      // Not knowing is no reason to show the practice balance
+      const config = await getPaymentsConfig();
+      setRealMoney(config.enabled);
+      if (config.enabled) {
         const status = await getPayoutStatus().catch(() => null);
         if (status) setPayouts(status);
-        const [orders, stored] = await Promise.all([
+        const [orders, { id }] = await Promise.all([
           api.get('/orders/my-orders'),
-          AsyncStorage.getItem('user'),
+          me(),
         ]);
         if (isOld()) return;
         shown.current = request;
         setTransactions(
-          paymentsFromOrders(orders.data.orders, JSON.parse(stored!).id, config.platformFeePercentage),
+          paymentsFromOrders(orders.data.orders, id, config.platformFeePercentage),
         );
         setLoaded(true);
         return;
@@ -194,7 +191,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
       setLoaded(true);
     } catch (error: any) {
       console.error('Failed to load wallet data:', error);
-      if (!quietly) showError("Couldn't load your wallet", error, 'Check your connection and try again.');
+      if (!quietly && navigation.isFocused()) showError("Couldn't load your wallet", error, 'Check your connection and try again.');
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);

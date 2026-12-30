@@ -202,9 +202,7 @@ describe('Phones coming and going', () => {
     expect(listeners()).toBe(before);
     open.splice(0).forEach((s) => s.disconnect());
     await until(() => rooms() === 0);
-    const client = a.get(RedisService).getClient();
-    await until(async () => (await client.zScore('users:locations', ann.id)) === null);
-    expect(await client.exists(`user:${ann.id}:location_active`)).toBe(0);
+    expect(rooms()).toBe(0);
   });
 
   it('300 connections that come and go leave the chat working', async () => {

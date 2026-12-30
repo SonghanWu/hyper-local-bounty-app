@@ -142,3 +142,26 @@ test('messages typed while the signal blinks arrive in the order they were typed
     network.stop();
   }
 });
+
+test('no signal for four seconds, as in a lift: what was typed arrives by itself', async () => {
+  const location = somewhere();
+  const network = await Network.start();
+  try {
+    const ann = await newcomer(phoneFor('Ann', network), location);
+    const ben = await newcomer(phoneFor('Ben'), location);
+    await talking(ann, ben, 'Meet at the lift');
+    // When the phone tries again is partly luck, so give it a few goes
+    for (let round = 1; round <= 3; round++) {
+      const said = [`Going down (${round})`, `Back up (${round})`];
+      network.cut();
+      for (const message of said) await chat(ann, message);
+      await new Promise((resolve) => setTimeout(resolve, 4000));
+      network.restore();
+      for (const message of said) await ben.sees(message);
+      expect(bubbles(ben, said)).toEqual(said);
+      expect(ann.device.dialogs).toEqual([]);
+    }
+  } finally {
+    network.stop();
+  }
+});

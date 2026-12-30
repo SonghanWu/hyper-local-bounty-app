@@ -110,10 +110,6 @@ describe('A server that has been up for months', () => {
     await until(() => held().location.sockets + held().chat.sockets === 0);
     expect(held()).toEqual({ location: NOBODY, chat: NOBODY });
     expect(listeners()).toEqual(before);
-    const redis = h.get(RedisService).getClient();
-    for (const { ann, ben } of pairs) {
-      for (const who of [ann, ben]) expect(await redis.zScore('users:locations', who.id)).toBeNull();
-    }
   });
 
   it('phones that hang up while their login is still being checked leave nothing behind', async () => {
@@ -150,7 +146,7 @@ describe('A server that has been up for months', () => {
     }
     for (let i = 0; i < 200; i++) await timer();
 
-    const added = (await redis.keys('*')).filter((k) => !keys.has(k) && k !== 'users:locations');
+    const added = (await redis.keys('*')).filter((k) => !keys.has(k));
     expect(added.length).toBeGreaterThanOrEqual(200);
     const forever: string[] = [];
     for (const key of added) if ((await redis.ttl(key)) === -1) forever.push(key);

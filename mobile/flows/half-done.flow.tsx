@@ -85,7 +85,7 @@ test('no signal for a while: the unsent message waits through leaving the chat, 
   await ben.goTo('background');
   signal.restore();
   await ben.goTo('active');
-  await ben.tap('Try again');
+  // The chat opens by itself now
   await ben.sees('On my way');
   expect(await typed(ben)).toBe('The lift is broken, use the back stairs');
   await ben.tap('send');

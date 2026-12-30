@@ -39,9 +39,17 @@ to compare numbers.
 createdb bounty_load                     # then run the migrations with DB_DATABASE=bounty_load
 psql -d bounty_load -f tests/load/seed.sql
 # server: DB_DATABASE=bounty_load NODE_ENV=test RATE_LIMITS=off JWT_SECRET=load PAYMENTS_MODE=stripe STRIPE_FAKE=true
-JWT_SECRET=load node tests/load/load-test.js              # everything
+#         EXPO_BASE_URL=http://127.0.0.1:3999
+JWT_SECRET=load node tests/load/load-test.js              # everything but chatpush
 JWT_SECRET=load SOCKETS=3000 node tests/load/load-test.js location chat
+JWT_SECRET=load SOCKETS=300 node tests/load/load-test.js reconnect
+JWT_SECRET=load SECONDS=30 node tests/load/load-test.js longchat chatpush
 ```
+
+`reconnect` is everyone coming back at once after a deploy, `longchat` opens a chat with 20,000
+messages while others use the app, and `chatpush` checks that pushes keep up with 200 busy chats
+when the push service takes 300 ms. `chatpush` needs the `EXPO_BASE_URL` above; without it the
+server calls the real Expo.
 
 ## Prerequisites
 
@@ -76,7 +84,6 @@ You can run any test individually:
 
 ```bash
 node tests/test-logout-push-notifications.js
-node tests/test-ttl-mechanism.js
 node tests/test-location-persistence.js
 node tests/test-phase3-orders.js
 node tests/test-wallet-system.js
@@ -97,35 +104,15 @@ node tests/test-user-profile.js
 
 **Why it matters:** Privacy + UX - logged out users shouldn't receive push notifications.
 
-#### Test 2: TTL Mechanism
-**File:** `test-ttl-mechanism.js`
-
-**What it tests:**
-- TTL marker set to 300 seconds on location update
-- TTL refreshes to 300 seconds on each update
-- TTL marker removed on disconnect
-- Protection for abnormal disconnects (crashes, battery dies)
-
-**Why it matters:** Prevents stale location data when users abnormally disconnect.
-
-**Real-world behavior:**
-- Normal disconnect: Immediate cleanup (tested)
-- Abnormal disconnect: Auto-cleanup after 5 minutes (TTL expires)
-
 #### Test 3: Location Persistence
 **File:** `test-location-persistence.js`
 
 **What it tests:**
-- Location written to both Redis and PostgreSQL
-- Redis location removed on disconnect
-- PostgreSQL location persists after disconnect
+- Location written to PostgreSQL
+- It persists after disconnect
 - Supports push notifications based on last known location
 
-**Why it matters:** Dual storage enables both real-time queries (Redis) and push notifications (PostgreSQL).
-
-**Use cases:**
-- Redis: "Show nearby online users" (real-time)
-- PostgreSQL: "Send push for nearby orders" (persistent)
+**Why it matters:** People hear of gigs near where they last opened the app.
 
 ---
 

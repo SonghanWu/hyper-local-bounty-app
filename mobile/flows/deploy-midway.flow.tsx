@@ -53,6 +53,8 @@ async function talking(title: string) {
   await ben.sees('Hello Ben');
   await chat(ben, 'Hello Ann');
   await ann.sees('Hello Ann');
+  // Ben's phone knows it too, so nothing of his is on its way when the server goes
+  await ben.sees('Hello Ann');
   return { ann, ben, id };
 }
 

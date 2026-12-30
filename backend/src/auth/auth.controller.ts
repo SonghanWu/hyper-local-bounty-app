@@ -38,8 +38,8 @@ export class AuthController {
   /** POST /auth/reset-password { email, code, newPassword } */
   @Post('reset-password')
   @HttpCode(200)
-  async resetPassword(@Body() dto: ResetPasswordDto) {
-    await this.passwordReset.reset(dto.email, dto.code, dto.newPassword);
+  async resetPassword(@Req() req, @Body() dto: ResetPasswordDto) {
+    await this.passwordReset.reset(dto.email, dto.code, dto.newPassword, clientIp(req));
     return { success: true, message: 'Password changed. Log in with your new password.' };
   }
 
@@ -94,14 +94,6 @@ export class AuthController {
   @Get('me')
   @UseGuards(JwtAuthGuard)
   async getProfile(@Req() req) {
-    return {
-      id: req.user.id,
-      email: req.user.email,
-      phone: req.user.phone,
-      name: req.user.name,
-      avatar: req.user.avatar,
-      rating: req.user.rating,
-      emailVerified: !!req.user.emailVerified,
-    };
+    return this.authService.publicUser(req.user);
   }
 }

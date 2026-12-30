@@ -10,10 +10,9 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect } from '@react-navigation/native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { rememberMe } from '../services/me';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import api, { authApi } from '../services/api';
+import api, { authApi, whileLoginChanges } from '../services/api';
 import { resetToLogin, TabNavigation } from '../navigation/types';
 import notificationService from '../services/notification.service';
 import websocketService from '../services/websocket.service';
@@ -24,6 +23,7 @@ import { StampRow } from '../components/Stamps';
 import { Button, Choices, Field, Loading } from '../components/ui';
 import { colors, type } from '../theme';
 import { isAnswerLost, showError } from '../utils/showError';
+import { useReload } from '../utils/useReload';
 
 const RADII = [500, 1000, 2000, 5000];
 
@@ -61,9 +61,9 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
   }, []);
 
   // People are blocked on other screens
-  useFocusEffect(
-    useCallback(() => {
-      loadUserProfile();
+  useReload(
+    useCallback((quietly?: boolean) => {
+      loadUserProfile(quietly);
       loadBlocked();
     }, [loadBlocked]),
   );
@@ -85,7 +85,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
     ]);
   };
 
-  const loadUserProfile = async () => {
+  const loadUserProfile = async (quietly = false) => {
     try {
       const response = await api.get('/users/me');
       if (response.data.success) {
@@ -104,7 +104,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
       }
     } catch (error: any) {
       console.error('Failed to load profile:', error);
-      if (!isLoaded.current) Alert.alert("Couldn't load your profile", 'Check your connection and try again.');
+      if (!isLoaded.current && !quietly) Alert.alert("Couldn't load your profile", 'Check your connection and try again.');
     }
     setIsLoading(false);
   };
@@ -150,21 +150,25 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
       }
 
       let passwordNews: string | undefined;
-      const response = await api.patch('/users/me', updateData).catch(async (error) => {
+      const save = () => api.patch('/users/me', updateData, { changesLogin: true }).catch(async (error) => {
         if (!isAnswerLost(error)) throw error;
         unsure.current = { name: 'name' in updateData, notificationRadius: 'notificationRadius' in updateData };
         // A new password ends this login, so find out before it does
         if (!updateData.newPassword || !email) throw error;
         if (!(await authApi.accepts({ identifier: email, password: updateData.newPassword }))) throw error;
         passwordNews = 'Your new password is the one to use from now on.';
-        const now = await api.get('/users/me');
+        const now = await api.get('/users/me', { changesLogin: true });
         return { data: { ...now.data, token: await authApi.getToken() } };
+      });
+      const response = await whileLoginChanges(async () => {
+        const answer = await save();
+        // A new password ends every older login, including the one saved here
+        if (answer.data.token) await authApi.saveToken(answer.data.token);
+        return answer;
       });
 
       if (response.data.success) {
-        // A new password ends every older login, including the one saved here
         if (response.data.token) {
-          await authApi.saveToken(response.data.token);
           // The server hung up on the old login
           websocketService.connect();
           // and forgot where to send notifications
@@ -173,7 +177,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
 
         // Update local storage
         const user = response.data.user;
-        await AsyncStorage.setItem('user', JSON.stringify(user));
+        await rememberMe(user);
         saved.current = { name: user.name, notificationRadius: user.notificationRadius };
         unsure.current = { name: false, notificationRadius: false };
         // Whatever was changed in the meantime stays
@@ -183,9 +187,10 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
         Alert.alert('Changes saved', passwordNews);
 
         if (updateData.newPassword) {
-          setCurrentPassword('');
-          setNewPassword('');
-          setConfirmPassword('');
+          // Unless they are typing another one already
+          setCurrentPassword((now) => (now === currentPassword ? '' : now));
+          setNewPassword((now) => (now === newPassword ? '' : now));
+          setConfirmPassword((now) => (now === confirmPassword ? '' : now));
           setChangingPassword(false);
         }
       }
@@ -199,18 +204,19 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
   const deleteAccount = async () => {
     setIsDeleting(true);
     try {
-      await api.delete('/users/me');
+      await whileLoginChanges(async () => {
+        await api.delete('/users/me', { changesLogin: true }).catch(async (error) => {
+          // It may be gone although the answer never came
+          if (!isAnswerLost(error) || !(await authApi.hasEnded())) throw error;
+        });
+        // Same cleanup as logout
+        await clearSession();
+      });
     } catch (error: any) {
-      // It may be gone although the answer never came
-      if (!isAnswerLost(error) || !(await authApi.hasEnded())) {
-        setIsDeleting(false);
-        showError('Could not delete account', error, 'Please try again later.');
-        return;
-      }
+      setIsDeleting(false);
+      showError('Could not delete account', error, 'Please try again later.');
+      return;
     }
-
-    // Same cleanup as logout
-    await clearSession();
 
     Alert.alert('Account deleted', 'Your account and personal data have been deleted.');
     resetToLogin(navigation);
@@ -274,7 +280,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
 
             <Text style={type.strong}>Tell me about new gigs within</Text>
             <Text style={[type.small, styles.radiusHint]}>
-              We send a notification when someone posts that close to you.
+              We send a notification when someone posts that close to you, if alerts for new gigs are on under Nearby.
             </Text>
             <Choices
               options={RADII.map((value) => ({ value, label: formatDistance(value) }))}

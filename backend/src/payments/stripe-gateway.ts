@@ -26,6 +26,8 @@ export interface PaymentGateway {
   refundPaymentIntent(paymentIntentId: string, orderId: string): Promise<string>;
   /** Whether all of the money went back to the card. */
   isRefunded(paymentIntentId: string): Promise<boolean>;
+  /** A refund of this payment that did not fail. */
+  findRefund(paymentIntentId: string): Promise<string | null>;
   createTransfer(args: {
     amountCents: number;
     destinationAccountId: string;
@@ -39,6 +41,7 @@ export interface PaymentGateway {
   findTransfer(orderId: string, afterReversalId?: string): Promise<string | null>;
   /** Takes a transfer back from the helper's Stripe balance. Idempotent per order. */
   reverseTransfer(transferId: string, orderId: string): Promise<string>;
+  findReversal(transferId: string): Promise<string | null>;
   /** Helpers are paid out by PinGig once a month, not by Stripe after each transfer. */
   setManualPayouts(accountId: string): Promise<void>;
   getAvailableBalanceCents(accountId: string): Promise<number>;
@@ -128,6 +131,11 @@ export class StripeGateway implements PaymentGateway {
     return pi.amount_received > 0 && back.reduce((sum, r) => sum + r.amount, 0) >= pi.amount_received;
   }
 
+  async findRefund(paymentIntentId: string) {
+    const { data } = await this.stripe.refunds.list({ payment_intent: paymentIntentId, limit: 100 });
+    return data.find((r) => r.status !== 'failed' && r.status !== 'canceled')?.id ?? null;
+  }
+
   async createTransfer({ amountCents, destinationAccountId, sourceChargeId, orderId, afterReversalId = undefined }) {
     const t = await this.stripe.transfers.create(
       {
@@ -155,6 +163,12 @@ export class StripeGateway implements PaymentGateway {
       { idempotencyKey: `reversal-${transferId}` },
     );
     return r.id;
+  }
+
+  async findReversal(transferId: string) {
+    const { data } = await this.stripe.transfers.listReversals(transferId, { limit: 100 });
+    // Not one the team made by hand, which may be for a part only
+    return data.find((r) => r.metadata?.reason === 'chargeback')?.id ?? null;
   }
 
   async setManualPayouts(accountId: string) {
@@ -230,10 +244,10 @@ export class StripeGateway implements PaymentGateway {
 /** In-memory gateway for local runs and CI. Never used in production. */
 export class FakeStripeGateway implements PaymentGateway {
   readonly paymentIntents = new Map<string, { amount: number; status: string; orderId: string }>();
-  readonly refunds: Array<{ paymentIntentId: string; orderId: string }> = [];
+  readonly refunds: Array<{ id: string; paymentIntentId: string; orderId: string }> = [];
   readonly transfers: Array<{ id: string; amount: number; destination: string; orderId: string; afterReversalId?: string }> = [];
   readonly accounts = new Map<string, { payoutsEnabled: boolean; manualPayouts?: boolean }>();
-  readonly reversals: Array<{ transferId: string; orderId: string }> = [];
+  readonly reversals: Array<{ id: string; transferId: string; orderId: string }> = [];
   readonly payouts: Array<{ accountId: string; amount: number; key: string }> = [];
   /** Test hook: each account's available Stripe balance in cents. */
   readonly balances = new Map<string, number>();
@@ -282,9 +296,13 @@ export class FakeStripeGateway implements PaymentGateway {
   }
   async refundPaymentIntent(paymentIntentId: string, orderId: string) {
     return this.once(`refund-${orderId}`, () => {
-      this.refunds.push({ paymentIntentId, orderId });
-      return `re_fake_${randomUUID()}`;
+      const id = `re_fake_${randomUUID()}`;
+      this.refunds.push({ id, paymentIntentId, orderId });
+      return id;
     });
+  }
+  async findRefund(paymentIntentId: string) {
+    return this.refunds.find((refund) => refund.paymentIntentId === paymentIntentId)?.id ?? null;
   }
   async isRefunded(paymentIntentId: string) {
     return this.heard.get(paymentIntentId)?.yes ?? this.refunds.some((refund) => refund.paymentIntentId === paymentIntentId);
@@ -304,9 +322,13 @@ export class FakeStripeGateway implements PaymentGateway {
   }
   async reverseTransfer(transferId: string, orderId: string) {
     return this.once(`reversal-${transferId}`, () => {
-      this.reversals.push({ transferId, orderId });
-      return `trr_fake_${randomUUID()}`;
+      const id = `trr_fake_${randomUUID()}`;
+      this.reversals.push({ id, transferId, orderId });
+      return id;
     });
+  }
+  async findReversal(transferId: string) {
+    return this.reversals.find((reversal) => reversal.transferId === transferId)?.id ?? null;
   }
   async setManualPayouts(accountId: string) {
     const a = this.accounts.get(accountId);

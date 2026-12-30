@@ -303,6 +303,45 @@ test('"Share my location" switched off again: no more news of gigs near that spo
   expect(pushedAbout(hal.device.pushToken!, second).map((p) => p.body)).toEqual([]);
 });
 
+test('just opening the app is enough to hear of new gigs nearby, until the alerts are switched off', async () => {
+  const home = somewhere();
+  const hal = realPhone('Hal', undefined, home);
+  const wes = realPhone('Wes', undefined, home);
+  const located = (id: string) =>
+    database('SELECT 1 FROM users WHERE id = $1 AND "lastLocationUpdatedAt" IS NOT NULL', [id]).length > 0;
+  const ids: string[] = [];
+  for (const phone of [hal, wes]) {
+    await newcomer(phone, home);
+    await pushSettles(phone.device.pushToken!, [phone.owner]);
+    const { user } = await phone.call('get', '/users/me');
+    ids.push(user.id);
+    await until(() => located(user.id));
+    await phone.closeApp();
+  }
+  const poster = await newcomer(phoneFor('Pia'), home);
+  const first = await paidGig(poster, 'Both apps closed');
+  await until(() => [hal, wes].every((phone) => pushedAbout(phone.device.pushToken!, first).length > 0));
+  expect([hal, wes].map((phone) => pushedAbout(phone.device.pushToken!, first).length)).toEqual([1, 1]);
+
+  await hal.openApp();
+  await hal.toggle('Alerts for new gigs');
+  await until(() => !located(ids[0]));
+  // Opening it again doesn't undo that
+  await hal.closeApp();
+  await hal.openApp();
+  await until(() => hal.buttons().includes('Post a gig'));
+  await sleep(1000);
+  expect(located(ids[0])).toBe(false);
+  const second = await paidGig(poster, 'After it is off');
+  await until(() => pushedAbout(wes.device.pushToken!, second).length > 0);
+  await sleep(500);
+  expect(pushedAbout(hal.device.pushToken!, second)).toEqual([]);
+
+  await hal.toggle('Alerts for new gigs');
+  await until(() => located(ids[0]));
+  expect(located(ids[0])).toBe(true);
+});
+
 test('sharing switched off, the app closed and opened again: refreshing the list does not share the spot', async () => {
   const sam = await newcomer(phoneFor('Sam'));
   const { user } = await sam.call('get', '/users/me');

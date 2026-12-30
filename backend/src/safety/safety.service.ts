@@ -66,18 +66,39 @@ export class SafetyService {
         `user=${report.reportedUserId ?? '-'} order=${report.orderId ?? '-'} ` +
         `message=${report.messageId ?? '-'}`,
     );
-    this.mailService
-      .send(
-        process.env.SUPPORT_EMAIL ?? 'team@pin-gig.com',
-        '[PinGig] New report',
-        `Someone reported content. Review it within 24 hours.\n\n` +
-          `Report: ${report.id}\nReason: ${report.reason}\nReported by: ${reporterId}\n` +
-          `User: ${report.reportedUserId ?? '-'}\nGig: ${report.orderId ?? '-'}\n` +
-          `Message: ${report.messageId ?? '-'}\n\nDetails:\n${report.details ?? '-'}`,
-      )
-      .catch((error) => this.logger.error(`Could not mail report ${report.id}: ${error.message}`));
+    void this.mailReport(report.id);
 
     return report;
+  }
+
+  /** Mail can be down, and nobody else hears of a report. */
+  async mailUnsentReports(): Promise<void> {
+    const unsent = await this.reportsRepository.find({ where: { mailedAt: IsNull() }, order: { createdAt: 'ASC' }, take: 20 });
+    for (const { id } of unsent) await this.mailReport(id);
+  }
+
+  private async mailReport(id: string): Promise<void> {
+    try {
+      await this.dataSource.transaction(async (manager) => {
+        // Not one that is being mailed right now, by this server or another
+        const report = await manager.findOne(Report, {
+          where: { id, mailedAt: IsNull() },
+          lock: { mode: 'pessimistic_write', onLocked: 'skip_locked' },
+        });
+        if (!report) return;
+        await this.mailService.send(
+          process.env.SUPPORT_EMAIL ?? 'team@pin-gig.com',
+          '[PinGig] New report',
+          `Someone reported content. Review it within 24 hours.\n\n` +
+            `Report: ${report.id}\nReason: ${report.reason}\nReported by: ${report.reporterId}\n` +
+            `User: ${report.reportedUserId ?? '-'}\nGig: ${report.orderId ?? '-'}\n` +
+            `Message: ${report.messageId ?? '-'}\n\nDetails:\n${report.details ?? '-'}`,
+        );
+        await manager.update(Report, id, { mailedAt: new Date() });
+      });
+    } catch (error) {
+      this.logger.error(`Could not mail report ${id}: ${error.message}`);
+    }
   }
 
   async blockUser(blockerId: string, blockedId: string): Promise<void> {

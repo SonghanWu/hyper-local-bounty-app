@@ -1,4 +1,4 @@
-import { Injectable } from '@nestjs/common';
+import { Injectable, Logger } from '@nestjs/common';
 import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { RedisService } from './redis/redis.service';
@@ -10,6 +10,8 @@ export interface DeepHealthResult {
 
 @Injectable()
 export class AppService {
+  private readonly logger = new Logger(AppService.name);
+
   constructor(
     @InjectDataSource() private readonly dataSource: DataSource,
     private readonly redisService: RedisService,
@@ -46,20 +48,22 @@ export class AppService {
    * monitoring this service should watch THIS endpoint, not /health.
    */
   async getDeepHealth(): Promise<DeepHealthResult> {
-    const checks: Record<string, { status: string; error?: string }> = {};
+    const checks: Record<string, { status: string }> = {};
 
     try {
       await this.dataSource.query('SELECT 1');
       checks.database = { status: 'ok' };
     } catch (error) {
-      checks.database = { status: 'error', error: error.message };
+      this.logger.error(`Deep health check: database: ${error.message}`);
+      checks.database = { status: 'error' };
     }
 
     try {
       await this.redisService.getClient().ping();
       checks.redis = { status: 'ok' };
     } catch (error) {
-      checks.redis = { status: 'error', error: error.message };
+      this.logger.error(`Deep health check: redis: ${error.message}`);
+      checks.redis = { status: 'error' };
     }
 
     const healthy = Object.values(checks).every((c) => c.status === 'ok');

@@ -52,6 +52,16 @@ class NotificationService {
   private talking: Promise<unknown> = Promise.resolve();
   /** Whether the server has this phone's token for the current login. */
   private registered = false;
+  /** Logged out, for a phone that couldn't store LOGGED_OUT. */
+  private toForget: string | null = null;
+
+  /** Whether this person has refused notifications. Not while they still have to be asked. */
+  async isRefused(): Promise<boolean> {
+    return Notifications.getPermissionsAsync().then(
+      ({ status }) => status === 'denied',
+      () => false,
+    );
+  }
 
   /**
    * Back in the app: notifications may have been allowed in Settings meanwhile,
@@ -69,11 +79,35 @@ class NotificationService {
   async forgetThisPhone(): Promise<void> {
     clearTimeout(this.registerAgain);
     this.registered = false;
+    const token = await AsyncStorage.getItem(REGISTERED).catch(() => this.expoPushToken);
+    if (token) {
+      this.toForget = token;
+      try {
+        await AsyncStorage.setItem(LOGGED_OUT, token);
+        await AsyncStorage.removeItem(REGISTERED);
+      } catch (error) {
+        console.warn('Could not note that this phone is to be forgotten:', error);
+      }
+    }
+    this.finishForgetting().catch(() => undefined);
+  }
+
+  /** Opened with nobody logged in: the app may have been closed in the middle of logging out. */
+  async finishLoggingOut(): Promise<void> {
+    const login = currentLogin();
     const token = await AsyncStorage.getItem(REGISTERED);
-    if (!token) return;
-    await AsyncStorage.setItem(LOGGED_OUT, token);
-    await AsyncStorage.removeItem(REGISTERED);
-    this.finishForgetting();
+    // A phone set up from a backup of another one has that one's token
+    const isOurs = !!token && token === (await this.thisPhone().catch(() => null));
+    if (login !== currentLogin()) return;
+    if (isOurs) await this.forgetThisPhone();
+    else await this.finishForgetting();
+  }
+
+  private async thisPhone(): Promise<string | null> {
+    const { status } = await Notifications.getPermissionsAsync();
+    if (status !== 'granted') return null;
+    const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
+    return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
   }
 
   /** Works without a login. Offline, it tries again until it gets through or someone logs in. */
@@ -89,7 +123,7 @@ class NotificationService {
 
   private async tellForget(): Promise<void> {
     clearTimeout(this.retry);
-    const token = await AsyncStorage.getItem(LOGGED_OUT);
+    const token = this.toForget ?? (await AsyncStorage.getItem(LOGGED_OUT));
     if (!token) return;
     try {
       await api.post('/auth/forget-phone', { expoPushToken: token }, { forAnyone: true });
@@ -99,6 +133,7 @@ class NotificationService {
         return;
       }
     }
+    this.toForget = null;
     await AsyncStorage.removeItem(LOGGED_OUT);
   }
 
@@ -186,6 +221,7 @@ class NotificationService {
         this.registered = true;
         // From here on the phone belongs to this login. Until then, the one before still has to be forgotten.
         clearTimeout(this.retry);
+        this.toForget = null;
         await AsyncStorage.removeItem(LOGGED_OUT);
         console.log('Push token saved to backend successfully');
       }

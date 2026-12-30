@@ -9,8 +9,11 @@ export const isAnswerLost = (error: any): boolean => !error?.response || error.r
 
 /** Say what went wrong, in the server's words if it answered. */
 export function showError(title: string, error: any, fallback = 'Please try again.') {
-  if (isLoginExpired(error)) return;
+  if (!isLoginExpired(error)) Alert.alert(title, inWords(error, fallback));
+}
+
+export function inWords(error: any, fallback = 'Please try again.'): string {
   const { status, data } = error?.response ?? {};
   // A crashed server only says "Internal server error"
-  Alert.alert(title, (status !== 500 && data?.message) || fallback);
+  return (status !== 500 && data?.message) || fallback;
 }

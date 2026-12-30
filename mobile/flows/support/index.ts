@@ -29,6 +29,9 @@ export function phoneFor(owner: string, network?: { url: string }, os: 'ios' | '
     const reactNative = require('react-native');
     loadNow(reactNative);
     loadNow(reactNative.Animated);
+    // An address of its own, since the server counts some requests per address
+    const address = ['10', ...[0, 0, 0].map(() => Math.floor(Math.random() * 256))].join('.');
+    require('axios').defaults.headers.common['X-Forwarded-For'] = address;
     // Before the app loads: some of it looks at the platform right away
     if (os === 'android') becomeAndroid(reactNative.Platform);
     require('./device-state').device.os = os;

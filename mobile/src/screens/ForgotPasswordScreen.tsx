@@ -9,6 +9,7 @@ import api from '../services/api';
 import { isAnswerLost } from '../utils/showError';
 import { Button, Field, FormError } from '../components/ui';
 import { colors, type } from '../theme';
+import { plainDigits } from '../utils/digits';
 
 interface Props {
   navigation: NativeStackNavigationProp<RootStackParamList, 'ForgotPassword'>;
@@ -111,7 +112,7 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
               key="code"
               label="8-digit code"
               value={code}
-              onChangeText={(t) => setCode(t.replace(/\D/g, '').slice(0, 8))}
+              onChangeText={(t) => setCode(plainDigits(t).replace(/\D/g, '').slice(0, 8))}
               keyboardType="number-pad"
               textContentType="oneTimeCode"
               autoComplete="one-time-code"

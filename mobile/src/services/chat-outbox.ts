@@ -1,8 +1,11 @@
 import type { Socket } from 'socket.io-client';
 import { uuid } from '../utils/uuid';
+import { currentLogin } from './login';
+import { unsentMessages } from './unsent-messages';
 
 const SEND_TIMEOUT_MS = 10000;
-const CONNECT_TIMEOUT_MS = 5000;
+/** Longer than a few tries to reconnect, so a lift or a short tunnel goes unnoticed. */
+const CONNECT_TIMEOUT_MS = 8000;
 
 /** 'unknown': it left the phone, but nothing came back in time. */
 export type SendResult = { status: 'sent' | 'offline' | 'unknown' } | { status: 'refused'; reason: string };
@@ -16,20 +19,29 @@ interface Outgoing {
   finish: (result: SendResult) => void;
 }
 
+/** What this login still has to send, per gig: also when its chat was left and opened again. */
+const waitingFor = new Map<string, Outgoing[]>();
+
 /**
  * Sends chat messages in the order they were typed. One that was on its way when
  * the connection broke goes out again on the next one, under the same id, so the
  * server keeps it once.
  */
 export class ChatOutbox {
-  private waiting: Outgoing[] = [];
+  private readonly waiting: Outgoing[];
 
   constructor(
     private socket: Socket,
     private orderId: string,
   ) {
+    const key = `${currentLogin()} ${orderId}`;
+    this.waiting = waitingFor.get(key) ?? [];
+    waitingFor.set(key, this.waiting);
+    const startOver = () => this.waiting.forEach((message) => (message.onItsWay = false));
+    // The chat was opened again: from now on this connection sends what is left
+    startOver();
     socket.on('connect', () => this.flush());
-    socket.on('disconnect', () => this.waiting.forEach((message) => (message.onItsWay = false)));
+    socket.on('disconnect', startOver);
   }
 
   send(text: string): Promise<SendResult> {
@@ -41,13 +53,21 @@ export class ChatOutbox {
         timer: setTimeout(() => message.finish({ status: 'offline' }), CONNECT_TIMEOUT_MS),
         finish: (result) => {
           clearTimeout(message.timer);
-          this.waiting = this.waiting.filter((other) => other !== message);
+          const place = this.waiting.indexOf(message);
+          if (place >= 0) this.waiting.splice(place, 1);
+          unsentMessages.settled(message.id);
           resolve(result);
         },
       };
       this.waiting.push(message);
+      unsentMessages.keep({ id: message.id, orderId: this.orderId, text });
       this.flush();
     });
+  }
+
+  /** Messages from before the app was closed, which nobody is sending any more. */
+  async leftBehind(): Promise<Array<{ id: string; text: string }>> {
+    return unsentMessages.take(this.orderId, (id) => this.waiting.some((message) => message.id === id));
   }
 
   /** The message is in the chat, even if the answer to sending it got lost. */

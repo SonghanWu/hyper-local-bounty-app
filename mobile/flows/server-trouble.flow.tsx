@@ -152,7 +152,8 @@ test('the server restarts in the middle of a chat: every message arrives, once',
   // The server's receipt for it has to get back before the lights go out
   for (let i = 0; i < 5; i++) await ann.rest();
 
-  const back = server.restart(8000);
+  // Longer than the app keeps trying
+  const back = server.restart(12_000);
   await sleep(500);
   await chat(ben, 'Outside now');
   await chat(ann, 'Coming down');

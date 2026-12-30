@@ -69,7 +69,7 @@ export class UsersController {
     const changes: Partial<User> = {};
 
     if (dto.name !== undefined) {
-      this.moderationService.assertClean(dto.name);
+      this.moderationService.assertCleanName(dto.name);
       changes.name = dto.name;
     }
     if (dto.notificationRadius !== undefined) {
@@ -88,6 +88,7 @@ export class UsersController {
       // Logs out every other phone; this one goes on with the new token below
       changes.sessionsValidFrom = User.nextSession();
       changes.expoPushToken = null;
+      changes.passwordResetCodeHash = null;
     }
 
     const user = await this.usersService.update(userId, changes);

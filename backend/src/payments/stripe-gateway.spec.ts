@@ -120,6 +120,14 @@ describe('Requests sent to Stripe', () => {
     expect(calls[0].headers['idempotency-key']).toBe('refund-o1');
   });
 
+  it('finds what an earlier try has done, but not what failed or the team did by hand', async () => {
+    reply = () => ({ json: { data: [{ id: 're_1', status: 'failed' }, { id: 're_2', status: 'succeeded' }] } });
+    expect(await gateway.findRefund('pi_1')).toBe('re_2');
+    reply = () => ({ json: { data: [{ id: 'trr_1', metadata: {} }, { id: 'trr_2', metadata: { reason: 'chargeback' } }] } });
+    expect(await gateway.findReversal('tr_1')).toBe('trr_2');
+    expect(calls.map((c) => c.path)).toEqual(['/v1/refunds', '/v1/transfers/tr_1/reversals']);
+  });
+
   it('reverses the whole transfer, with a key per transfer', async () => {
     await gateway.reverseTransfer('tr_1', 'o1');
     expect(calls[0].path).toBe('/v1/transfers/tr_1/reversals');

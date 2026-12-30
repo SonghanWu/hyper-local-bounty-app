@@ -167,9 +167,9 @@ function stamp(id, locked) {
 (async () => {
   const { chromium } = require('playwright');
   const browser = await chromium.launch();
-  const page = await browser.newPage({ viewport: { width: 132, height: 158 }, deviceScaleFactor: 4 });
-  for (const id of Object.keys(SCENES)) {
-    for (const locked of [false, true]) {
+  for (const locked of [false, true]) {
+    const page = await browser.newPage({ viewport: { width: 132, height: 158 }, deviceScaleFactor: locked ? 2 : 3 });
+    for (const id of Object.keys(SCENES)) {
       await page.setContent(`<style>body{margin:0}svg{display:block}</style>${stamp(id, locked)}`);
       const file = path.join(process.env.OUT || __dirname, `${id}${locked ? '-locked' : ''}.png`);
       await page.screenshot({ path: file, omitBackground: true });

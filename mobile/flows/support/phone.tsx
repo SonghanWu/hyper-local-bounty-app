@@ -141,6 +141,7 @@ export class Phone {
       lastUpdateTime: 0,
       isTracking: false,
       watchSubscription: null,
+      switchedOff: false,
     });
     geofencingService.stopAllMonitoring();
     chatDrafts.clear();
@@ -149,7 +150,7 @@ export class Phone {
     const pushes = notificationService as any;
     clearTimeout(pushes.retry);
     clearTimeout(pushes.registerAgain);
-    Object.assign(pushes, { registered: false, expoPushToken: null, talking: Promise.resolve() });
+    Object.assign(pushes, { registered: false, expoPushToken: null, toForget: null, talking: Promise.resolve() });
     confirming.clear();
     device.watchers.clear();
     device.dialogs.length = 0;
@@ -489,6 +490,7 @@ export class Phone {
         throw new Error(
           `${this.owner} waited ${PATIENCE_MS / 1000} s ${what}.\n` +
             `Dialogs: ${device.dialogs.map((d) => `${d.title}: ${d.message}`).join(' | ') || 'none'}\n` +
+            (device.modalStuck ? 'The form is stuck: the payment sheet came while it was open\n' : '') +
             `On screen:\n  ${this.lines().join('\n  ')}`,
         );
       }
