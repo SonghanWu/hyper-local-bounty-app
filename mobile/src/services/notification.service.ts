@@ -5,18 +5,23 @@ import * as Device from 'expo-device';
 import { Platform } from 'react-native';
 import api, { authApi } from './api';
 import { currentLogin } from './login';
+import { openChat } from './open-chat';
 
 /**
  * Configure how notifications are handled when the app is in the foreground
  */
 Notifications.setNotificationHandler({
-  handleNotification: async () => ({
-    shouldShowAlert: true, // Deprecated but kept for backward compatibility
-    shouldShowBanner: true, // New way: show notification banner
-    shouldShowList: true,   // New way: add to notification list
-    shouldPlaySound: true,
-    shouldSetBadge: true,
-  }),
+  handleNotification: async ({ request }) => {
+    const { type, orderId } = request.content.data ?? {};
+    const show = type !== 'CHAT_MESSAGE' || orderId !== openChat.orderId;
+    return {
+      shouldShowAlert: show, // Deprecated but kept for backward compatibility
+      shouldShowBanner: show, // New way: show notification banner
+      shouldShowList: show, // New way: add to notification list
+      shouldPlaySound: show,
+      shouldSetBadge: show,
+    };
+  },
 });
 
 /**

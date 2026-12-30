@@ -9,6 +9,7 @@ import { API_BASE_URL } from '../../config/api.config';
 import api, { authApi } from '../services/api';
 import websocketService, { socketAuth } from '../services/websocket.service';
 import { chatDrafts, onDraftReturned, returnToDraft } from '../services/chat-drafts';
+import { openChat } from '../services/open-chat';
 import { ChatOutbox } from '../services/chat-outbox';
 import { currentLogin } from '../services/login';
 import { isLoginExpired } from '../utils/showError';
@@ -57,6 +58,12 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     chatDrafts.set(orderId, text);
     setDraft(text);
   };
+  useEffect(() => {
+    openChat.orderId = orderId;
+    return () => {
+      if (openChat.orderId === orderId) openChat.orderId = '';
+    };
+  }, [orderId]);
   // It may have been sent from here before the chat was left and opened again
   useEffect(() => onDraftReturned(orderId, setDraft), [orderId]);
   const unanswered = useRef(0);

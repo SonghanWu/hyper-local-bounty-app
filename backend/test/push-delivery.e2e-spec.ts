@@ -398,6 +398,40 @@ describe('Changes between posting and the push', () => {
 });
 
 describe('The right person, once', () => {
+  it('a chat message is announced to the other person, without its words, and once if it is sent again', async () => {
+    const spot = newSpot();
+    const [ann, ben] = [await person('Ann'), await person('Ben')];
+    const orderId = await gig(ann, spot);
+    await act(ben, `/orders/${orderId}/accept`);
+    await must(() => pushesTo(ann).length === 1);
+    delivered = [];
+    const socket = io(`${h.url}/chat`, { auth: { token: h.token(ben) }, reconnection: false, forceNew: true });
+    await new Promise<void>((r) => socket.once('connect', () => r()));
+    const message = { id: randomUUID(), orderId, message: 'The door code is 4711' };
+    for (let i = 0; i < 2; i++) expect((await socket.timeout(3000).emitWithAck('send_message', message)).success).toBe(true);
+    await must(() => pushesTo(ann).length === 1);
+    await settle();
+    expect([pushesTo(ann).length, pushesTo(ben).length]).toEqual([1, 0]);
+    expect(delivered[0]).toMatchObject({
+      body: 'Ben sent you a message about "Carry boxes"',
+      data: { type: 'CHAT_MESSAGE', orderId },
+    });
+    expect(JSON.stringify(delivered)).not.toContain('4711');
+
+    // Expo hanging or a block doesn't get in the way of the chat itself
+    answer = () => 'hang';
+    const start = Date.now();
+    expect((await socket.timeout(3000).emitWithAck('send_message', { orderId, message: 'Hello?' })).success).toBe(true);
+    expect(Date.now() - start).toBeLessThan(3000);
+    await must(() => requests.flat().some((p) => p.data.type === 'CHAT_MESSAGE' && !delivered.includes(p)));
+    requests = [];
+    await act(ann, `/users/${ben.id}/block`);
+    expect((await socket.timeout(3000).emitWithAck('send_message', { orderId, message: 'Hello??' })).error).toBeTruthy();
+    socket.disconnect();
+    await settle();
+    expect(requests).toEqual([]);
+  });
+
   it('a returned payout is told to that helper once, however often Stripe says so', async () => {
     const [helper, other] = [await person('Ben'), await person('Cat')];
     const { stripeAccountId } = await users().findOneByOrFail({ id: helper.id });
