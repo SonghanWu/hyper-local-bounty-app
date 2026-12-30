@@ -13,6 +13,7 @@ import { ChatModule } from './chat/chat.module';
 import { ModerationModule } from './moderation/moderation.module';
 import { SafetyModule } from './safety/safety.module';
 import { MailModule } from './mail/mail.module';
+import { AgentsModule } from './agents/agents.module';
 import { PaymentsModule } from './payments/payments.module';
 
 @Module({
@@ -42,6 +43,8 @@ import { PaymentsModule } from './payments/payments.module';
     MailModule,
     PaymentsModule,
     SafetyModule,
+    // AI agents that draft gigs for their owner (off unless AGENT_API=on)
+    AgentsModule,
   ],
   controllers: [AppController],
   providers: [AppService],

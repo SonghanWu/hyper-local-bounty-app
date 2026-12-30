@@ -34,6 +34,7 @@ module.exports = {
   },
   testTimeout: 120000,
   // Every simulated phone loads its own copy of the app, and not all of that is
-  // freed. A worker that has grown starts afresh instead of running out (4 GB).
-  workerIdleMemoryLimit: '2GB',
+  // freed. A worker that has grown starts afresh: well before 2 GB, which is all
+  // that Node allows itself on the CI machines.
+  workerIdleMemoryLimit: '1GB',
 };

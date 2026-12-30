@@ -154,6 +154,7 @@ describe('The database the migrations build', () => {
       JOIN pg_attribute a ON a.attrelid = c.conrelid AND a.attnum = c.conkey[1] WHERE c.contype = 'f' ORDER BY 1`);
     // a: refused, c: goes along
     expect(Object.fromEntries(keys.map((k) => [k.key, k.rule]))).toEqual({
+      'agent_keys.userId': 'c',
       'chat_messages.orderId': 'c',
       'chat_messages.senderId': 'a',
       'orders.helperId': 'a',

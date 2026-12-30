@@ -157,6 +157,10 @@ export class Order {
   @Column({ type: 'timestamp', nullable: true })
   aiClaimedAt: Date | null;
 
+  // The AI agent that wrote it for the requester (see AgentsService)
+  @Column({ type: 'uuid', nullable: true })
+  agentKeyId: string | null;
+
   // Posted by an App Review demo account: no money moves, and only other
   // demo accounts can see or accept it (see review-demo.ts).
   @Column({ type: 'boolean', default: false })
@@ -176,7 +180,7 @@ export class Order {
 
   // Runs whenever an order is sent to the app
   toJSON() {
-    const { closedDisputeIds, openDisputeIds, bankReturnedAt, unsentTeamMail, aiClaimedAt, ...rest } = this;
-    return rest;
+    const { closedDisputeIds, openDisputeIds, bankReturnedAt, unsentTeamMail, aiClaimedAt, agentKeyId, ...rest } = this;
+    return { ...rest, postedByAgent: !!agentKeyId };
   }
 }

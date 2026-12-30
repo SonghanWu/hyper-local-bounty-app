@@ -28,6 +28,6 @@ import { RedisModule } from '../redis/redis.module';
   ],
   controllers: [ChatController],
   providers: [ChatGateway, ChatService],
-  exports: [ChatService],
+  exports: [ChatService, ChatGateway],
 })
 export class ChatModule {}
