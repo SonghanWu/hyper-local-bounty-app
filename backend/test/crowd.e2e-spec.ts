@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { io, Socket } from 'socket.io-client';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { OrderStatus } from '../src/orders/order.entity';
+import { publicSpot } from '../src/orders/public-spot';
 import { User } from '../src/users/user.entity';
 import { Harness, HOUR } from './harness';
 
@@ -64,22 +65,22 @@ describe('A busy area', () => {
   it('a gig just inside the radius is listed and one just outside is not', async () => {
     const place = newPlace();
     const [viewer, poster] = [await h.user('Vic'), await h.user('Pat')];
-    const at = async (metres: number, bearing: number) => {
+    const [id] = await crowd(poster, place, 1);
+    // Others know a gig by its public spot
+    const spot = publicSpot(place);
+    const from = async (metres: number, bearing: number) => {
       const [{ lat, lon }] = await h.db.query(
         `SELECT ST_Y(p::geometry) AS lat, ST_X(p::geometry) AS lon
          FROM (SELECT ST_Project(ST_MakePoint($2::float8, $1::float8)::geography, $3::float8, radians($4::float8)) AS p) q`,
-        [place.latitude, place.longitude, metres, bearing],
+        [spot.latitude, spot.longitude, metres, bearing],
       );
-      const [id] = await crowd(poster, place, 1);
-      await h.set(id, { latitude: lat, longitude: lon });
-      return id;
+      return { latitude: lat, longitude: lon };
     };
     for (const radius of [100, 500, 10000, 50000]) {
-      const inside = [await at(radius - 0.5, 0), await at(radius - 0.5, 90)];
-      const outside = [await at(radius + 0.5, 180), await at(radius + 0.5, 270)];
-      const listed = ids((await nearby(viewer, place, radius)).orders);
-      expect(listed).toEqual(expect.arrayContaining(inside));
-      outside.forEach((id) => expect(listed).not.toContain(id));
+      for (const bearing of [0, 90, 180, 270]) {
+        expect(ids((await nearby(viewer, await from(radius - 0.5, bearing), radius)).orders)).toContain(id);
+        expect(ids((await nearby(viewer, await from(radius + 0.5, bearing), radius)).orders)).not.toContain(id);
+      }
     }
   });
 });

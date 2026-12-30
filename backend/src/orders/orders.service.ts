@@ -22,6 +22,7 @@ import {
 } from '../wallet/wallet.service';
 import { NotificationsService } from '../notifications/notifications.service';
 import { ModerationService } from '../moderation/moderation.service';
+import { MAX_SHIFT_METERS, PUBLIC_SPOT_SQL, publicSpot } from './public-spot';
 import { SafetyService, BLOCKED_USER_IDS_SQL } from '../safety/safety.service';
 import { UsersService } from '../users/users.service';
 import { MailService } from '../mail/mail.service';
@@ -297,7 +298,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       order.id,
       order.title,
       order.rewardAmount,
-      { latitude: order.latitude, longitude: order.longitude },
+      publicSpot(order),
       order.requesterId, // Don't notify the requester
     );
   }
@@ -451,7 +452,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       ])
       .addSelect(
         `ST_Distance(
-          ST_MakePoint(order.longitude, order.latitude)::geography,
+          ${PUBLIC_SPOT_SQL},
           ST_MakePoint(:longitude, :latitude)::geography
         )`,
         'distance',
@@ -468,12 +469,18 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     }
     if (viewerGroup !== 'tester') {
       // Testers are spread around the world, so they see every tester order.
+      // The first is what the index is for, the second what they may know
       query.andWhere(
         `ST_DWithin(
           ST_MakePoint(order.longitude, order.latitude)::geography,
           ST_MakePoint(:longitude, :latitude)::geography,
+          :reach
+        ) AND ST_DWithin(
+          ${PUBLIC_SPOT_SQL},
+          ST_MakePoint(:longitude, :latitude)::geography,
           :radius
         )`,
+        { reach: radius + MAX_SHIFT_METERS },
       );
     }
     const orders = await query
@@ -487,7 +494,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
     // Combine raw distance data with entities
     return orders.entities.map((order, index) =>
-      Object.assign(order, { distance: parseFloat(orders.raw[index].distance) }),
+      Object.assign(order, publicSpot(order), { distance: parseFloat(orders.raw[index].distance) }),
     );
   }
 
@@ -507,7 +514,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /**
    * An order as seen by one user. The two people involved always see it.
    * Anyone else sees it only while it is up for grabs, matching what
-   * findNearbyOrders lists; otherwise it looks like it doesn't exist.
+   * findNearbyOrders lists, without its exact place; otherwise it looks like
+   * it doesn't exist.
    */
   async findOrderForViewer(orderId: string, viewerId: string): Promise<Order> {
     const order = await this.findOrderById(orderId);
@@ -529,7 +537,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     ) {
       throw new NotFoundException('This gig is no longer available');
     }
-    return order;
+    return Object.assign(order, publicSpot(order), { isApproximate: true });
   }
 
   /** Who wrote to the requester and then dropped out, latest first, so they can still be blocked. */

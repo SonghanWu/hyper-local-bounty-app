@@ -99,7 +99,8 @@ describe('Who hears what over the life of a gig', () => {
     await h.orders.resolveDispute(order.id, 'payout');
     await arrived(9);
 
-    const newGig = 'Carry boxes - $25.00 (0m away)';
+    // From where they stand to the gig's public spot
+    const newGig = expect.stringMatching(/^Carry boxes - \$25\.00 \(\d+m away\)$/);
     const settled = 'PinGig reviewed the dispute about "Carry boxes" and paid the helper.';
     expect(to(ann)).toEqual([
       'Ben accepted "Carry boxes".',
@@ -145,7 +146,7 @@ describe('Who hears what over the life of a gig', () => {
     const paid = () => h.webhook('payment_intent.succeeded', { id: paymentIntentId, metadata: { orderId: id } });
     await Promise.all([paid(), paid()]);
     await paid();
-    expect(to(ben)).toEqual(['Walk dog - $20.00 (0m away)']);
+    expect(to(ben)).toEqual([expect.stringMatching(/^Walk dog - \$20\.00 \(\d+m away\)$/)]);
     expect(to(ann)).toEqual([]);
   });
 });

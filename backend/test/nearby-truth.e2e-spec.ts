@@ -1,12 +1,14 @@
 import { randomUUID } from 'crypto';
 import { io, Socket } from 'socket.io-client';
 import { NotificationsService } from '../src/notifications/notifications.service';
+import { publicSpot } from '../src/orders/public-spot';
 import { User } from '../src/users/user.entity';
 import { Harness } from './harness';
 
 /**
  * Is "nearby" true? Random gigs and people, the answer worked out here on the
- * WGS84 ellipsoid, and compared with the list and the push.
+ * WGS84 ellipsoid, and compared with the list and the push. Strangers know a gig
+ * by its public spot, so that is what everything is measured to.
  * SEEDS=1,2,3 repeats a failing run.
  */
 const SEEDS = process.env.SEEDS
@@ -149,7 +151,7 @@ async function list(who: User, at: Point, radius?: number): Promise<Listed[]> {
  */
 function faults(listed: Listed[], allowed: Gig[], at: Point, radius: number): string[] {
   const wrong: string[] = [];
-  const mine = new Map(allowed.map((g) => [g.id, { ...g, d: metres(at, g) }]));
+  const mine = new Map(allowed.map((g) => [g.id, { ...g, d: metres(at, publicSpot(g)) }]));
   const shown = new Set(listed.map((o) => o.id));
   if (shown.size !== listed.length) wrong.push('a gig twice');
   const full = listed.length === LIMIT;
@@ -354,7 +356,7 @@ describe('Hard places on the globe', () => {
     const [viewer, poster] = [await h.user('Vic'), await h.user('Pat')];
     const [g] = await seedGigs([gig(poster, near(centre, 1234.5, 33))]);
     const [{ distance }] = await list(viewer, centre, 5000);
-    expect((await list(viewer, centre, distance)).map((o) => o.id)).toEqual([g.id]);
+    expect((await list(viewer, centre, distance + 0.001)).map((o) => o.id)).toEqual([g.id]);
     expect(await list(viewer, centre, distance - 0.01)).toEqual([]);
   });
 });
@@ -369,7 +371,7 @@ describe('Many gigs', () => {
       Array.from({ length: 230 }, (_, i) => gig(poster, centre, { createdAt: now - Math.floor(i / 2) * 1000 })),
     );
     const newest = [...gigs].sort((a, b) => b.createdAt - a.createdAt || (a.id < b.id ? -1 : 1)).slice(0, LIMIT);
-    for (const radius of [100, 100, 50000]) {
+    for (const radius of [200, 200, 50000]) {
       expect((await list(viewer, centre, radius)).map((o) => o.id)).toEqual(newest.map((g) => g.id));
     }
   });
@@ -379,7 +381,8 @@ describe('Many gigs', () => {
     const R = random(SEEDS[0]);
     const [viewer, poster] = [await h.user('Vic'), await h.user('Pat')];
     const gigs = await seedGigs(Array.from({ length: 500 }, () => gig(poster, near(centre, R.between(0, 9000), R.between(0, 360)))));
-    const nearest = [...gigs].sort((a, b) => metres(centre, a) - metres(centre, b)).slice(0, LIMIT);
+    const nearest = [...gigs]
+      .sort((a, b) => metres(centre, publicSpot(a)) - metres(centre, publicSpot(b)) || b.createdAt - a.createdAt).slice(0, LIMIT);
     const listed = await list(viewer, centre, 10000);
     expect(listed.map((o) => o.id)).toEqual(nearest.map((g) => g.id));
   });
@@ -391,7 +394,7 @@ describe('The list follows what happens to a gig', () => {
     const [ann, ben, cat] = [await h.user('Ann'), await h.user('Ben'), await h.user('Cat')];
     const r = await h.http('POST', '/orders', { as: ann, body: { title: 'Mow', rewardAmount: 20, ...centre } });
     const { id } = r.body.order;
-    const seen = async () => (await list(cat, centre, 100)).map((o: any) => [o.id, o.title]);
+    const seen = async () => (await list(cat, centre, 200)).map((o: any) => [o.id, o.title]);
     expect(await seen()).toEqual([]);
     await h.payments.preparePayment(await h.order(id), ann);
     const { paymentIntentId } = await h.order(id);
@@ -416,7 +419,7 @@ describe('The list follows what happens to a gig', () => {
     const listed = (await list(b, here, 100)).filter((o) => o.id === gigs[0].id);
     expect(listed).toHaveLength(1);
     // Over thousands of km Vincenty and PostGIS agree to well under a metre
-    expect(Math.abs(listed[0].distance - metres(here, there))).toBeLessThan(EDGE);
+    expect(Math.abs(listed[0].distance - metres(here, publicSpot(there)))).toBeLessThan(EDGE);
     expect((await list(await h.user('Vic'), there, 50000)).map((o) => o.id)).not.toContain(gigs[0].id);
   });
 });
@@ -461,13 +464,57 @@ describe('Who hears of a new gig, as they move', () => {
     for (const { user, at, radius } of people) {
       const message = pushed.find((m) => m.to === phone(user) && m.data.orderId === id);
       const found = (await list(user, at, radius)).find((o) => o.id === id);
-      expect([metres(centre, at), !!message]).toEqual([metres(centre, at), !!found]);
+      expect([metres(publicSpot(centre), at), !!message]).toEqual([metres(publicSpot(centre), at), !!found]);
       if (message) expect(Math.abs(message.data.distance - found!.distance)).toBeLessThan(0.01);
     }
   });
 });
 
 describe('Where people and gigs are', () => {
+  it('only the two people involved learn the exact place, whatever others search or are told', async () => {
+    const [home, away] = [newSpot(), newSpot()];
+    const [ann, ben] = [await h.user('Ann'), await h.user('Ben')];
+    const sam = await person(near(home, 300, 80), { notificationRadius: 2000 });
+    const id = await post(ann, home);
+    const spot = publicSpot(home);
+    const place = async (who: User) => {
+      const { order } = (await h.http('GET', `/orders/${id}`, { as: who })).body;
+      return { latitude: Number(order.latitude), longitude: Number(order.longitude), isApproximate: !!order.isApproximate };
+    };
+    const exact = { ...home, isApproximate: false };
+    expect(await place(ann)).toEqual(exact);
+    expect(await place(sam)).toEqual({ ...spot, isApproximate: true });
+    const [listed] = await list(sam, home, 1000);
+    expect(listed).toMatchObject(spot);
+    // Measuring from around it, or trying radii, only finds the public spot
+    for (const bearing of [0, 120, 240]) {
+      const from = exactly(spot, 700, bearing);
+      expect((await list(sam, from, 1000))[0].distance).toBeCloseTo(700, 1);
+      expect([(await list(sam, from, 699)).length, (await list(sam, from, 701)).length]).toEqual([0, 1]);
+    }
+    const news = pushed.find((m) => m.to === phone(sam))!;
+    expect(news.data.distance).toBeCloseTo(metres(spot, near(home, 300, 80)), 1);
+    expect((await h.http('GET', `/orders/nearby?latitude=${away.latitude}&longitude=${away.longitude}`, { as: sam })).body.count).toBe(0);
+
+    expect((await h.http('POST', `/orders/${id}/accept`, { as: ben })).status).toBe(201);
+    expect(await place(ben)).toEqual(exact);
+    expect((await h.http('GET', `/orders/${id}`, { as: sam })).status).toBe(404);
+  });
+
+  it('the public spot is near the place, on the globe, and the same for a whole home', () => {
+    const R = random(SEEDS[0] + 2);
+    const at = (latitude: number, longitude: number) => ({ latitude: fixed(latitude), longitude: fixed(longitude) });
+    const places = [
+      at(90, 0), at(-90, 77), at(0, 180), at(0, -180), at(89.9999, 179.9999), at(-89.5, -180),
+      ...Array.from({ length: 3000 }, () => at(R.between(-90, 90), R.between(-180, 180))),
+    ];
+    const seen = places.map((p) => ({ p, spot: publicSpot(p), off: metres(p, publicSpot(p)) }));
+    expect(seen.filter(({ off, spot }) => off > 160 || Math.abs(spot.latitude) > 90 || Math.abs(spot.longitude) > 180)).toEqual([]);
+    expect(seen.reduce((sum, { off }) => sum + off, 0) / seen.length).toBeGreaterThan(60);
+    // The public spot gives nothing more away when it is looked up itself
+    expect(seen.filter(({ spot }) => metres(publicSpot(spot), spot) > 1)).toEqual([]);
+  });
+
   it('an empty latitude or longitude is missing, not zero', async () => {
     const who = await h.user('Vic');
     for (const query of ['latitude=&longitude=', 'latitude=40.8&longitude=', 'latitude=%20&longitude=-73.9']) {

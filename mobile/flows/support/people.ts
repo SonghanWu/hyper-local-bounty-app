@@ -2,9 +2,16 @@ import { mailedCode, phoneFor, stripeEvent, type Phone } from '.';
 
 export const PASSWORD = 'Sunny123day';
 
-/** A spot of its own for each test, so nobody sees another test's gigs. */
-export function somewhere() {
-  return { latitude: 25 + Math.random() * 20, longitude: -120 + Math.random() * 40 };
+type Spot = { latitude: number; longitude: number };
+/** Where people who haven't taken a gig see it. */
+export const publicSpot: (exact: Spot) => Spot = require('../../../backend/dist/orders/public-spot').publicSpot;
+
+/**
+ * A spot of its own for each test, so nobody sees another test's gigs. Gigs
+ * posted right there look to others as if they are exactly there.
+ */
+export function somewhere(): Spot {
+  return publicSpot({ latitude: 25 + Math.random() * 20, longitude: -120 + Math.random() * 40 });
 }
 
 export const emailFor = (name: string, domain = 'test.com') =>

@@ -42,6 +42,8 @@ interface OrderDetail {
   paymentStatus?: string;
   latitude: number | string;
   longitude: number | string;
+  /** Only the two people involved are told the exact place. */
+  isApproximate?: boolean;
   createdAt: string;
   acceptedAt?: string;
   cancelRequestedAt?: string | null;
@@ -66,6 +68,7 @@ interface OrderDetail {
 }
 
 const RETRY_MS = 5000;
+const ABOUT_WHERE = 'Shows about where it is. You get the exact place when you accept.';
 
 export default function OrderDetailScreen({ navigation, route }: Props) {
   const { orderId } = route.params;
@@ -579,6 +582,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
           <Pressable
             onPress={() => openInMaps(latitude, longitude)}
             accessibilityRole="link"
+            accessibilityLabel="Open in Maps"
+            accessibilityHint={order.isApproximate ? ABOUT_WHERE : undefined}
             style={({ pressed }) => [
               styles.section,
               styles.line,
@@ -586,7 +591,12 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             ]}
           >
             <Ionicons name="location-outline" size={22} color={colors.navy} />
-            <Text style={[type.strong, styles.fill]}>Open in Maps</Text>
+            <View style={styles.fill}>
+              <Text style={type.strong}>Open in Maps</Text>
+              {order.isApproximate && (
+                <Text style={type.small}>{ABOUT_WHERE}</Text>
+              )}
+            </View>
             <Ionicons name="open-outline" size={18} color={colors.muted} />
           </Pressable>
 

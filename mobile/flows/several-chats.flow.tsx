@@ -220,6 +220,9 @@ test('the answer to a message is lost, another is refused by no signal and sent 
     network.delayMs = 0;
     network.restore();
     await ann.sees('The key is under the pot');
+    // Back for good, before the next trouble
+    await chat(ben, 'thanks');
+    await ann.sees('thanks');
 
     // No signal at all: told, kept in this chat's field, sent once it is back
     network.cut();
