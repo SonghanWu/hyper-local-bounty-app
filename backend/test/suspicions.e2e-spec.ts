@@ -406,4 +406,17 @@ describe('9. Pushes', () => {
     }
     expect(both).toBe(0);
   });
+
+  it('two people who swap phones at the same moment both keep their notifications', async () => {
+    const users = h.get(UsersService);
+    let [annsPhone, bensPhone] = ['a', 'b'].map((phone) => `ExponentPushToken[swap-${Date.now()}-${phone}]`);
+    await users.savePushToken(ann.id, annsPhone);
+    await users.savePushToken(ben.id, bensPhone);
+    for (let i = 0; i < 30; i++) {
+      [annsPhone, bensPhone] = [bensPhone, annsPhone];
+      await Promise.all([users.savePushToken(ann.id, annsPhone), users.savePushToken(ben.id, bensPhone)]);
+    }
+    expect((await users.findById(ann.id))!.expoPushToken).toBe(annsPhone);
+    expect((await users.findById(ben.id))!.expoPushToken).toBe(bensPhone);
+  });
 });

@@ -117,6 +117,11 @@ export class UsersService {
     await this.dataSource.transaction(async (manager) => {
       const users = manager.getRepository(User);
       await manager.query(`SELECT pg_advisory_xact_lock(hashtext('push-token'), hashtext($1))`, [expoPushToken]);
+      // Two people who swapped phones take each other's rows: always in the same order, or both wait forever
+      await manager.query(
+        `SELECT id FROM users WHERE id = $1 OR "expoPushToken" = $2 ORDER BY id FOR UPDATE`,
+        [userId, expoPushToken],
+      );
       // A phone belongs to whoever signed in last; otherwise the previous
       // account's notifications keep arriving on it.
       await users.update({ expoPushToken, id: Not(userId) }, { expoPushToken: null });

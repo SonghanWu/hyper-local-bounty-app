@@ -12,6 +12,7 @@ import { getMetadataStorage } from 'class-validator';
 import * as http from 'http';
 import { io, Socket } from 'socket.io-client';
 import Stripe from 'stripe';
+import { AgentKey } from '../src/agents/agent-key.entity';
 import { ChatMessage } from '../src/chat/chat-message.entity';
 import { SafetyService } from '../src/safety/safety.service';
 import { Order } from '../src/orders/order.entity';
@@ -53,6 +54,7 @@ const UNTYPED_BODIES: Record<string, string[]> = {
   'POST /auth/forget-phone': ['expoPushToken'],
   'POST /users/push-token': ['expoPushToken'],
   'POST /wallet/transfer': ['toUserId', 'amount', 'platformFeePercentage'],
+  'POST /mcp': ['jsonrpc', 'id', 'method', 'params'],
 };
 
 const dtoFields = (dto: any): string[] =>
@@ -107,9 +109,13 @@ function discover() {
       }
     }
   }
-  routes = registered.map(({ method, path }) => {
+  // @All registers every method there is, WebDAV's too
+  const usual = registered.filter(
+    ({ method, path }) => !handlers.has(`ALL ${path}`) || ['GET', 'POST', 'DELETE'].includes(method),
+  );
+  routes = usual.map(({ method, path }) => {
     const key = `${method} ${path}`;
-    const info = handlers.get(key);
+    const info = handlers.get(key) ?? handlers.get(`ALL ${path}`);
     if (!info) throw new Error(`No handler found for ${key}`);
     const fields = info.body.flat();
     return {
@@ -117,7 +123,7 @@ function discover() {
       path,
       key,
       params: (path.match(/:\w+/g) ?? []).map((p) => p.slice(1)),
-      body: info.body.length ? (fields.length ? fields : (UNTYPED_BODIES[key] ?? [...known, 'code', 'expoPushToken'])) : null,
+      body: info.body.length || UNTYPED_BODIES[key] ? (fields.length ? fields : (UNTYPED_BODIES[key] ?? [...known, 'code', 'expoPushToken'])) : null,
       query: info.query,
     };
   });
@@ -195,7 +201,21 @@ async function send(problems: Map<string, string>, where: string, { method, path
 }
 
 const json = { 'Content-Type': 'application/json' };
-const bearer = (user: Pick<User, 'id'>) => ({ Authorization: `Bearer ${h.token(user)}` });
+/** An AI agent logs in with the key its owner gave it. */
+const isForAgents = (route?: Route) => /^\/(agent\/|mcp)/.test(route?.path ?? '');
+const agentKey = (user: Pick<User, 'id'>) => `pingig_agent_${user.id}`;
+const connectAgent = ({ id }: User) =>
+  h.db.getRepository(AgentKey).save({
+    userId: id,
+    name: 'Claude',
+    keyHash: createHash('sha256').update(agentKey({ id })).digest('hex'),
+    lastFour: id.slice(-4),
+    maxRewardUsd: 50,
+    createdAt: new Date(),
+  });
+const bearer = (user: Pick<User, 'id'>, route?: Route) => ({
+  Authorization: `Bearer ${isForAgents(route) ? agentKey(user) : h.token(user)}`,
+});
 
 async function pool<T>(items: T[], work: (item: T) => Promise<unknown>, width = 8) {
   const queue = [...items];
@@ -243,7 +263,35 @@ async function valid(route: Route): Promise<Valid> {
     await h.set(id, columns);
     request.params.id = id;
   };
+  const key = isForAgents(route) || route.path.startsWith('/agent-keys') ? await connectAgent(actor) : null;
+  const draft = { title: 'Is it open?', description: 'Go there and tell me the opening hours', ...WHERE };
   switch (route.key) {
+    case 'POST /agent-keys':
+      request.body = { name: 'Claude' };
+      break;
+    case 'DELETE /agent-keys/:id':
+      request.params.id = key.id;
+      break;
+    case 'POST /agent/gigs':
+      request.body = { ...draft, rewardAmount: 20 };
+      break;
+    case 'GET /agent/gigs/:id':
+    case 'DELETE /agent/gigs/:id':
+      request.params.id = (await h.orders.createOrder(actor.id, { ...draft, rewardAmount: 20 })).id;
+      await h.set(request.params.id, { agentKeyId: key.id });
+      break;
+    case 'POST /agent/gigs/:id/messages':
+      await asking({ agentKeyId: key.id });
+      request.body = { message: 'Are you there yet?' };
+      break;
+    case 'POST /mcp':
+      request.body = {
+        jsonrpc: '2.0',
+        id: 1,
+        method: 'tools/call',
+        params: { name: 'draft_gig', arguments: { ...draft, reward_usd: 20 } },
+      };
+      break;
     case 'POST /auth/register':
       request.body = { email: `${randomUUID()}@test.com`, password: 'Sunny123day', name: 'Eve' };
       break;
@@ -415,7 +463,7 @@ describe('Every route takes odd data without breaking', () => {
         send(problems, `${route.key} :${name}`, {
           method: route.method,
           path: address(route, { ...request, params: { ...request.params, [name]: value } }),
-          headers: { ...bearer(request.actor), ...json },
+          headers: { ...bearer(request.actor, route), ...json },
           body: route.method === 'GET' ? undefined : object(request.body),
         }),
       );
@@ -437,7 +485,7 @@ describe('Every route takes odd data without breaking', () => {
         return send(problems, `${route.key} ?${name}`, {
           method: route.method,
           path: address(route, { ...request, query: kept }, query),
-          headers: bearer(request.actor),
+          headers: bearer(request.actor, route),
         });
       });
     }
@@ -454,7 +502,7 @@ describe('Every route takes odd data without breaking', () => {
         await send(problems, `${route.key} body.${field}`, {
           method: route.method,
           path: address(route, request),
-          headers: { ...bearer(request.actor), ...json },
+          headers: { ...bearer(request.actor, route), ...json },
           body: object(request.body, field, raw),
         });
       });
@@ -496,7 +544,7 @@ describe('Every route takes odd data without breaking', () => {
         await send(problems, `${route.key} ${what}`, {
           method: route.method,
           path: address(route, request),
-          headers: { ...bearer(request.actor), ...headers },
+          headers: { ...bearer(request.actor, route), ...headers },
           body,
         });
       });
@@ -545,7 +593,7 @@ describe('Every route takes odd data without breaking', () => {
         const { status } = await send(problems, `${route.key} ${name}`, {
           method: route.method,
           path: address(route, request),
-          headers: { ...(login ? {} : bearer(request.actor)), ...json, ...extra },
+          headers: { ...(login ? {} : bearer(request.actor, route)), ...json, ...extra },
           body: route.method === 'GET' ? undefined : object(request.body),
         });
         if (guarded && login && ![401, 431, -1, -2].includes(status)) {
@@ -569,14 +617,14 @@ describe('Every route takes odd data without breaking', () => {
         await send(problems, `${method} ${route.path}`, {
           method,
           path: address(route, request),
-          headers: { ...(anonymous ? {} : bearer(request.actor)), ...json },
+          headers: { ...(anonymous ? {} : bearer(request.actor, route)), ...json },
           body: ['HEAD', 'OPTIONS', 'TRACE'].includes(method) ? undefined : '{"a":1}',
         });
         if (method === 'GET') {
           await send(problems, `GET ${route.path} broken body`, {
             method,
             path: address(route, request),
-            headers: { ...bearer(request.actor), ...json },
+            headers: { ...bearer(request.actor, route), ...json },
             body: '{',
           });
         }
@@ -662,7 +710,7 @@ describe('Fields nobody asked for', () => {
         const { status } = await send(problems, `${route.key} ${what}`, {
           method: route.method,
           path: address(route, request, query),
-          headers: { ...bearer(request.actor), ...json },
+          headers: { ...bearer(request.actor, route), ...json },
           body: body(request),
         });
         const after = await h.db.getRepository(User).findOneByOrFail({ id: request.actor.id });
@@ -835,6 +883,7 @@ describe('Somebody else’s gig', () => {
     const { id } = await h.orders.createOrder(owner.id, { title: secret, rewardAmount: 20, ...WHERE });
     orders.unpaid = await h.order(id);
 
+    for (const who of Object.values(people)) await connectAgent(who);
     const safety = h.get(SafetyService);
     await safety.blockUser(owner.id, people['blocked by the requester'].id);
     await safety.blockUser(people['blocker of the requester'].id, owner.id);
@@ -860,7 +909,7 @@ describe('Somebody else’s gig', () => {
   const request = (who: User, route: Route, path: string): Send => ({
     method: route.method,
     path,
-    headers: { ...bearer(who), ...json },
+    headers: { ...bearer(who, route), ...json },
     body: route.method === 'GET' ? undefined : '{"title":"Mine now","description":"Mine"}',
   });
 
