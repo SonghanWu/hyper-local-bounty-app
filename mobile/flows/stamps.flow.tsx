@@ -7,7 +7,8 @@ test('a first gig gives each of the two their own stamps, on the gig and in the 
   await ben.tap('Profile');
   await ben.sees('0 of 8');
   await ben.tap('First favor, 0 of 1');
-  await ben.answer('First favor');
+  await ben.sees('0 of 1 so far');
+  await ben.tap('Close');
 
   await doOneGig(ann, ben, 'Fetch a parcel');
 
@@ -18,7 +19,8 @@ test('a first gig gives each of the two their own stamps, on the gig and in the 
   await ben.tap('Profile');
   await ben.sees('2 of 8');
   await ben.tap('First favor, earned');
-  await ben.answer('First favor');
+  await ben.sees('Earned');
+  await ben.tap('Close');
 
   await openMyGig(ann, 'Fetch a parcel');
   await ann.sees('This gig earned you a stamp');

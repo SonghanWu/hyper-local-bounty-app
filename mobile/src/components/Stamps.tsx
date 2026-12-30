@@ -1,10 +1,21 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AccessibilityInfo, Alert, Animated, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import {
+  AccessibilityInfo,
+  Animated,
+  Image,
+  ImageSourcePropType,
+  Modal,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  Text,
+  View,
+} from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import api from '../services/api';
 import { colors, fonts, radius, type } from '../theme';
-import type { IconName } from './ui';
+import { Button } from './ui';
 
 /** Names and rules come from the server, so new stamps need no new app. */
 interface Stamp {
@@ -18,15 +29,16 @@ interface Stamp {
   orderId: string | null;
 }
 
-const ICONS: Record<string, IconName> = {
-  'first-favor': 'heart',
-  'first-ask': 'megaphone',
-  'quick-start': 'flash',
-  'both-sides': 'swap-horizontal',
-  'on-a-roll': 'flame',
-  'high-five': 'hand-left',
-  'new-faces': 'people',
-  'local-legend': 'trophy',
+/** Drawn by assets/stamps/draw.js: the stamp, and the grey one until it is earned. */
+const PICTURES: Record<string, [earned: ImageSourcePropType, locked: ImageSourcePropType]> = {
+  'first-favor': [require('../../assets/stamps/first-favor.png'), require('../../assets/stamps/first-favor-locked.png')],
+  'first-ask': [require('../../assets/stamps/first-ask.png'), require('../../assets/stamps/first-ask-locked.png')],
+  'quick-start': [require('../../assets/stamps/quick-start.png'), require('../../assets/stamps/quick-start-locked.png')],
+  'both-sides': [require('../../assets/stamps/both-sides.png'), require('../../assets/stamps/both-sides-locked.png')],
+  'on-a-roll': [require('../../assets/stamps/on-a-roll.png'), require('../../assets/stamps/on-a-roll-locked.png')],
+  'high-five': [require('../../assets/stamps/high-five.png'), require('../../assets/stamps/high-five-locked.png')],
+  'new-faces': [require('../../assets/stamps/new-faces.png'), require('../../assets/stamps/new-faces-locked.png')],
+  'local-legend': [require('../../assets/stamps/local-legend.png'), require('../../assets/stamps/local-legend-locked.png')],
 };
 
 /** Nothing depends on stamps, so without an answer there simply are none to see. */
@@ -39,24 +51,45 @@ async function loadStamps(): Promise<Stamp[]> {
   }
 }
 
-function StampMark({ stamp, size }: { stamp: Stamp; size: number }) {
-  const earned = !!stamp.earnedAt;
+const progressOf = (stamp: Stamp) => (stamp.earnedAt ? 'earned' : `${stamp.have} of ${stamp.need}`);
+
+function Picture({ stamp, width }: { stamp: Stamp; width: number }) {
+  const size = { width, height: (width * 158) / 132 };
+  const pictures = PICTURES[stamp.id];
+  if (pictures) return <Image source={pictures[stamp.earnedAt ? 0 : 1]} style={size} accessible={false} />;
+  // Newer than this app
   return (
-    <View
-      style={[
-        styles.mark,
-        { width: size, height: size, borderRadius: size / 2 },
-        earned ? styles.markEarned : styles.markOpen,
-      ]}
-    >
-      <Ionicons name={ICONS[stamp.id] ?? 'ribbon'} size={size * 0.46} color={earned ? colors.white : colors.muted} />
+    <View style={[size, styles.unknown]}>
+      <Ionicons name="ribbon" size={width * 0.4} color={stamp.earnedAt ? colors.navy : colors.muted} />
     </View>
+  );
+}
+
+/** One stamp up close, and how to get it. */
+function StampSheet({ stamp, onClose }: { stamp: Stamp | null; onClose: () => void }) {
+  return (
+    <Modal visible={!!stamp} transparent animationType="fade" onRequestClose={onClose}>
+      <View style={styles.overlay}>
+        {stamp && (
+          <View style={styles.sheet} accessibilityViewIsModal>
+            <Picture stamp={stamp} width={190} />
+            <Text style={[type.title, styles.centered]}>{stamp.name}</Text>
+            <Text style={[type.body, styles.centered, { color: colors.muted }]}>{stamp.how}</Text>
+            <Text style={[type.strong, styles.progress, !!stamp.earnedAt && styles.progressDone]}>
+              {stamp.earnedAt ? 'Earned' : `${progressOf(stamp)} so far`}
+            </Text>
+            <Button kind="secondary" label="Close" style={styles.close} onPress={onClose} />
+          </View>
+        )}
+      </View>
+    </Modal>
   );
 }
 
 /** All stamps in one row, the earned ones first. */
 export function StampRow() {
   const [stamps, setStamps] = useState<Stamp[]>([]);
+  const [open, setOpen] = useState<Stamp | null>(null);
 
   useFocusEffect(
     useCallback(() => {
@@ -83,24 +116,22 @@ export function StampRow() {
         </Text>
       </View>
       <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.rowContent}>
-        {ordered.map((stamp) => {
-          const progress = stamp.earnedAt ? 'earned' : `${stamp.have} of ${stamp.need}`;
-          return (
-            <Pressable
-              key={stamp.id}
-              accessibilityRole="button"
-              accessibilityLabel={`${stamp.name}, ${progress}`}
-              onPress={() => Alert.alert(stamp.name, `${stamp.how} ${stamp.earnedAt ? 'Done!' : `So far: ${progress}.`}`)}
-              style={({ pressed }) => [styles.item, pressed && { opacity: 0.7 }]}
-            >
-              <StampMark stamp={stamp} size={52} />
-              <Text style={[styles.name, !stamp.earnedAt && { color: colors.muted }]} maxFontSizeMultiplier={1.3}>
-                {stamp.name}
-              </Text>
-            </Pressable>
-          );
-        })}
+        {ordered.map((stamp) => (
+          <Pressable
+            key={stamp.id}
+            accessibilityRole="button"
+            accessibilityLabel={`${stamp.name}, ${progressOf(stamp)}`}
+            onPress={() => setOpen(stamp)}
+            style={({ pressed }) => [styles.item, pressed && { opacity: 0.7 }]}
+          >
+            <Picture stamp={stamp} width={92} />
+            <Text style={[styles.name, !stamp.earnedAt && { color: colors.muted }]} maxFontSizeMultiplier={1.3}>
+              {stamp.name}
+            </Text>
+          </Pressable>
+        ))}
       </ScrollView>
+      <StampSheet stamp={open} onClose={() => setOpen(null)} />
     </View>
   );
 }
@@ -132,9 +163,9 @@ export function NewStamps({ orderId }: { orderId: string }) {
   if (!stamps.length) return null;
   return (
     <View style={styles.card}>
-      <Animated.View style={[styles.cardMarks, { transform: [{ scale: press }, { rotate: '-8deg' }] }]}>
+      <Animated.View style={[styles.cardMarks, { transform: [{ scale: press }, { rotate: '-5deg' }] }]}>
         {stamps.map((stamp) => (
-          <StampMark key={stamp.id} stamp={stamp} size={44} />
+          <Picture key={stamp.id} stamp={stamp} width={stamps.length > 2 ? 54 : 76} />
         ))}
       </Animated.View>
       <View style={styles.cardText}>
@@ -146,14 +177,12 @@ export function NewStamps({ orderId }: { orderId: string }) {
 }
 
 const styles = StyleSheet.create({
-  mark: { alignItems: 'center', justifyContent: 'center' },
-  markEarned: { backgroundColor: colors.navy, borderWidth: 2, borderColor: colors.navy },
-  markOpen: { borderWidth: 2, borderStyle: 'dashed', borderColor: colors.inputLine },
+  unknown: { alignItems: 'center', justifyContent: 'center' },
   row: { marginBottom: 24 },
   rowHead: { flexDirection: 'row', justifyContent: 'space-between', paddingHorizontal: 20, marginBottom: 10 },
-  rowContent: { paddingHorizontal: 12 },
-  item: { width: 80, alignItems: 'center', gap: 6 },
-  name: { fontFamily: fonts.semibold, fontSize: 12, lineHeight: 16, color: colors.text, textAlign: 'center' },
+  rowContent: { paddingHorizontal: 14, gap: 4 },
+  item: { width: 96, alignItems: 'center', gap: 4 },
+  name: { fontFamily: fonts.semibold, fontSize: 13, lineHeight: 18, color: colors.text, textAlign: 'center' },
   card: {
     flexDirection: 'row',
     alignItems: 'center',
@@ -164,6 +193,26 @@ const styles = StyleSheet.create({
     borderRadius: radius.control,
     backgroundColor: colors.navyTint,
   },
-  cardMarks: { flexDirection: 'row', gap: 6 },
+  cardMarks: { flexDirection: 'row' },
   cardText: { flex: 1 },
+  overlay: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    padding: 28,
+    backgroundColor: 'rgba(1, 45, 80, 0.55)',
+  },
+  sheet: {
+    width: '100%',
+    maxWidth: 360,
+    alignItems: 'center',
+    gap: 8,
+    padding: 24,
+    borderRadius: radius.sheet,
+    backgroundColor: colors.paper,
+  },
+  centered: { textAlign: 'center' },
+  progress: { marginTop: 4, color: colors.muted },
+  progressDone: { color: colors.green },
+  close: { alignSelf: 'stretch', marginTop: 12 },
 });
