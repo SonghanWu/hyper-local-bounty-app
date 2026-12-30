@@ -6,6 +6,7 @@ import { createHash, randomInt, timingSafeEqual } from 'crypto';
 import * as bcrypt from 'bcrypt';
 import { User } from '../users/user.entity';
 import { UsersService } from '../users/users.service';
+import { RateLimitService } from '../redis/rate-limit.service';
 import { MailService } from '../mail/mail.service';
 import { demoGroupOf } from '../orders/review-demo';
 
@@ -28,6 +29,7 @@ export class PasswordResetService {
     @InjectRepository(User) private usersRepository: Repository<User>,
     private mailService: MailService,
     private usersService: UsersService,
+    private rateLimit: RateLimitService,
     config: ConfigService,
   ) {
     this.exposeCodes = config.get<string>('NODE_ENV') !== 'production' && mailService.isLogDriver;
@@ -84,7 +86,7 @@ export class PasswordResetService {
   }
 
   /** Sets the new password; logins from before it stop working. */
-  async reset(email: string, code: string, newPassword: string): Promise<void> {
+  async reset(email: string, code: string, newPassword: string, ip: string): Promise<void> {
     const user = await this.findUser(email);
     if (
       !user?.passwordResetCodeHash ||
@@ -125,5 +127,7 @@ export class PasswordResetService {
     );
     if (!done.affected) throw new BadRequestException(WRONG_CODE);
     this.usersService.sessionsEnded.next(user.id);
+    // Trying until told to stop is why many come here
+    await this.rateLimit.forgetLoginFailures([user.email, ...(user.phone ? [user.phone] : [])], ip);
   }
 }

@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { rememberMe } from '../services/me';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import api, { authApi } from '../services/api';
 import { resetToLogin, TabNavigation } from '../navigation/types';
@@ -172,7 +172,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
 
         // Update local storage
         const user = response.data.user;
-        await AsyncStorage.setItem('user', JSON.stringify(user));
+        await rememberMe(user);
         saved.current = { name: user.name, notificationRadius: user.notificationRadius };
         unsure.current = { name: false, notificationRadius: false };
         // Whatever was changed in the meantime stays

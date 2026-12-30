@@ -1,5 +1,5 @@
 import { Alert } from 'react-native';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { me } from '../services/me';
 import api from '../services/api';
 import { showError } from './showError';
 
@@ -18,8 +18,7 @@ export function handleEmailNotVerified(error: any, navigation: Navigation): bool
     {
       text: 'Send code',
       onPress: async () => {
-        const stored = await AsyncStorage.getItem('user');
-        const email = stored ? JSON.parse(stored).email : 'your email';
+        const email = await me().then((user) => user.email, () => undefined) ?? 'your email';
         // A code sent less than a minute ago is still valid, so ignore the cooldown error
         try {
           await api.post('/auth/resend-verification');

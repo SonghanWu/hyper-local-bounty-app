@@ -11,7 +11,6 @@ import OrderDetailScreen from './src/screens/OrderDetailScreen';
 import ChatScreen from './src/screens/ChatScreen';
 import { RootStackParamList } from './src/navigation/types';
 import notificationService from './src/services/notification.service';
-import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Alert, AppState, View } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useFonts } from 'expo-font';
@@ -23,6 +22,8 @@ import { Loading } from './src/components/ui';
 import { colors, fonts } from './src/theme';
 import { authApi, setSessionExpiredHandler } from './src/services/api';
 import { clearSession, forgetPreviousInstall } from './src/services/session';
+import { rememberMe } from './src/services/me';
+import { untilReadable } from './src/utils/untilReadable';
 
 const Stack = createNativeStackNavigator<RootStackParamList>();
 
@@ -66,15 +67,14 @@ export default function App() {
   useEffect(() => {
     // Stay signed in between launches while the saved token is still valid
     const restoreSession = async () => {
-      await forgetPreviousInstall();
-      const token = await authApi.getToken();
+      await untilReadable(forgetPreviousInstall);
+      const token = await untilReadable(authApi.getToken);
       if (!token) {
-        notificationService.finishForgetting();
+        notificationService.finishLoggingOut().catch(() => {});
         return setInitialRoute('Login');
       }
       try {
-        const user = await authApi.getProfile();
-        await AsyncStorage.setItem('user', JSON.stringify(user));
+        await rememberMe(await authApi.getProfile());
       } catch (error: any) {
         if (error.response?.status === 401) {
           await clearSession();

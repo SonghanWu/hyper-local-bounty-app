@@ -38,8 +38,8 @@ export class AuthController {
   /** POST /auth/reset-password { email, code, newPassword } */
   @Post('reset-password')
   @HttpCode(200)
-  async resetPassword(@Body() dto: ResetPasswordDto) {
-    await this.passwordReset.reset(dto.email, dto.code, dto.newPassword);
+  async resetPassword(@Req() req, @Body() dto: ResetPasswordDto) {
+    await this.passwordReset.reset(dto.email, dto.code, dto.newPassword, clientIp(req));
     return { success: true, message: 'Password changed. Log in with your new password.' };
   }
 

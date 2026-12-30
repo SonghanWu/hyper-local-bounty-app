@@ -70,6 +70,11 @@ export interface DeviceState {
   tapNotification: (orderId: string) => void;
   /** Whether a notification that arrives while the app is on screen is shown. */
   showsNotification: (data: object) => Promise<boolean>;
+  /** The Keychain's entries, and the app's AsyncStorage (its methods are jest.fn). */
+  keychain: Map<string, string>;
+  storage: any;
+  /** This many reads of the Keychain fail, as while the phone is locked. */
+  keychainFailures: number;
   /** Stripe's id of the newest payment. */
   lastPayment: string;
   /** Stripe's side of a payment. Set by phone.tsx. */
@@ -103,6 +108,9 @@ jest.mock('./device-state', () => ({
     startedFrom: null,
     tapNotification: () => undefined,
     showsNotification: async () => true,
+    keychain: new Map(),
+    storage: null,
+    keychainFailures: 0,
     lastPayment: '',
     onPaid: () => undefined,
   },
@@ -115,17 +123,25 @@ jest.mock('../../config/api.config', () => {
 });
 
 jest.mock('expo-secure-store', () => {
-  const store = new Map<string, string>();
+  const { device } = require('./device-state');
+  const store: Map<string, string> = device.keychain;
   return {
-    getItemAsync: async (key: string) => store.get(key) ?? null,
+    getItemAsync: async (key: string) => {
+      if (device.keychainFailures > 0 && device.keychainFailures--) {
+        throw new Error('User interaction is not allowed');
+      }
+      return store.get(key) ?? null;
+    },
     setItemAsync: async (key: string, value: string) => void store.set(key, value),
     deleteItemAsync: async (key: string) => void store.delete(key),
   };
 });
 
-jest.mock('@react-native-async-storage/async-storage', () =>
-  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
-);
+jest.mock('@react-native-async-storage/async-storage', () => {
+  const storage = require('@react-native-async-storage/async-storage/jest/async-storage-mock');
+  require('./device-state').device.storage = storage;
+  return storage;
+});
 
 jest.mock('expo-location', () => {
   const { device } = require('./device-state');

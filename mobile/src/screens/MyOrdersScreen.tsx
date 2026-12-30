@@ -1,12 +1,12 @@
 import React, { useCallback, useRef, useState } from 'react';
 import { FlatList, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { me } from '../services/me';
 import { TabNavigation } from '../navigation/types';
 import api from '../services/api';
 import { formatTimestamp } from '../utils/dateFormatter';
 import { useReload } from '../utils/useReload';
-import { followGig } from '../utils/followGig';
+import { followMyGigs } from '../utils/followGig';
 import { isConfirming } from '../services/payments';
 import geofencingService from '../services/geofencing.service';
 import { Button, Choices, GigRow, Loading, Message } from '../components/ui';
@@ -54,19 +54,15 @@ export default function MyOrdersScreen({ navigation }: Props) {
   const loadMyOrders = useCallback(async () => {
     const request = ++asked.current;
     try {
-      const user = await AsyncStorage.getItem('user');
-      const userId = user ? JSON.parse(user).id : '';
-      setCurrentUserId(userId);
+      const followed = geofencingService.getMonitoredOrders();
       const response = await api.get('/orders/my-orders');
+      const { id: userId } = await me();
       if (request < shown.current) return;
       shown.current = request;
       const orders: Order[] = response.data.orders;
+      setCurrentUserId(userId);
       setMyOrders(orders);
-      if (userId) orders.forEach((gig) => followGig(gig, userId));
-      // Gigs may have gone to someone else while the phone was offline
-      for (const id of geofencingService.getMonitoredOrders()) {
-        if (!orders.some((gig) => gig.id === id)) geofencingService.stopMonitoring(id);
-      }
+      followMyGigs(orders, userId, followed);
       setFailed(false);
     } catch (error) {
       console.error('Failed to load orders:', error);

@@ -35,6 +35,7 @@ class LocationService {
   private isTracking = false;
   private latest: UserLocation | null = null;
   private pendingFix: Promise<UserLocation | null> | null = null;
+  private switchedOff = false;
   private nextReport?: ReturnType<typeof setTimeout>;
   /** Switched off by hand: the server has to forget the last position too, as soon as it can be reached. */
   private readonly takeBack = async () => {
@@ -160,7 +161,7 @@ class LocationService {
 
       this.isTracking = true;
       websocketService.off('connect', this.takeBack);
-      await AsyncStorage.removeItem(SWITCHED_OFF);
+      await this.forgetChoice().catch(() => undefined);
       websocketService.on('connect', this.handleConnect);
       console.log('✅ Location tracking started');
       return true;
@@ -220,19 +221,22 @@ class LocationService {
   }
 
   async stopSharing() {
-    await AsyncStorage.setItem(SWITCHED_OFF, '1');
+    this.switchedOff = true;
     await this.stopTracking();
     websocketService.on('connect', this.takeBack);
     await this.takeBack();
+    // Fails on a full phone; then it holds until the app is closed
+    if (this.switchedOff) await AsyncStorage.setItem(SWITCHED_OFF, '1').catch(() => undefined);
   }
 
   /** Refreshing the list shares the position too, unless they have switched that off. */
   async reportOnce({ latitude, longitude }: UserLocation) {
-    if (!(await AsyncStorage.getItem(SWITCHED_OFF))) await websocketService.updateLocation(latitude, longitude);
+    if (!this.switchedOff && !(await AsyncStorage.getItem(SWITCHED_OFF))) await websocketService.updateLocation(latitude, longitude);
   }
 
   /** The next person on this phone decides for themselves. */
   async forgetChoice() {
+    this.switchedOff = false;
     await AsyncStorage.removeItem(SWITCHED_OFF);
   }
 

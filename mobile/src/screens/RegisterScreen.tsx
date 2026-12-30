@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useHeaderHeight } from '@react-navigation/elements';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { rememberMe } from '../services/me';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import { authApi } from '../services/api';
@@ -64,8 +64,8 @@ export default function RegisterScreen({ navigation }: Props) {
         password,
       });
 
-      // Save user info to AsyncStorage (token is already saved by api.ts in SecureStore)
-      await AsyncStorage.setItem('user', JSON.stringify(response.user));
+      // The token is already saved by api.ts
+      await rememberMe(response.user);
 
       notificationService.registerForPushNotifications().catch((error) => {
         console.error('Failed to register for push notifications:', error);

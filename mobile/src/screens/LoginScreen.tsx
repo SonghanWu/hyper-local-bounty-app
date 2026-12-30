@@ -12,7 +12,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useIsFocused } from '@react-navigation/native';
 import { StatusBar } from 'expo-status-bar';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { rememberMe } from '../services/me';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import api, { authApi } from '../services/api';
@@ -47,8 +47,8 @@ export default function LoginScreen({ navigation }: Props) {
     try {
       const response = await authApi.login({ identifier, password });
 
-      // Save user info to AsyncStorage (token is already saved by api.ts in SecureStore)
-      await AsyncStorage.setItem('user', JSON.stringify(response.user));
+      // The token is already saved by api.ts
+      await rememberMe(response.user);
 
       // Register for push notifications (non-blocking)
       notificationService.registerForPushNotifications().catch((error) => {

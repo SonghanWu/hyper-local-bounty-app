@@ -5,7 +5,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../navigation/types';
-import AsyncStorage from '@react-native-async-storage/async-storage';
+import { me } from '../services/me';
 import api from '../services/api';
 import { isConfirming, payForOrder, promptPayoutSetup, getPaymentsConfig, PaymentsConfig } from '../services/payments';
 import { openInMaps } from '../utils/links';
@@ -94,12 +94,11 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     setIsLoading(true);
     try {
       const response = await api.get(`/orders/${orderId}`);
-      const user = await AsyncStorage.getItem('user');
+      const { id: userId } = await me();
       // A tapped notification may have put another gig on this screen meanwhile
       if (shownId.current !== orderId || request < shown.current) return;
       shown.current = request;
       if (response.data.success) {
-        const userId = user ? JSON.parse(user).id : '';
         setCurrentUserId(userId);
         setOrder(response.data.order);
         loadedId.current = orderId;
