@@ -74,6 +74,8 @@ services. It also fails if the backend logged an error that no screen showed.
 | `getting-in` | Logins that answer after the person has moved on, a forgotten password with the usual detours, verifying late or on another phone, a login that ends mid-task |
 | `staying-in` | Gig updates after the server has hung up (a backend of the file's own that loses its database), and a push address that arrives after logout or after the next login |
 | `neighbourhood` | Five people on four phones (two share one and swap logins) post, find, accept, chat, finish, argue, block and look at their money, while signals drop, apps sleep or are killed and answers are slow or lost. Screens are left open while others act. A small model checks the server, pop-ups, open screens, every list and the books; a failing run can be replayed and cut down to the steps that matter |
+| `half-written` | A new gig or an edit half done: closed and reopened, the app away, no signal or a lost answer on Post and Save, a refused word, location off, the email still unverified |
+| `half-done` | A chat message, a sign-up, a new password or a report half done: refused or unsent messages, one account on two phones, a block, a taken or mistyped address, the app closed before verifying |
 | `neighbourhood-found` | What `neighbourhood` turned up, each as a short fixed story |
 
 `support/phone.tsx` only does what a person can: tapping something hidden,
