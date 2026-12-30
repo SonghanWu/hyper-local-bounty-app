@@ -60,6 +60,8 @@ export default function GigFormSheet({
   const [reward, setReward] = useState('');
   const [error, setError] = useState<string | null>(null);
   const opened = useRef<Partial<GigDraft>>({});
+  /** Fields sent without a clear answer: the server may have them, so they are always sent again. */
+  const unsure = useRef(new Set<string>());
 
   useEffect(() => {
     if (!visible) return;
@@ -85,10 +87,14 @@ export default function GigFormSheet({
     const draft: GigDraft = { title: title.trim(), description: description.trim(), rewardAmount };
     // The rest may have been changed on another phone meanwhile
     const changed: Partial<GigDraft> = Object.fromEntries(
-      Object.entries(draft).filter(([field, value]) => value !== opened.current[field as keyof GigDraft]),
+      Object.entries(draft).filter(
+        ([field, value]) => unsure.current.has(field) || value !== opened.current[field as keyof GigDraft],
+      ),
     );
     const saved = await onSubmit(draft, changed);
+    if (!saved) Object.keys(changed).forEach((field) => unsure.current.add(field));
     if (saved) {
+      unsure.current.clear();
       setTitle('');
       setDescription('');
       setReward('');

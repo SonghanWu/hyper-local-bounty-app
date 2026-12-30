@@ -8,7 +8,7 @@ import { io, Socket } from 'socket.io-client';
 import { API_BASE_URL } from '../../config/api.config';
 import api, { authApi } from '../services/api';
 import websocketService, { socketAuth } from '../services/websocket.service';
-import { chatDrafts } from '../services/chat-drafts';
+import { chatDrafts, onDraftReturned, returnToDraft } from '../services/chat-drafts';
 import { ChatOutbox } from '../services/chat-outbox';
 import { currentLogin } from '../services/login';
 import { isLoginExpired } from '../utils/showError';
@@ -57,6 +57,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     chatDrafts.set(orderId, text);
     setDraft(text);
   };
+  // It may have been sent from here before the chat was left and opened again
+  useEffect(() => onDraftReturned(orderId, setDraft), [orderId]);
   const unanswered = useRef(0);
   const leaveWhenSent = useRef<(() => void) | null>(null);
 
@@ -252,11 +254,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         return;
       }
       // Put the text back in the field, after anything that is there already
-      if (!loggedOut) {
-        const texts = [chatDrafts.get(orderId), text].filter(Boolean).join('\n');
-        chatDrafts.set(orderId, texts);
-        setDraft(texts);
-      }
+      if (!loggedOut) returnToDraft(orderId, text);
       // Refused, e.g. by a block or the content filter: say so, or it looks sent
       Alert.alert(
         'Message not sent',

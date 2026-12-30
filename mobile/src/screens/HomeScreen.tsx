@@ -19,7 +19,7 @@ import { formatRelativeTime } from '../utils/dateFormatter';
 import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
 import { Button, Choices, GigRow, Loading, Message } from '../components/ui';
 import { colors, type } from '../theme';
-import { isLoginExpired, showError } from '../utils/showError';
+import { isAnswerLost, isLoginExpired, showError } from '../utils/showError';
 import { useReload } from '../utils/useReload';
 import { uuid } from '../utils/uuid';
 
@@ -44,6 +44,8 @@ const RADII = [500, 1000, 2000, 5000, 10000];
 const SAME_PLACE_METERS = 25;
 /** With only approximate location allowed, phones are off by a mile or more. */
 const ROUGH_METERS = 500;
+/** After a lost answer, the same words again this soon mean the same gig. */
+const SAME_GIG_MS = 10 * 60 * 1000;
 const MAX_RADIUS = RADII[RADII.length - 1];
 
 export default function HomeScreen({ navigation }: Props) {
@@ -56,10 +58,12 @@ export default function HomeScreen({ navigation }: Props) {
   const [searchFrom, setSearchFrom] = useState<UserLocation | null>(null);
   const starting = useRef(false);
   const [locationDenied, setLocationDenied] = useState(false);
+  const [searchRadius, setSearchRadius] = useState(1000); // Default 1km
   const [gigs, setGigs] = useState<NearbyGig[] | null>(null);
+  /** The distance the list was searched with, which can be older than the chosen one. */
+  const [gigsRadius, setGigsRadius] = useState(searchRadius);
   const [loadError, setLoadError] = useState<string | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
-  const [searchRadius, setSearchRadius] = useState(1000); // Default 1km
   const [showPostForm, setShowPostForm] = useState(false);
   const [isPosting, setIsPosting] = useState(false);
   const [payments, setPayments] = useState<PaymentsConfig | null>(null);
@@ -69,7 +73,7 @@ export default function HomeScreen({ navigation }: Props) {
   const sheetDismissed = useRef<(() => void) | null>(null);
   // Only the newest search may update the list
   const latestSearch = useRef(0);
-  const posting = useRef<{ content: string; id: string } | null>(null);
+  const posting = useRef<{ content: string; id: string; lostAt?: number } | null>(null);
 
   useEffect(() => {
     start();
@@ -132,6 +136,7 @@ export default function HomeScreen({ navigation }: Props) {
       });
       if (search !== latestSearch.current) return;
       setGigs(response.data.orders);
+      setGigsRadius(radius);
       setLoadError(null);
     } catch (error: any) {
       if (search !== latestSearch.current) return;
@@ -228,13 +233,22 @@ export default function HomeScreen({ navigation }: Props) {
     try {
       // The same gig again after a lost answer keeps its id, so it is posted once
       const content = JSON.stringify(draft);
-      if (posting.current?.content !== content) posting.current = { content, id: uuid() };
-      const response = await api.post('/orders', {
-        id: posting.current.id,
-        ...draft,
-        latitude: location.latitude,
-        longitude: location.longitude,
-      });
+      const { lostAt } = posting.current ?? {};
+      if (posting.current?.content !== content || (lostAt && Date.now() - lostAt > SAME_GIG_MS)) posting.current = { content, id: uuid() };
+      const post = () =>
+        api.post('/orders', {
+          id: posting.current!.id,
+          ...draft,
+          latitude: location.latitude,
+          longitude: location.longitude,
+        });
+      let response = await post();
+      const { status, paymentStatus } = response.data.order ?? {};
+      if (status === 'CANCELLED' || paymentStatus === 'PAID') {
+        // It had arrived, and they found it and cancelled or paid it since: this is a new one
+        posting.current = { content, id: uuid() };
+        response = await post();
+      }
 
       if (response.data.success) {
         const createdOrder = response.data.order;
@@ -268,6 +282,7 @@ export default function HomeScreen({ navigation }: Props) {
         return true;
       }
     } catch (error: any) {
+      if (posting.current && isAnswerLost(error)) posting.current.lostAt = Date.now();
       if (isLoginExpired(error)) return false;
       if (error.response?.data?.error === 'EMAIL_NOT_VERIFIED') {
         await closePostForm();
@@ -319,7 +334,7 @@ export default function HomeScreen({ navigation }: Props) {
         </Message>
       );
     }
-    if (!gigs) return <Loading label="Looking for gigs near you" />;
+    if (!gigs || gigsRadius !== searchRadius) return <Loading label="Looking for gigs near you" />;
     return (
       <Message
         icon="compass-outline"
@@ -430,8 +445,8 @@ export default function HomeScreen({ navigation }: Props) {
         onSubmit={handlePostGig}
         onClose={() => {
           // The next time they fill in the form it is a new gig, unless this
-          // one is still on its way and may have to be sent again
-          if (!isPosting) posting.current = null;
+          // one is on its way or may have arrived, and has to be sent again
+          if (!isPosting && !posting.current?.lostAt) posting.current = null;
           formClosed.current += 1;
           setShowPostForm(false);
         }}

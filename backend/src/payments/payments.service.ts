@@ -23,6 +23,10 @@ export type PaymentIssue = {
   disputeId?: string;
 };
 
+/** Stripe said no, so trying again soon hardly helps, unlike after a lost connection. */
+export const isRefusal = (error: any): boolean =>
+  error?.type === 'StripeInvalidRequestError' || error?.type === 'StripeCardError';
+
 const CHARGEBACK_HOLD =
   "The requester's bank is reviewing this payment, so it is on hold. Contact team@pin-gig.com if you need help.";
 
@@ -64,6 +68,7 @@ export class PaymentsService implements OnModuleInit {
   /** Hooks the orders module registers (avoids a circular import). */
   onOrderPaid?: (order: Order) => Promise<void>;
   onPaymentIssue?: (issue: PaymentIssue) => Promise<void>;
+  onLateRefundRefused?: (orderId: string, error: Error) => Promise<void>;
   onPayoutReturned?: (stripeAccountId: string, payout: { id: string; amount: number }) => Promise<void>;
 
   constructor(
@@ -331,7 +336,7 @@ export class PaymentsService implements OnModuleInit {
       order.stripeTransferReversalId = await this.gw.reverseTransfer(order.stripeTransferId, order.id);
       return true;
     } catch (error) {
-      const refused = error?.type === 'StripeInvalidRequestError' || error?.type === 'StripeCardError';
+      const refused = isRefusal(error);
       if (!refused) throw error;
       this.logger.error(`Could not reverse transfer for order ${order.id}: ${error.message}`);
       return false;
@@ -501,6 +506,9 @@ export class PaymentsService implements OnModuleInit {
         order.paymentStatus = OrderPaymentStatus.REFUNDED;
         await manager.save(Order, order);
       }
+    }).catch(async (error) => {
+      if (refundLateCancel && isRefusal(error)) await this.onLateRefundRefused?.(orderId, error);
+      throw error;
     });
     if (refundLateCancel) this.logger.warn(`Refunded late payment for cancelled order ${orderId}`);
     if (paidOrder && this.onOrderPaid) {

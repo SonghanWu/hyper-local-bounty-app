@@ -25,7 +25,7 @@ import { ModerationService } from '../moderation/moderation.service';
 import { SafetyService, BLOCKED_USER_IDS_SQL } from '../safety/safety.service';
 import { UsersService } from '../users/users.service';
 import { MailService } from '../mail/mail.service';
-import { PaymentIssue, PaymentsService } from '../payments/payments.service';
+import { isRefusal, PaymentIssue, PaymentsService } from '../payments/payments.service';
 import { ChatMessage } from '../chat/chat-message.entity';
 import { User } from '../users/user.entity';
 import { DemoGroup, demoGroupOf, demoGroupOfOrder } from './review-demo';
@@ -90,12 +90,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private payoutsDoneFor: string | null = null;
   /** Month whose payout failures the team was already told about. */
   private payoutFailuresReportedFor: string | null = null;
+  private unsentPayoutAlarm: string | null = null;
   /** Settles disputes automatically when configured (see makeDisputeJudge). */
   disputeJudge: DisputeJudge | null = makeDisputeJudge();
-  /** Orders whose failed review the team was already told about. */
-  private readonly reportedReviewFailures = new Set<string>();
-  /** Orders the team was already told about, so a retry doesn't mail them again. */
-  private readonly reportedPayouts = new Set<string>();
+  /** What the team was already told about an order, so a retry doesn't mail it again. */
+  private readonly reported = new Set<string>();
 
   constructor(
     @InjectRepository(Order)
@@ -114,6 +113,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     // so that is when nearby helpers get notified.
     this.paymentsService.onOrderPaid = (order) => this.notifyNearbyHelpers(order);
     this.paymentsService.onPaymentIssue = (issue) => this.handlePaymentIssue(issue);
+    this.paymentsService.onLateRefundRefused = (orderId, error) =>
+      this.reportOnce(
+        orderId,
+        `Late payment not refunded for order ${orderId}`,
+        `The requester's card was charged after they had cancelled, and Stripe refuses the refund: ${error.message}\n\nStripe repeats the event for a few days, and PinGig tries again each time. If it is still not refunded after that, refund it in the Stripe dashboard.`,
+      );
     this.paymentsService.onPayoutReturned = (account, payout) => this.handlePayoutReturned(account, payout);
   }
 
@@ -180,13 +185,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         // Meanwhile the bank reviews the payment, and the team has heard of that
         if (await this.ordersRepository.existsBy({ id: order.id, chargebackAt: Not(IsNull()) })) continue;
         this.logger.error(`AI dispute review failed for order ${order.id}: ${error.message}`);
-        if (!this.reportedReviewFailures.has(order.id)) {
-          this.reportedReviewFailures.add(order.id);
-          this.mailTeam(
-            'Automatic dispute review failed',
-            `The automatic review of order ${order.id} ("${order.title}") failed: ${error.message}\n\nIt is retried on every sweep. To settle it by hand: node dist/scripts/resolve-dispute.js ${order.id} refund|payout`,
-          );
-        }
+        await this.reportOnce(
+          order.id,
+          'Automatic dispute review failed',
+          `The automatic review of order ${order.id} ("${order.title}") failed: ${error.message}\n\nIt is retried on every sweep. To settle it by hand: node dist/scripts/resolve-dispute.js ${order.id} refund|payout`,
+        );
       }
     }
   }
@@ -252,6 +255,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
    * first day that one runs.
    */
   private async monthlyHelperPayouts(now = new Date()): Promise<void> {
+    await this.sendPayoutAlarm();
     const month = now.toISOString().slice(0, 7);
     if (this.payoutsDoneFor === month) return;
     const months = this.dataSource.getRepository(MonthlyPayout);
@@ -268,10 +272,19 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     if (paid || failed) this.logger.log(`Monthly payouts ${month}: ${paid} paid, ${failed} failed`);
     if (failed && this.payoutFailuresReportedFor !== month) {
       this.payoutFailuresReportedFor = month;
-      this.mailTeam(
-        'Monthly payouts had errors',
-        `${failed} helper payout(s) failed for ${month}. ${late ? 'Their money stays in their balance until next month.' : 'They are retried on every sweep today and once more tomorrow.'} See the logs for "Monthly payout failed".`,
-      );
+      this.unsentPayoutAlarm = `${failed} helper payout(s) failed for ${month}. ${late ? 'Their money stays in their balance until next month.' : 'They are retried on every sweep today and once more tomorrow.'} See the logs for "Monthly payout failed".`;
+      await this.sendPayoutAlarm();
+    }
+  }
+
+  /** Kept until it is sent: after the second day nothing would raise it again. */
+  private async sendPayoutAlarm(): Promise<void> {
+    if (!this.unsentPayoutAlarm) return;
+    try {
+      await this.tellTeam('Monthly payouts had errors', this.unsentPayoutAlarm);
+      this.unsentPayoutAlarm = null;
+    } catch (error) {
+      this.logger.error(`Could not mail the team about monthly payouts: ${error.message}`);
     }
   }
 
@@ -816,6 +829,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           if (
             order.status !== OrderStatus.ACCEPTED ||
             order.disputedAt ||
+            order.chargebackAt ||
             !this.doneExpired(order)
           ) {
             return;
@@ -832,10 +846,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         updates.forEach((update) => this.notifyOrderUpdate(update));
       } catch (error) {
         this.logger.error(`Automatic payment of order ${id} failed, will retry: ${error.message}`);
-        if (!this.reportedPayouts.has(id)) {
-          this.reportedPayouts.add(id);
-          this.mailTeam(`Helper not paid for order ${id}`, `${error.message}\n\nPinGig keeps retrying.`);
-        }
+        if (await this.changedMeanwhile(id)) continue;
+        await this.reportOnce(id, `Helper not paid for order ${id}`, `${error.message}\n\nPinGig keeps retrying.`);
       }
     }
   }
@@ -844,7 +856,27 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
    * Chargebacks and refunds made outside the app. A chargeback freezes the
    * money (PaymentsService refuses to move it) until the bank decides.
    */
-  private async handlePaymentIssue({ kind, paymentIntentId, disputeId }: PaymentIssue): Promise<void> {
+  private async handlePaymentIssue(issue: PaymentIssue): Promise<void> {
+    try {
+      await this.applyPaymentIssue(issue);
+    } catch (error) {
+      // Stripe sends the event again, but only for a few days
+      const order = isRefusal(error) && (await this.ordersRepository.findOneBy({ paymentIntentId: issue.paymentIntentId }));
+      if (order) {
+        const kind = issue.kind.replace(/_/g, ' ');
+        await this.reportOnce(
+          order.id,
+          `Stripe refused to move money for order ${order.id}`,
+          `PinGig heard "${kind}" for "${order.title}" ($${order.rewardAmount}), but could not act on it: ${error.message}\n\n${
+            issue.kind === 'chargeback_won' ? 'The helper has not been paid again yet. ' : ''
+          }Stripe repeats the event for a few days, and PinGig tries again each time. If that does not help, settle it in the Stripe dashboard.\n\nStripe payment: ${issue.paymentIntentId}`,
+        );
+      }
+      throw error;
+    }
+  }
+
+  private async applyPaymentIssue({ kind, paymentIntentId, disputeId }: PaymentIssue): Promise<void> {
     const updates: OrderUpdate[] = [];
     let mail: string | null = null;
     let found: Order | null = null;
@@ -1058,6 +1090,23 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       this.logger.warn(`PAYMENT_ISSUE ${kind} order=${found.id}`);
       const { id } = found;
       await atMost(NEWS_WAIT_MS, this.sendUnsentTeamMail(id), (e) => this.logger.error(`Team mail for ${id} failed: ${e.message}`));
+    }
+  }
+
+  /** Tell the team of something that keeps failing. Saved first, so it still arrives if mail is down now. */
+  private async reportOnce(id: string, subject: string, text: string): Promise<void> {
+    const key = `${id} ${subject}`;
+    try {
+      if (!this.reported.has(key)) {
+        await this.ordersRepository.query(
+          `UPDATE orders SET "unsentTeamMail" = CONCAT("unsentTeamMail" || $2, $3::text) WHERE id = $1`,
+          [id, NEXT_NEWS, `${subject}\n\n${text}\n\nOrder: ${id}`],
+        );
+        this.reported.add(key);
+      }
+      await atMost(NEWS_WAIT_MS, this.sendUnsentTeamMail(id), (e) => this.logger.error(`Team mail for ${id} failed: ${e.message}`));
+    } catch (error) {
+      this.logger.error(`Could not report order ${id} to the team: ${error.message}`);
     }
   }
 
@@ -1415,15 +1464,29 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         const updates: OrderUpdate[] = [];
         await this.dataSource.transaction(async (manager) => {
           const order = await this.lockOrder(manager, id);
-          if (order.status !== OrderStatus.ACCEPTED || !this.cancelRequestExpired(order)) return;
+          if (order.status !== OrderStatus.ACCEPTED || order.chargebackAt || !this.cancelRequestExpired(order)) return;
           const toHelper = await this.refundAndCancel(manager, order, order.helperId);
           updates.push(toHelper, { ...toHelper, to: order.requesterId });
         });
         updates.forEach((update) => this.notifyOrderUpdate(update));
       } catch (error) {
         this.logger.error(`Could not expire cancel request of order ${id}: ${error.message}`);
+        if (await this.changedMeanwhile(id)) continue;
+        await this.reportOnce(
+          id,
+          `Requester not refunded for order ${id}`,
+          `The helper did not answer the cancel request within 48 hours, but the refund failed: ${error.message}\n\nPinGig keeps retrying.`,
+        );
       }
     }
+  }
+
+  /** News from the bank that was waiting for the same gig can explain why a sweep could not finish it. */
+  private changedMeanwhile(id: string): Promise<boolean> {
+    return this.dataSource.transaction(async (manager) => {
+      const order = await this.lockOrder(manager, id);
+      return order.status !== OrderStatus.ACCEPTED || !!order.chargebackAt;
+    });
   }
 
   private doneExpired(order: Order): boolean {
