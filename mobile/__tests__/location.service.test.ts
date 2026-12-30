@@ -8,6 +8,15 @@ jest.mock('expo-location', () => ({
   requestForegroundPermissionsAsync: jest.fn(),
   watchPositionAsync: jest.fn(),
 }));
+const mockKept = new Map<string, string>();
+jest.mock('@react-native-async-storage/async-storage', () => ({
+  __esModule: true,
+  default: {
+    getItem: async (key: string) => mockKept.get(key) ?? null,
+    setItem: async (key: string, value: string) => void mockKept.set(key, value),
+    removeItem: async (key: string) => void mockKept.delete(key),
+  },
+}));
 const mockSocket = { updateLocation: jest.fn(), getConnectionStatus: jest.fn(), on: jest.fn(), off: jest.fn() };
 jest.mock('../src/services/websocket.service', () => ({ __esModule: true, default: mockSocket }));
 jest.mock('../src/services/geofencing.service', () => ({ __esModule: true, default: { checkLocation: jest.fn(), seenAt: jest.fn() } }));
@@ -22,6 +31,7 @@ const at = (latitude: number, timestamp = Date.now()) => ({
 let service: typeof import('../src/services/location.service').default;
 beforeEach(() => {
   jest.resetAllMocks();
+  mockKept.clear();
   jest.spyOn(console, 'error').mockImplementation(() => {});
   jest.isolateModules(() => (service = require('../src/services/location.service').default));
 });

@@ -115,10 +115,7 @@ export default function HomeScreen({ navigation }: Props) {
     if (locationService.isLocationTracking()) stopSharing();
   };
 
-  /** Refreshing the list shares the position too, but not once they have switched that off. */
-  const switchedOff = useRef(false);
   const stopSharing = () => {
-    switchedOff.current = true;
     locationService.stopSharing();
     setIsTracking(false);
   };
@@ -133,9 +130,7 @@ export default function HomeScreen({ navigation }: Props) {
       setSearchFrom((from) =>
         from && distanceBetween(from, location) < SAME_PLACE_METERS ? from : location,
       );
-      if (report && !switchedOff.current && !location.approximate) {
-        websocketService.updateLocation(location.latitude, location.longitude);
-      }
+      if (report && !location.approximate) locationService.reportOnce(location);
     });
   };
 
@@ -195,7 +190,6 @@ export default function HomeScreen({ navigation }: Props) {
     }
     const success = await locationService.startTracking();
     setIsTracking(success);
-    if (success) switchedOff.current = false;
     if (!success) {
       Alert.alert('Location not available', 'Check location access in Settings.');
       return;

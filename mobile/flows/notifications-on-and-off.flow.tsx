@@ -303,6 +303,29 @@ test('"Share my location" switched off again: no more news of gigs near that spo
   expect(pushedAbout(hal.device.pushToken!, second).map((p) => p.body)).toEqual([]);
 });
 
+test('sharing switched off, the app closed and opened again: refreshing the list does not share the spot', async () => {
+  const sam = await newcomer(phoneFor('Sam'));
+  const { user } = await sam.call('get', '/users/me');
+  const kept = () => database('SELECT 1 FROM users WHERE id = $1 AND "lastLocationUpdatedAt" IS NOT NULL', [user.id]).length > 0;
+  await sam.toggle('Share my location');
+  await until(kept);
+  expect(kept()).toBe(true);
+  await sam.toggle('Share my location');
+  await until(() => !kept());
+  await sam.closeApp();
+  await sam.openApp();
+  await sam.sees('Gigs near you');
+  await until(() => sam.buttons().includes('Post a gig'));
+  await sam.pullToRefresh();
+  for (let i = 0; i < 15; i++) await sam.rest();
+  expect(kept()).toBe(false);
+
+  // Switched on again, it is shared
+  await sam.toggle('Share my location');
+  await until(kept);
+  expect(kept()).toBe(true);
+});
+
 test('location taken away in Settings while sharing: the switch no longer says it is on', async () => {
   const sam = await newcomer(phoneFor('Sam'));
   await sam.toggle('Share my location');

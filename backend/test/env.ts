@@ -18,6 +18,8 @@ Object.assign(process.env, {
   AI_DISPUTE_MIN_CONFIDENCE: '0.8',
   PLATFORM_FEE_PERCENTAGE: '15',
   MIN_PAYOUT_USD: '25',
+  // Nobody listens there. A test that looks at pushes brings its own push service.
+  EXPO_BASE_URL: 'http://127.0.0.1:9',
   SUPPORT_EMAIL: 'team@example.com',
   // The tests run the deadline sweeps themselves.
   CANCEL_SWEEP_SECONDS: '86400',
