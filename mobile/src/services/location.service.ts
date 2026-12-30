@@ -270,9 +270,24 @@ class LocationService {
     await websocketService.updateLocation(latitude, longitude);
   }
 
-  /** The same on a new connection, with the newest exact position if it still says where they are. */
-  async reportLatest() {
-    if (this.latest && Date.now() - this.latest.timestamp < STILL_HERE_MS) await this.reportOnce(this.latest);
+  /** The same on a new connection. False if there is no exact position that still says where they are. */
+  async reportLatest(): Promise<boolean> {
+    if (!this.latest || Date.now() - this.latest.timestamp >= STILL_HERE_MS) return false;
+    await this.reportOnce(this.latest);
+    return true;
+  }
+
+  /** Calls back as the phone moves, for a screen that shows what is around it. Resolves with how to stop. */
+  async follow(onLocation: (location: UserLocation) => void): Promise<() => void> {
+    try {
+      const watch = await Location.watchPositionAsync(
+        { accuracy: Location.Accuracy.Balanced, distanceInterval: 50 },
+        (location) => onLocation(toUserLocation(location)),
+      );
+      return () => watch.remove();
+    } catch {
+      return () => undefined;
+    }
   }
 
   /** The next person on this phone decides for themselves. */

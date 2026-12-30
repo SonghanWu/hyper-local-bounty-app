@@ -10,6 +10,7 @@ import geofencingService from '../services/geofencing.service';
 import api from '../services/api';
 import { currentLogin } from '../services/login';
 import { isDemoAccount } from '../utils/demo';
+import { unfinishedGig, UnfinishedGig } from '../services/unfinished-gig';
 import { getPaymentsConfig, payForOrder, PaymentsConfig } from '../services/payments';
 import { handleEmailNotVerified } from '../utils/verifyEmail';
 import { formatDistance } from '../utils/format';
@@ -19,7 +20,7 @@ import { formatRelativeTime } from '../utils/dateFormatter';
 import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
 import { Button, Choices, GigRow, Loading, Message } from '../components/ui';
 import { colors, type } from '../theme';
-import { isAnswerLost, isLoginExpired, showError } from '../utils/showError';
+import { inWords, isAnswerLost, isLoginExpired, showError } from '../utils/showError';
 import { useReload } from '../utils/useReload';
 import { uuid } from '../utils/uuid';
 
@@ -44,8 +45,10 @@ const RADII = [500, 1000, 2000, 5000, 10000];
 const SAME_PLACE_METERS = 25;
 /** With only approximate location allowed, phones are off by a mile or more. */
 const ROUGH_METERS = 500;
-/** After a lost answer, the same words again this soon mean the same gig. */
+/** After a lost answer, the same words again this soon mean the same gig. Later, only at the same place. */
 const SAME_GIG_MS = 10 * 60 * 1000;
+const SAME_GIG_AT_ALL_MS = 24 * 60 * 60 * 1000;
+const SAME_GIG_METERS = 200;
 const MAX_RADIUS = RADII[RADII.length - 1];
 
 export default function HomeScreen({ navigation }: Props) {
@@ -75,7 +78,7 @@ export default function HomeScreen({ navigation }: Props) {
   const sheetDismissed = useRef<(() => void) | null>(null);
   // Only the newest search may update the list
   const latestSearch = useRef(0);
-  const posting = useRef<{ content: string; id: string; lostAt?: number } | null>(null);
+  const posting = useRef<UnfinishedGig | null>(null);
 
   useEffect(() => {
     start();
@@ -83,10 +86,15 @@ export default function HomeScreen({ navigation }: Props) {
     const handleConnect = () => {
       setIsConnected(true);
       // The phone may have found itself before the connection was up
-      locationService.reportLatest();
-      if (!starting.current && !locationRef.current) locate();
+      locationService.reportLatest().then((isKnown) => {
+        if (starting.current || AppState.currentState === 'background') return;
+        if (!locationRef.current) locate();
+        else if (!isKnown) locateAgain();
+      });
+      loadRules();
       followMine();
     };
+    unfinishedGig.read().then((gig) => (posting.current ??= gig));
     locationService.isSwitchedOff().then((off) => {
       setWantsAlerts(!off);
       // The server may not have heard of it yet, or got a position from another phone
@@ -174,15 +182,19 @@ export default function HomeScreen({ navigation }: Props) {
       // They asked for nothing, and the list they are looking at is still of use
       if (search !== latestSearch.current || (quietly && hasList.current)) return;
       hasList.current = false;
-      setLoadError(error.response?.data?.message || 'Check your connection and try again.');
+      setLoadError(inWords(error, 'Check your connection and try again.'));
     }
   }, []);
 
-  // Rules like the smallest reward; asked again if the app started offline
+  /** Rules like the smallest reward; asked again if the app started offline. */
+  const loadRules = () => {
+    getPaymentsConfig().then(setPayments).catch(() => {});
+    isDemoAccount().then(setIsDemo);
+  };
+
   useFocusEffect(
     useCallback(() => {
-      getPaymentsConfig().then(setPayments).catch(() => {});
-      isDemoAccount().then(setIsDemo);
+      loadRules();
       locateAgain();
     }, []),
   );
@@ -277,8 +289,12 @@ export default function HomeScreen({ navigation }: Props) {
     try {
       // The same gig again after a lost answer keeps its id, so it is posted once
       const content = JSON.stringify(draft);
-      const { lostAt } = posting.current ?? {};
-      if (posting.current?.content !== content || (lostAt && Date.now() - lostAt > SAME_GIG_MS)) posting.current = { content, id: uuid() };
+      const startNew = async () => {
+        posting.current = { content, id: uuid(), startedAt: Date.now() };
+        await unfinishedGig.keep(posting.current);
+      };
+      const age = Date.now() - (posting.current?.startedAt ?? 0);
+      if (posting.current?.content !== content || age > SAME_GIG_AT_ALL_MS) await startNew();
       const post = () =>
         api.post('/orders', {
           id: posting.current!.id,
@@ -287,16 +303,20 @@ export default function HomeScreen({ navigation }: Props) {
           longitude: location.longitude,
         });
       let response = await post();
-      const { status, paymentStatus } = response.data.order ?? {};
-      if (status === 'CANCELLED' || paymentStatus === 'PAID') {
-        // It had arrived, and they found it and cancelled or paid it since: this is a new one
-        posting.current = { content, id: uuid() };
+      const { status, paymentStatus, latitude, longitude } = response.data.order ?? {};
+      const isElsewhere = () =>
+        distanceBetween({ latitude: Number(latitude), longitude: Number(longitude) }, location) > SAME_GIG_METERS;
+      if (status === 'CANCELLED' || status === 'COMPLETED' || paymentStatus === 'PAID' || (age > SAME_GIG_MS && isElsewhere())) {
+        // It had arrived, and they found it and cancelled, paid or finished it since, or
+        // want the same done somewhere else: this is a new one
+        await startNew();
         response = await post();
       }
 
       if (response.data.success) {
         const createdOrder = response.data.order;
         posting.current = null;
+        unfinishedGig.forget().catch(() => undefined);
 
         // Start geofencing monitoring for requester
         geofencingService.startMonitoring(
@@ -326,7 +346,7 @@ export default function HomeScreen({ navigation }: Props) {
         return true;
       }
     } catch (error: any) {
-      if (posting.current && isAnswerLost(error)) posting.current.lostAt = Date.now();
+      if (posting.current && isAnswerLost(error)) posting.current.mayHaveArrived = true;
       if (isLoginExpired(error)) return false;
       if (error.response?.data?.error === 'EMAIL_NOT_VERIFIED') {
         await closePostForm();
@@ -506,7 +526,7 @@ export default function HomeScreen({ navigation }: Props) {
         onClose={() => {
           // The next time they fill in the form it is a new gig, unless this
           // one is on its way or may have arrived, and has to be sent again
-          if (!isPosting && !posting.current?.lostAt) posting.current = null;
+          if (!isPosting && !posting.current?.mayHaveArrived) posting.current = null;
           formClosed.current += 1;
           setShowPostForm(false);
         }}

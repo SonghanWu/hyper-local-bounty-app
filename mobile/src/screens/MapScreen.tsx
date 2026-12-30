@@ -1,5 +1,5 @@
 import React, { useMemo, useRef, useState, useCallback } from 'react';
-import { ActivityIndicator, Alert, AppState, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { ActivityIndicator, Alert, AppState, BackHandler, Linking, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import MapView, { Marker, PROVIDER_GOOGLE } from 'react-native-maps';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
@@ -69,6 +69,8 @@ export default function MapScreen({ navigation }: Props) {
   const [currentLocation, setCurrentLocation] = useState(() => locationService.getLatest());
   const [nearbyOrders, setNearbyOrders] = useState<NearbyOrder[]>([]);
   const [searchRadius, setSearchRadius] = useState(2000); // Default 2km
+  /** The distance the pins were searched with, which can be older than the chosen one. */
+  const [pinsRadius, setPinsRadius] = useState(searchRadius);
   const [isLoadingLocation, setIsLoadingLocation] = useState(!currentLocation);
   const [hasLoaded, setHasLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
@@ -105,7 +107,11 @@ export default function MapScreen({ navigation }: Props) {
       setFailed(false);
       setHasLoaded(true);
       if (response.data?.success) {
-        setNearbyOrders(response.data.orders ?? []);
+        const orders: NearbyOrder[] = response.data.orders ?? [];
+        setNearbyOrders(orders);
+        setPinsRadius(searched);
+        // A gig that is gone doesn't open its card by itself if it comes back
+        setSelectedIds((ids) => ids.filter((id) => orders.some((order) => order.id === id)));
       }
     } catch (error: any) {
       if (isOutdated()) return;
@@ -118,6 +124,7 @@ export default function MapScreen({ navigation }: Props) {
   }, []);
 
   const recenter = useCallback(() => {
+    movedByHand.current = false;
     const location = locationRef.current;
     if (location && mapRef.current) {
       mapRef.current.animateToRegion(
@@ -138,23 +145,39 @@ export default function MapScreen({ navigation }: Props) {
   useFocusEffect(
     useCallback(() => {
       let left = false;
+      let isFollowing = false;
+      let stopFollowing = () => {};
+      const show = (location: UserLocation) => {
+        if (left) return;
+        locationRef.current = location;
+        setCurrentLocation(location);
+        setIsLoadingLocation(false);
+        const moved = searchFrom.current ? distanceBetween(searchFrom.current, location) : Infinity;
+        if (moved < SAME_PLACE_METERS) return;
+        searchFrom.current = location;
+        fetchNearbyOrders();
+        if (moved > RECENTER_METERS && !movedByHand.current) recenter();
+      };
+      /** On a walk or a bus, with the map open all the time. */
+      const follow = async () => {
+        if (isFollowing) return;
+        isFollowing = true;
+        const stop = await locationService.follow((location) => {
+          const known = locationRef.current;
+          // Rougher than what is known, unless they really moved
+          if (!known || distanceBetween(known, location) > Math.max(SAME_PLACE_METERS, location.accuracy ?? 0)) show(location);
+        });
+        if (left) stop();
+        else stopFollowing = stop;
+      };
       const locate = async () => {
         const isFirst = !asked.current;
         asked.current = true;
         const hasPermission = await (isFirst ? locationService.requestPermissions() : locationService.isAllowed());
         if (!left) setIsDenied(!hasPermission);
         if (hasPermission) {
-          await locationService.locate((location) => {
-            if (left) return;
-            locationRef.current = location;
-            setCurrentLocation(location);
-            setIsLoadingLocation(false);
-            const moved = searchFrom.current ? distanceBetween(searchFrom.current, location) : Infinity;
-            if (moved < SAME_PLACE_METERS) return;
-            searchFrom.current = location;
-            fetchNearbyOrders();
-            if (moved > RECENTER_METERS && !movedByHand.current) recenter();
-          });
+          await locationService.locate(show);
+          if (!left) follow();
         } else if (isFirst) {
           Alert.alert('Turn on location', 'Enable location access to see nearby gigs on the map.');
         }
@@ -166,6 +189,7 @@ export default function MapScreen({ navigation }: Props) {
       });
       return () => {
         left = true;
+        stopFollowing();
         appState.remove();
       };
     }, [fetchNearbyOrders, recenter]),
@@ -178,6 +202,19 @@ export default function MapScreen({ navigation }: Props) {
       const interval = setInterval(fetchNearbyOrders, REFRESH_INTERVAL_MS);
       return () => clearInterval(interval);
     }, [fetchNearbyOrders]),
+  );
+
+  // Android's Back button closes the card before it leaves the map
+  const hasCard = nearbyOrders.some((order) => selectedIds.includes(order.id));
+  useFocusEffect(
+    useCallback(() => {
+      if (!hasCard) return;
+      const back = BackHandler.addEventListener('hardwareBackPress', () => {
+        setSelectedIds([]);
+        return true;
+      });
+      return () => back.remove();
+    }, [hasCard]),
   );
 
   // Not again for every poll's spinner: each pin is a native view
@@ -252,7 +289,7 @@ export default function MapScreen({ navigation }: Props) {
                 : "Can't find your location"
               : failed
               ? "Can't load gigs, trying again"
-              : !hasLoaded
+              : !hasLoaded || pinsRadius !== searchRadius
                 ? 'Looking for gigs'
                 : `${nearbyOrders.length} gig${nearbyOrders.length === 1 ? '' : 's'}${hasFarGigs ? '' : ` within ${formatDistance(searchRadius)}`}`}
           </Text>

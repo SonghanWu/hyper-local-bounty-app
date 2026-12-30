@@ -10,7 +10,6 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
-import { useFocusEffect } from '@react-navigation/native';
 import { rememberMe } from '../services/me';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import api, { authApi, whileLoginChanges } from '../services/api';
@@ -23,6 +22,7 @@ import { formatDistance } from '../utils/format';
 import { Button, Choices, Field, Loading } from '../components/ui';
 import { colors, type } from '../theme';
 import { isAnswerLost, showError } from '../utils/showError';
+import { useReload } from '../utils/useReload';
 
 const RADII = [500, 1000, 2000, 5000];
 
@@ -60,9 +60,9 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
   }, []);
 
   // People are blocked on other screens
-  useFocusEffect(
-    useCallback(() => {
-      loadUserProfile();
+  useReload(
+    useCallback((quietly?: boolean) => {
+      loadUserProfile(quietly);
       loadBlocked();
     }, [loadBlocked]),
   );
@@ -84,7 +84,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
     ]);
   };
 
-  const loadUserProfile = async () => {
+  const loadUserProfile = async (quietly = false) => {
     try {
       const response = await api.get('/users/me');
       if (response.data.success) {
@@ -103,7 +103,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
       }
     } catch (error: any) {
       console.error('Failed to load profile:', error);
-      if (!isLoaded.current) Alert.alert("Couldn't load your profile", 'Check your connection and try again.');
+      if (!isLoaded.current && !quietly) Alert.alert("Couldn't load your profile", 'Check your connection and try again.');
     }
     setIsLoading(false);
   };

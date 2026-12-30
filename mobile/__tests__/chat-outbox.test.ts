@@ -1,5 +1,9 @@
 import { ChatOutbox } from '../src/services/chat-outbox';
 
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
+
 /** A connection that answers only when the test says so. */
 function fakeSocket(connected: boolean) {
   const listeners: Record<string, () => void> = {};

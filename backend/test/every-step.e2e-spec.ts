@@ -360,9 +360,7 @@ beforeAll(async () => {
 afterAll(() => h.stop());
 beforeEach(async () => {
   // The sweeps look at everything, so nothing of an earlier case may remain
-  await h.db.query('TRUNCATE users, orders, monthly_payouts CASCADE');
-  Object.assign(orders, { payoutFailuresReportedFor: null });
-  orders.reported.clear();
+  await h.db.query('TRUNCATE users, orders, monthly_payouts, team_notices CASCADE');
 });
 
 /** What Stripe's own records make it send, each event twice. */

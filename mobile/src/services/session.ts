@@ -5,6 +5,8 @@ import websocketService from './websocket.service';
 import notificationService from './notification.service';
 import { authApi } from './api';
 import { chatDrafts } from './chat-drafts';
+import { unfinishedGig } from './unfinished-gig';
+import { unsentMessages } from './unsent-messages';
 import { loginChanged } from './login';
 
 const INSTALLED = 'installed';
@@ -23,6 +25,8 @@ export async function clearSession() {
     () => notificationService.forgetThisPhone(),
     () => AsyncStorage.removeItem('user'),
     () => locationService.forgetChoice(),
+    () => unfinishedGig.forget(),
+    () => unsentMessages.forget(),
   ];
   for (const step of steps) {
     await step().catch((error) => console.warn('Logging out, a step failed:', error));

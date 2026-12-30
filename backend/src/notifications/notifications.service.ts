@@ -151,22 +151,27 @@ export class NotificationsService {
     }
   }
 
-  /** Push one message to one user, if they have push turned on. */
+  /** Push one message to one user, if they have push turned on. False if it can't have reached a phone. */
   async sendToUser(
     userId: string,
     title: string,
     body: string,
     data: Record<string, unknown>,
-  ): Promise<void> {
+  ): Promise<void | false> {
     const user = await this.usersRepository.findOne({ where: { id: userId } });
-    if (!user?.pushNotificationsEnabled || !Expo.isExpoPushToken(user.expoPushToken)) return;
-    await this.deliver([{ to: user.expoPushToken, sound: 'default', title, body, data, priority: 'high' }]);
+    if (!user?.pushNotificationsEnabled || !Expo.isExpoPushToken(user.expoPushToken)) return false;
+    if (!(await this.deliver([{ to: user.expoPushToken, sound: 'default', title, body, data, priority: 'high' }]))) return false;
   }
 
-  private async deliver(messages: ExpoPushMessage[]): Promise<void> {
+  private async deliver(messages: ExpoPushMessage[]): Promise<boolean> {
+    let all = true;
     for (const chunk of this.expo.chunkPushNotifications(messages)) {
-      await this.deliverTogether(chunk).catch((error) => console.error('Error sending push notifications:', error));
+      await this.deliverTogether(chunk).catch((error) => {
+        all = false;
+        console.error('Error sending push notifications:', error);
+      });
     }
+    return all;
   }
 
   private async deliverTogether(messages: ExpoPushMessage[], isRetry = false): Promise<void> {

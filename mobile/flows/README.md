@@ -103,3 +103,7 @@ touch areas and native crashes still need a look on a device.
 | `a-day-later` | New-gig alerts for a day after the app was opened, and none after switching them off, logging out or losing permission |
 | `held-answers` | The load balancer answers 502, 503 or 504, at once or late, whether or not the server did the work: nothing twice, nothing untrue |
 | `regulars` | The same few people doing many gigs for each other over weeks: lists, chats, wallets and money keep agreeing |
+| `map-days` | People who use the map as their main screen: pins, cards, distances, Back, walking with the map open, gigs that go while a card shows them |
+| `every-label` | A walker over every screen in long stories: labels for screen readers, amounts, dates, plurals, long names, large text |
+| `swiped-away` | The app closed at the worst moment of every action and opened again: nothing twice, nothing lost without a word |
+| `signal-comes-back` | Opened or used without signal, which returns after seconds, minutes or hours: every screen recovers by itself |

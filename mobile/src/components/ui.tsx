@@ -11,6 +11,7 @@ import {
   TextInputProps,
   View,
   ViewStyle,
+  useWindowDimensions,
 } from 'react-native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { colors, fonts, radius, type } from '../theme';
@@ -145,18 +146,22 @@ export function FormError({ message }: { message: string | null }) {
   );
 }
 
-/** The gold coin from the logo, stamped with a gig's reward. */
-export function Coin({ amount, size = 54 }: { amount: number | string; size?: number }) {
+/** Larger text would push the title off a row. */
+const MAX_COIN_SCALE = 1.6;
+
+/** The gold coin from the logo, stamped with a gig's reward. Grows with the phone's text size. */
+export function Coin({ amount, size: normalSize = 54 }: { amount: number | string; size?: number }) {
+  const size = normalSize * Math.min(Math.max(useWindowDimensions().fontScale, 1), MAX_COIN_SCALE);
   const label = formatMoney(amount);
   // "$12.50" needs smaller type than "$20"
-  const fontSize = size * 0.3 * Math.min(1, 4.4 / label.length);
+  const fontSize = normalSize * 0.3 * Math.min(1, 4.4 / label.length);
   return (
     <View style={[styles.coin, { width: size, height: size, borderRadius: size / 2 }]}>
       <View style={[styles.coinRing, { borderRadius: size / 2 }]}>
         <Text
           style={[styles.coinText, { fontSize, lineHeight: fontSize * 1.2 }]}
           numberOfLines={1}
-          allowFontScaling={false}
+          maxFontSizeMultiplier={MAX_COIN_SCALE}
         >
           {label}
         </Text>
@@ -305,7 +310,7 @@ export function GigRow({
             {gig.description}
           </Text>
         )}
-        <Text style={[type.small, styles.rowMeta]} numberOfLines={1}>
+        <Text style={[type.small, styles.rowMeta]} numberOfLines={2}>
           {meta}
         </Text>
         {showStatus && <StatusPill status={gig.status} paymentStatus={gig.paymentStatus} confirming={confirming} />}
