@@ -20,7 +20,7 @@ beforeEach(async () => {
 });
 
 const bank = (order: { paymentIntentId: string }, type: string, extra = {}) =>
-  h.webhook(type, { payment_intent: order.paymentIntentId, ...extra });
+  h.webhook(type, { id: `dp_${order.paymentIntentId}`, payment_intent: order.paymentIntentId, ...extra });
 
 /** A gig whose card payment Stripe took, but we haven't heard about it. */
 const unheard = async () => {

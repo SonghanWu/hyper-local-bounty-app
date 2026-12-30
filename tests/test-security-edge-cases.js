@@ -543,7 +543,7 @@ async function chargebacks() {
     if (accept) await act(h, o, 'accept');
     return o;
   };
-  const bank = (o, type, extra = {}) => webhook(type, { payment_intent: o.pi, ...extra });
+  const bank = (o, type, extra = {}) => webhook(type, { id: `dp_${o.pi}`, payment_intent: o.pi, ...extra });
 
   let o = await make();
   await act(h, o, 'mark-done');
