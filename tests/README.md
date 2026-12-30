@@ -12,6 +12,7 @@ Comprehensive automated tests for all phases of the hyper-local bounty app.
 | Money flows on a real database: payouts, chargebacks, disputes, notifications | `backend/test/*.e2e-spec.ts` | `cd backend && npm run test:e2e` |
 | Every field at its limits, every state of a gig × every person × every action, logins, flooding, sockets | `backend/test/{input-validation,order-states,security,sockets}.e2e-spec.ts` | same |
 | Random weeks of gigs with the books checked after every step; demo, blocked and deleted accounts on every way two people can meet | `backend/test/{money-journeys,isolation}.e2e-spec.ts` | same |
+| AI agents that write gigs: what a key can and can't do, limits, the MCP tools ([docs](../docs/agents.md)) | `backend/test/agents.e2e-spec.ts` | same |
 | App: payments, every screen × every way a request can fail, sessions, store permissions | `mobile/__tests__` | `cd mobile && npm test` |
 | Click-through: two people tapping through whole gigs in the real app, against a real backend | `mobile/flows` ([how it works](../mobile/flows/README.md)) | `cd mobile && npm run test:flows` |
 | Website: links, promises against the source, fit on a phone (the last needs Playwright, else skipped) | `tests/test-website.js` | `node tests/test-website.js` |
