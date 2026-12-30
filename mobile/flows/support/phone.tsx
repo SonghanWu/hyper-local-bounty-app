@@ -489,6 +489,7 @@ export class Phone {
         throw new Error(
           `${this.owner} waited ${PATIENCE_MS / 1000} s ${what}.\n` +
             `Dialogs: ${device.dialogs.map((d) => `${d.title}: ${d.message}`).join(' | ') || 'none'}\n` +
+            (device.modalStuck ? 'The form is stuck: the payment sheet came while it was open\n' : '') +
             `On screen:\n  ${this.lines().join('\n  ')}`,
         );
       }

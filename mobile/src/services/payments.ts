@@ -2,6 +2,7 @@ import { Alert, Linking } from 'react-native';
 import { initStripe, initPaymentSheet, presentPaymentSheet } from '@stripe/stripe-react-native';
 import api from './api';
 import { currentLogin, ifStillOn } from './login';
+import { formSheet } from '../utils/formSheet';
 import { showError } from '../utils/showError';
 
 export interface PaymentsConfig {
@@ -92,6 +93,8 @@ export async function payForOrder(orderId: string): Promise<PayResult> {
     await ifStillOn(login, undefined);
     if (init.error) throw new Error(init.error.message);
 
+    // They have gone on to write something else: the gig keeps its Pay button
+    if (await formSheet.isInTheWay()) return 'canceled';
     const { error } = await presentPaymentSheet();
     if (!error) {
       if (await waitUntilPaid(orderId)) return 'paid';

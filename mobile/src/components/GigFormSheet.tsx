@@ -11,6 +11,7 @@ import {
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { colors, radius, type } from '../theme';
+import { formSheet } from '../utils/formSheet';
 import { parseReward } from '../utils/reward';
 import { Button, Field, FormError } from './ui';
 
@@ -79,6 +80,12 @@ export default function GigFormSheet({
     // Only when the sheet opens: later changes must not overwrite typing
   }, [visible]);
 
+  useEffect(() => {
+    if (!visible) return;
+    formSheet.opened();
+    return formSheet.closed;
+  }, [visible]);
+
   const submit = async () => {
     const rewardAmount = parseReward(reward);
     if (!title.trim()) return setError('Give your gig a title.');
@@ -107,7 +114,10 @@ export default function GigFormSheet({
       animationType="slide"
       transparent
       onRequestClose={onClose}
-      onDismiss={onDismiss}
+      onDismiss={() => {
+        formSheet.dismissed();
+        onDismiss?.();
+      }}
     >
       <KeyboardAvoidingView style={styles.overlay} behavior="padding">
         <View style={styles.sheet}>
