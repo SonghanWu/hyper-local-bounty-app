@@ -106,7 +106,7 @@ describe('Buttons shown', () => {
     ['helper, work done', 'ben', DONE, ['Cancel gig', /^Chat with/]],
     ['requester, problem reported', 'ann', DISPUTED, ["Confirm it's done", /^Chat with/]],
     ['requester, completed', 'ann', { status: 'COMPLETED', paymentStatus: 'PAID_OUT' }, [/^Chat with/]],
-    ['requester, cancelled and refunded', 'ann', { status: 'CANCELLED', paymentStatus: 'REFUNDED' }, []],
+    ['requester, cancelled and refunded', 'ann', { status: 'CANCELLED', paymentStatus: 'REFUNDED' }, [/^Chat with/]],
   ])('%s', async (_, as, changes, expected) => {
     await open(as, changes);
     expect(visibleActions()).toEqual(expected.map(String));

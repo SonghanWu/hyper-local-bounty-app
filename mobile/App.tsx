@@ -52,7 +52,7 @@ export default function App() {
   const endedTooEarly = useRef(false);
 
   const sendToLogin = async () => {
-    await clearSession();
+    await clearSession({ expired: true });
     navigationRef.reset({ index: 0, routes: [{ name: 'Login' }] });
     Alert.alert('Please log in again', 'Your login has expired.');
   };
@@ -107,7 +107,7 @@ export default function App() {
       const isKnown = !!(await AsyncStorage.getItem('user').catch(() => null));
       const patience = new Promise<boolean>((resolve) => setTimeout(() => resolve(false), CHECK_LOGIN_MS));
       if (await (isKnown ? Promise.race([hasEnded, patience]) : hasEnded)) {
-        await clearSession();
+        await clearSession({ expired: true });
         endedTooEarly.current = false;
         return setInitialRoute('Login');
       }

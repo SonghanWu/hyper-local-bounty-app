@@ -29,6 +29,10 @@ interface Order {
   acceptedAt?: string;
   completedAt?: string;
   doneAt?: string | null;
+  disputedAt?: string | null;
+  chargebackAt?: string | null;
+  cancelRequestedAt?: string | null;
+  cancelDeclinedAt?: string | null;
   requester: {
     id: string;
     name: string;
@@ -109,7 +113,17 @@ export default function MyOrdersScreen({ navigation }: Props) {
     );
   };
 
+  /** What it is waiting for, if that is this person. The gig's page says by when. */
+  const toDo = (order: Order) => {
+    if (order.status !== 'ACCEPTED' || order.chargebackAt) return null;
+    if (order.disputedAt || order.cancelDeclinedAt) return 'In dispute: explain what happened in the chat';
+    if (activeTab === 'helping') return order.cancelRequestedAt ? 'The requester wants to cancel: please answer' : null;
+    return order.doneAt ? `${order.helper?.name} says it's done: please check` : null;
+  };
+
   const describe = (order: Order) => {
+    const waiting = toDo(order);
+    if (waiting) return waiting;
     const when = formatTimestamp(order.createdAt);
     if (activeTab === 'helping') return `For ${order.requester.name}, posted ${when}`;
     return order.helper && order.status !== 'CANCELLED'
@@ -129,6 +143,9 @@ export default function MyOrdersScreen({ navigation }: Props) {
           value={activeTab}
           onChange={setActiveTab}
         />
+        {failed && !!myOrders?.length && (
+          <Text style={type.small}>Couldn't refresh. This may be out of date.</Text>
+        )}
       </View>
       <FlatList
         style={styles.list}

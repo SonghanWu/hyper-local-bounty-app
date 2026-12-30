@@ -15,8 +15,8 @@ interface Gig {
 export function followGig(gig: Gig, userId: string) {
   const isRequester = gig.requester?.id === userId;
   const isHelper = gig.helper?.id === userId;
-  const isOpen =
-    gig.status === 'ACCEPTED' ? (isRequester || isHelper) && !gig.doneAt : gig.status === 'PENDING' && isRequester;
+  // Before someone accepts there is nobody to meet
+  const isOpen = gig.status === 'ACCEPTED' && (isRequester || isHelper) && !gig.doneAt;
   if (!isOpen) return geofencingService.stopMonitoring(gig.id);
   geofencingService.startMonitoring(
     gig.id,

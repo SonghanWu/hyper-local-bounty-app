@@ -1,0 +1,180 @@
+import { UsersService } from '../src/users/users.service';
+import { Report, ReportReason } from '../src/safety/report.entity';
+import { UserBlock } from '../src/safety/user-block.entity';
+import { User } from '../src/users/user.entity';
+import { OrderPaymentStatus, OrderStatus } from '../src/orders/order.entity';
+import { Harness, HOUR } from './harness';
+
+/** Rules that could be broken without any other test failing. */
+let h: Harness;
+
+beforeAll(async () => {
+  h = await Harness.start();
+});
+afterAll(() => h.stop());
+
+const row = (user: User) => h.db.getRepository(User).findOneByOrFail({ id: user.id });
+const slowly = () => new Promise((done) => setTimeout(done, 300));
+
+describe('Accepting what was on the screen', () => {
+  it.each([
+    ['title', { title: 'Walk a dog' }],
+    ['description', { description: 'Ground floor only' }],
+    ['reward', { rewardAmount: 25 }],
+  ])('is refused when the %s is no longer what the helper read', async (_, stale) => {
+    const [requester, helper] = [await h.user('Rita'), await h.user('Hal')];
+    const order = await h.paidOrder(requester);
+    const read = { title: 'Carry boxes', description: '', rewardAmount: 20 };
+
+    const refused = await h.http('POST', `/orders/${order.id}/accept`, { as: helper, body: { ...read, ...stale } });
+    expect(refused.status).toBe(400);
+    expect((await h.order(order.id)).status).toBe(OrderStatus.PENDING);
+
+    const taken = await h.http('POST', `/orders/${order.id}/accept`, { as: helper, body: read });
+    expect(taken.status).toBe(201);
+  });
+});
+
+describe('Money', () => {
+  it('a helper whose payout account is not ready cannot take a paid gig', async () => {
+    const requester = await h.user('Rita');
+    const helper = await h.user('Hal', false, { stripeAccountId: `acct_unfinished_${Date.now()}` });
+    const order = await h.paidOrder(requester);
+
+    const r = await h.http('POST', `/orders/${order.id}/accept`, { as: helper });
+
+    expect(r.status).toBe(403);
+    expect((await h.order(order.id)).status).toBe(OrderStatus.PENDING);
+  });
+
+  it('a success of some other payment does not mark an order as paid', async () => {
+    const requester = await h.user('Rita');
+    const { id } = await h.orders.createOrder(requester.id, {
+      title: 'Carry boxes',
+      rewardAmount: 20,
+      latitude: 40.8,
+      longitude: -73.9,
+    });
+    await h.payments.preparePayment(await h.order(id), requester);
+
+    await h.webhook('payment_intent.succeeded', { id: 'pi_other', latest_charge: 'ch_other', metadata: { orderId: id } });
+
+    expect((await h.order(id)).paymentStatus).toBe(OrderPaymentStatus.REQUIRES_PAYMENT);
+  });
+
+  it('two requests at once to set up payouts make one Stripe account', async () => {
+    const helper = await h.user('Hal', false);
+    const real = h.stripe.createExpressAccount.bind(h.stripe);
+    const create = jest.spyOn(h.stripe, 'createExpressAccount').mockImplementation(async () => {
+      await slowly();
+      return real();
+    });
+
+    const both = await Promise.all([1, 2].map(() => h.http('POST', '/payments/connect/onboard', { as: helper })));
+
+    expect(both.map((r) => r.status)).toEqual([200, 200]);
+    expect(create).toHaveBeenCalledTimes(1);
+    create.mockRestore();
+  });
+});
+
+describe('Something changes between a sweep finding a gig and locking it', () => {
+  /** Runs `change` right after the sweep has made its list. */
+  const afterListing = (change: () => Promise<void>) => {
+    const repo = (h.orders as any).ordersRepository;
+    const real = repo.find.bind(repo);
+    jest.spyOn(repo, 'find').mockImplementationOnce(async (options) => {
+      const due = await real(options);
+      await change();
+      return due;
+    });
+  };
+  const ago = (hours: number) => new Date(Date.now() - hours * HOUR);
+  const accepted = async () => h.acceptedOrder(await h.user('Rita'), await h.user('Hal'));
+
+  it.each([
+    ['a problem is reported', { disputedAt: new Date() }],
+    ['the 72 hours start again', { doneAt: new Date() }],
+  ])('the helper is not paid automatically when %s', async (_, change) => {
+    const order = await accepted();
+    await h.set(order.id, { doneAt: ago(73) });
+    afterListing(() => h.set(order.id, change));
+
+    await h.orders.payUnansweredOrders();
+
+    expect((await h.order(order.id)).status).toBe(OrderStatus.ACCEPTED);
+    expect(h.transfersFor(order)).toHaveLength(0);
+  });
+
+  it('there is no automatic refund when the 48 hours start again', async () => {
+    const order = await accepted();
+    await h.set(order.id, { cancelRequestedAt: ago(49) });
+    afterListing(() => h.set(order.id, { cancelRequestedAt: new Date() }));
+
+    await h.orders.expireCancelRequests();
+
+    expect((await h.order(order.id)).status).toBe(OrderStatus.ACCEPTED);
+    expect(h.refundsFor(order)).toHaveLength(0);
+  });
+});
+
+describe('Reports and blocks', () => {
+  it('the same report from two people is two reports', async () => {
+    const [first, second, other] = [await h.user('Ann'), await h.user('Ben'), await h.user('Cal')];
+    const body = { reportedUserId: other.id, reason: Object.values(ReportReason)[0] };
+
+    for (const as of [first, second]) expect((await h.http('POST', '/reports', { as, body })).status).toBe(201);
+
+    const reports = await h.db.getRepository(Report).findBy({ reportedUserId: other.id });
+    expect(reports.map((r) => r.reporterId).sort()).toEqual([first.id, second.id].sort());
+  });
+
+  it('unblocking one person leaves the others blocked', async () => {
+    const [me, one, two] = [await h.user('Ann'), await h.user('Ben'), await h.user('Cal')];
+    for (const them of [one, two]) await h.http('POST', `/users/${them.id}/block`, { as: me });
+
+    await h.http('DELETE', `/users/${one.id}/block`, { as: me });
+
+    const left = await h.db.getRepository(UserBlock).findBy({ blockerId: me.id });
+    expect(left.map((b) => b.blockedId)).toEqual([two.id]);
+  });
+});
+
+describe('Passwords and deleted accounts', () => {
+  const askForCode = async (user: User) =>
+    (await h.http('POST', '/auth/forgot-password', { body: { email: user.email } })).body.devResetCode;
+  const reset = (user: User, code: string) =>
+    h.http('POST', '/auth/reset-password', { body: { email: user.email, code, newPassword: 'N3wPassword' } });
+
+  it.each([
+    [14, 200],
+    [16, 400],
+  ])('a reset code that is %i minutes old gets the answer %i', async (minutes, status) => {
+    const user = await h.user('Ann');
+    const code = await askForCode(user);
+    await h.db
+      .getRepository(User)
+      .update(user.id, { passwordResetSentAt: new Date(Date.now() - minutes * 60 * 1000) });
+
+    expect((await reset(user, code)).status).toBe(status);
+  });
+
+  it('a reset password stops notifications to the phone that was signed in', async () => {
+    const user = await h.user('Ann', true, { expoPushToken: `ExponentPushToken[${Date.now()}]` });
+
+    expect((await reset(user, await askForCode(user))).status).toBe(200);
+
+    expect((await row(user)).expoPushToken).toBeNull();
+  });
+
+  it('deleting an account keeps neither its password nor a pending reset code', async () => {
+    const user = await h.user('Ann');
+    await askForCode(user);
+
+    await h.get(UsersService).deleteAccount(user.id);
+
+    const gone = await row(user);
+    expect(gone.password).not.toBe(user.password);
+    expect(gone.passwordResetCodeHash).toBeNull();
+  });
+});

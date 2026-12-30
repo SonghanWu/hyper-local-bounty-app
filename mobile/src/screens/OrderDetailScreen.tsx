@@ -68,6 +68,10 @@ interface OrderDetail {
 }
 
 const RETRY_MS = 5000;
+const HOUR_MS = 60 * 60 * 1000;
+/** For a deadline: "Dec 25, 2026, 5:37 PM" */
+const hoursAfter = (since: string | null | undefined, hours: number) =>
+  formatTimestamp(new Date(new Date(since!).getTime() + hours * HOUR_MS).toISOString());
 const ABOUT_WHERE = 'Shows about where it is. You get the exact place when you accept.';
 
 export default function OrderDetailScreen({ navigation, route }: Props) {
@@ -286,6 +290,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
 
     const asksHelper = order.requester.id === currentUserId && order.status === 'ACCEPTED';
     const dropsOut = isHelper && order.status === 'ACCEPTED' && !order.disputedAt && !order.cancelRequestedAt;
+    const isPaidFor = order.paymentStatus === 'PAID';
     const givesUp = isHelper && order.status === 'ACCEPTED' && !dropsOut;
     const question = givesUp
       ? 'The requester is refunded and you will not be paid for this gig.'
@@ -295,6 +300,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         : "You won't be paid, and the gig opens again for other helpers."
       : asksHelper
       ? 'Your helper may already be working on this, so they need to agree. If they don\'t respond within 48 hours, the gig is cancelled and you are refunded.'
+      : isPaidFor
+      ? 'This gig will be closed and your payment refunded to your card.'
       : 'This gig will be closed.';
     Alert.alert(dropsOut ? 'Drop out of this gig?' : 'Cancel this gig?', question + practice, [
       { text: 'Keep it', style: 'cancel' },
@@ -457,9 +464,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const canEdit =
     isRequester &&
     (order.status === 'PENDING' || (order.status === 'CANCELLED' && !isPaidOrder));
-  // Also afterwards: someone may have left something behind
+  // Also afterwards: someone may have left something behind, or wants to object to a decision
   const canChat =
-    (isRequester || isHelper) && !!order.helper && ['ACCEPTED', 'COMPLETED'].includes(order.status);
+    (isRequester || isHelper) && !!order.helper && ['ACCEPTED', 'COMPLETED', 'CANCELLED'].includes(order.status);
 
   // Convert latitude/longitude to numbers (PostgreSQL decimal returns as string)
   const latitude = typeof order.latitude === 'string' ? parseFloat(order.latitude) : order.latitude;
@@ -492,7 +499,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   if (disputed) {
     notices.push({
       title: 'Problem reported',
-      body: "Payment is on hold. Explain what happened in the chat within 24 hours; PinGig then reviews both sides and decides. Questions: team@pin-gig.com.",
+      body: `Payment is on hold. Explain what happened in the chat by ${hoursAfter(order.disputedAt, 24)}; PinGig then reviews both sides and decides. Questions: team@pin-gig.com.`,
       urgent: true,
     });
   }
@@ -502,18 +509,18 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       isRequester
         ? {
             title: 'Is the work done?',
-            body: 'Your helper marked this as done. Confirm it or report a problem within 72 hours, or the helper is paid automatically.',
+            body: `Your helper marked this as done. Confirm it or report a problem by ${hoursAfter(order.doneAt, 72)}, or the helper is paid automatically.`,
           }
         : {
             title: 'Waiting for confirmation',
-            body: "If the requester doesn't respond within 72 hours, you are paid automatically.",
+            body: `If the requester doesn't respond by ${hoursAfter(order.doneAt, 72)}, you are paid automatically.`,
           },
     );
   }
   if (cancelDeclined) {
     notices.push({
       title: 'Cancellation declined',
-      body: "Explain what happened in the chat within 24 hours; PinGig then reviews both sides and decides. Questions: team@pin-gig.com.",
+      body: `Explain what happened in the chat by ${hoursAfter(order.cancelDeclinedAt, 24)}; PinGig then reviews both sides and decides. Questions: team@pin-gig.com.`,
     });
   }
   if (cancelPending) {
@@ -522,17 +529,35 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       body: order.chargebackAt
         ? "This is settled once the requester's bank has decided."
         : isHelper
-        ? "The requester wants to cancel. If you don't respond within 48 hours, the gig is cancelled and refunded."
-        : "Waiting for your helper. If they don't respond within 48 hours, the gig is cancelled and you are refunded.",
+        ? `The requester wants to cancel. If you don't respond by ${hoursAfter(order.cancelRequestedAt, 48)}, the gig is cancelled and refunded.`
+        : `Waiting for your helper. If they don't respond by ${hoursAfter(order.cancelRequestedAt, 48)}, the gig is cancelled and you are refunded.`,
     });
   }
+  const isOver = order.status === 'COMPLETED' || order.status === 'CANCELLED';
+  const wasDisputed = !!order.disputedAt || !!order.cancelDeclinedAt;
+  if (isOver && wasDisputed) {
+    notices.push({
+      title: 'The dispute is settled',
+      body:
+        `${order.status === 'COMPLETED' ? 'The helper was paid.' : 'The requester was refunded.'} ` +
+        'If PinGig decided this and you disagree, write to team@pin-gig.com within 7 days of the decision.',
+    });
+  }
+  const paidBySilence =
+    order.status === 'COMPLETED' && !!order.completedAt && !!order.doneAt && !wasDisputed &&
+    new Date(order.completedAt).getTime() - new Date(order.doneAt).getTime() >= 72 * HOUR_MS;
 
   const timeline = [
     { label: 'Posted', at: order.createdAt },
     { label: 'Accepted', at: order.acceptedAt },
+    { label: 'Asked to cancel', at: order.cancelRequestedAt },
+    { label: 'Declined to cancel', at: order.cancelDeclinedAt },
     { label: 'Marked as done', at: order.doneAt },
-    { label: 'Completed', at: order.completedAt },
-  ].filter((step) => !!step.at);
+    { label: 'Reported a problem', at: order.disputedAt },
+    { label: paidBySilence ? 'Completed automatically' : 'Completed', at: order.completedAt },
+  ]
+    .filter((step) => !!step.at)
+    .sort((a, b) => new Date(a.at!).getTime() - new Date(b.at!).getTime());
 
   const hasMainAction =
     (cancelPending && isHelper) || canPay || canAccept || canMarkDone || canComplete || canChat;

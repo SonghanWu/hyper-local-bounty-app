@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Alert, AppState, Pressable, StyleSheet, View } from 'react-native';
+import { Alert, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useHeaderHeight } from '@react-navigation/elements';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -16,7 +16,7 @@ import { currentLogin } from '../services/login';
 import { isLoginExpired } from '../utils/showError';
 import { Person, showSafetyMenu } from '../utils/safety';
 import { Button, Loading, Message } from '../components/ui';
-import { colors, fonts, radius } from '../theme';
+import { colors, fonts, radius, type } from '../theme';
 
 const CATCH_UP_AGAIN_MS = 1500;
 const CHATTING_RECONNECT_MS = 2000;
@@ -70,6 +70,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
   );
   // It may have been sent from here before the chat was left and opened again
   useEffect(() => onDraftReturned(orderId, setDraft), [orderId]);
+  /** Cancelled before this chat was opened: only to read. */
+  const [isOver, setIsOver] = useState(false);
   const unanswered = useRef(0);
   const leaveWhenSent = useRef<(() => void) | null>(null);
 
@@ -146,6 +148,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         const other = order.requester?.id === myId ? order.helper : order.requester;
         if (!closed) setEarlier(order.earlierHelpers ?? []);
         if (!closed && other?.id) setOtherUser({ id: other.id, name: other.name });
+        return order.status as string;
       } catch (e) {
         console.warn('Could not load order for chat menu', e);
       }
@@ -181,8 +184,9 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         const history = await loadHistory();
 
         myId = currentUser.id;
-        await findOther();
+        const status = await findOther();
         if (closed) return;
+        setIsOver(status === 'CANCELLED');
 
         chatSocket = io(`${API_BASE_URL}/chat`, {
           // Not with the login of whoever uses this phone next
@@ -359,6 +363,9 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
             messageTextProps={{ matchers: [URL_MATCHER] }}
           />
         )}
+        {...(isOver && {
+          renderInputToolbar: () => <Text style={styles.over}>This gig was cancelled, so nobody can write here anymore.</Text>,
+        })}
         renderSend={(props) => (
           <Send {...props} containerStyle={styles.send}>
             <View style={styles.sendButton}>
@@ -379,6 +386,7 @@ const styles = StyleSheet.create({
   theirText: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 22, color: colors.text },
   myText: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 22, color: colors.white },
   input: { fontFamily: fonts.regular, fontSize: 16, color: colors.text },
+  over: { ...type.small, padding: 16, textAlign: 'center' },
   send: { justifyContent: 'center', paddingHorizontal: 8, paddingVertical: 4 },
   sendButton: {
     width: 36,

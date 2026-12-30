@@ -206,8 +206,8 @@ export default function HomeScreen({ navigation }: Props) {
 
   // Search again whenever this tab opens, the location is found, the distance changes or the connection returns
   useReload(
-    useCallback((quietly?: boolean) => {
-      if (searchFrom) loadGigs(searchFrom, searchRadius, quietly);
+    useCallback(async (quietly?: boolean) => {
+      if (searchFrom) await loadGigs(searchFrom, searchRadius, quietly);
     }, [searchFrom, searchRadius, loadGigs]),
   );
 
@@ -323,21 +323,16 @@ export default function HomeScreen({ navigation }: Props) {
         posting.current = null;
         unfinishedGig.forget().catch(() => undefined);
 
-        // Start geofencing monitoring for requester
-        geofencingService.startMonitoring(
-          createdOrder.id,
-          { latitude: createdOrder.latitude, longitude: createdOrder.longitude },
-          createdOrder.title,
-          500 // 500 meters alert distance
-        );
-
         await closePostForm();
+        const howToHear = (await notificationService.isRefused())
+          ? ' Notifications are off, so check My gigs to see when someone accepts.'
+          : '';
         if (createdOrder.paymentStatus === 'REQUIRES_PAYMENT') {
           const result = await payForOrder(createdOrder.id, navigation.isFocused);
           if (result === 'paid') {
-            Alert.alert('Gig posted', 'Payment received. Your gig is now visible to helpers nearby.');
+            Alert.alert('Gig posted', `Payment received. Your gig is now visible to helpers nearby.${howToHear}`);
           } else if (result === 'confirming') {
-            Alert.alert('Gig posted', 'Your payment is being confirmed. Helpers nearby can see your gig as soon as it is.');
+            Alert.alert('Gig posted', `Your payment is being confirmed. Helpers nearby can see your gig as soon as it is.${howToHear}`);
           } else {
             Alert.alert(
               'Payment needed',
@@ -345,7 +340,7 @@ export default function HomeScreen({ navigation }: Props) {
             );
           }
         } else {
-          Alert.alert('Gig posted', 'Helpers nearby can see it now.');
+          Alert.alert('Gig posted', `Helpers nearby can see it now.${howToHear}`);
         }
         setIsPosting(false);
         return true;
