@@ -160,9 +160,10 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
         setBalance(balanceResponse.data.balance);
       }
 
-      const config = await getPaymentsConfig().catch(() => null);
-      setRealMoney(!!config?.enabled);
-      if (config?.enabled) {
+      // Not knowing is no reason to show the practice balance
+      const config = await getPaymentsConfig();
+      setRealMoney(config.enabled);
+      if (config.enabled) {
         const status = await getPayoutStatus().catch(() => null);
         if (status) setPayouts(status);
         const [orders, { id }] = await Promise.all([
@@ -190,7 +191,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
       setLoaded(true);
     } catch (error: any) {
       console.error('Failed to load wallet data:', error);
-      if (!quietly) showError("Couldn't load your wallet", error, 'Check your connection and try again.');
+      if (!quietly && navigation.isFocused()) showError("Couldn't load your wallet", error, 'Check your connection and try again.');
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);

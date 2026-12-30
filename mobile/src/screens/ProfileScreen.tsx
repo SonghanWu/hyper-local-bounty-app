@@ -186,9 +186,10 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
         Alert.alert('Changes saved', passwordNews);
 
         if (updateData.newPassword) {
-          setCurrentPassword('');
-          setNewPassword('');
-          setConfirmPassword('');
+          // Unless they are typing another one already
+          setCurrentPassword((now) => (now === currentPassword ? '' : now));
+          setNewPassword((now) => (now === newPassword ? '' : now));
+          setConfirmPassword((now) => (now === confirmPassword ? '' : now));
           setChangingPassword(false);
         }
       }

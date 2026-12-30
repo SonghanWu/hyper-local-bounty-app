@@ -87,7 +87,11 @@ export default function HomeScreen({ navigation }: Props) {
       if (!starting.current && !locationRef.current) locate();
       followMine();
     };
-    locationService.isSwitchedOff().then((off) => setWantsAlerts(!off));
+    locationService.isSwitchedOff().then((off) => {
+      setWantsAlerts(!off);
+      // The server may not have heard of it yet, or got a position from another phone
+      if (off) locationService.forgetPosition();
+    });
     websocketService.on('connect', handleConnect);
     const appState = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;

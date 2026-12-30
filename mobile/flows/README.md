@@ -99,3 +99,7 @@ touch areas and native crashes still need a look on a device.
 | `walked-away` | A button tapped, then on to something else before the server answers: no pop-up about the wrong gig, no payment sheet over other work, nothing typed is lost |
 | `anything-goes` | Seeded random walks on three phones (one Android, one account on two) where the signal, the server, the app, storage, the Keychain, location, the card and the login go wrong between taps; then everything is repaired and phones, server and money are compared (`SEEDS`, `STEPS`) |
 | `anything-goes-found` | What `anything-goes` turned up, each as a short fixed story |
+| `android-days` | Whole gigs on Android: the Back button at every moment, walking away before the answer, leaving the app and coming back |
+| `a-day-later` | New-gig alerts for a day after the app was opened, and none after switching them off, logging out or losing permission |
+| `held-answers` | The load balancer answers 502, 503 or 504, at once or late, whether or not the server did the work: nothing twice, nothing untrue |
+| `regulars` | The same few people doing many gigs for each other over weeks: lists, chats, wallets and money keep agreeing |
