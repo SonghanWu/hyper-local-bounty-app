@@ -6,6 +6,8 @@ const preset = require('jest-expo/jest-preset');
 
 module.exports = {
   preset: 'jest-expo',
+  // Workers keep some of every file they ran; without this they grow to 3 GB each
+  workerIdleMemoryLimit: '1GB',
   testMatch: ['<rootDir>/flows/**/*.flow.ts?(x)'],
   globalSetup: '<rootDir>/flows/support/start-backend.js',
   globalTeardown: '<rootDir>/flows/support/stop-backend.js',

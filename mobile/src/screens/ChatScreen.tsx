@@ -123,6 +123,13 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     let closed = false;
     let retry: ReturnType<typeof setTimeout>;
     const login = currentLogin();
+    /** Couldn't be opened: once there is a sign of a connection, try again without being asked. */
+    let broken = false;
+    const tryAgain = () => {
+      if (!broken || closed) return;
+      broken = false;
+      setAttempt((n) => n + 1);
+    };
 
     const loadHistory = async () => {
       const response = await api.get(`/chat/${orderId}/messages`);
@@ -148,12 +155,15 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     };
     const handleConnect = () => {
       if (myId) findOther();
+      tryAgain();
     };
     websocketService.on('order_accepted', handleOrderUpdate);
     websocketService.on('connect', handleConnect);
     // The connection may have died unnoticed while the phone was in a pocket
     const appState = AppState.addEventListener('change', (state) => {
-      if (state === 'active' && myId) loadHistory().catch(() => {});
+      if (state !== 'active') return;
+      if (myId) loadHistory().catch(() => {});
+      tryAgain();
     });
 
     const initialize = async () => {
@@ -228,6 +238,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       } catch (error) {
         console.error('Failed to initialize chat:', error);
         if (!closed) setFailed(true);
+        broken = true;
       } finally {
         if (!closed) setLoading(false);
       }

@@ -270,6 +270,8 @@ test('declined, asked again from a tablet that missed it all, then finished afte
     expect((await tablet.answer('Could not cancel this gig')).message).toBe(
       'Your helper declined this cancellation. Contact team@pin-gig.com and we will settle it.',
     );
+    // The tablet is still looking up what became of the gig
+    for (let i = 0; i < 50 && actions(tablet).length < 2; i++) await tablet.rest();
     for (const phone of [ann, tablet]) {
       expect(actions(phone)).toEqual(['Chat with Ben', "Confirm it's done"]);
       expect(notices(phone)).toEqual(['Cancellation declined']);
