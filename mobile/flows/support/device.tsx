@@ -67,6 +67,8 @@ export interface DeviceState {
   startedFrom: string | null;
   /** Tap a notification while the app is running. */
   tapNotification: (orderId: string) => void;
+  /** Whether a notification that arrives while the app is on screen is shown. */
+  showsNotification: (data: object) => Promise<boolean>;
   /** Stripe's id of the newest payment. */
   lastPayment: string;
   /** Stripe's side of a payment. Set by phone.tsx. */
@@ -99,6 +101,7 @@ jest.mock('./device-state', () => ({
     pushTokenHeld: null,
     startedFrom: null,
     tapNotification: () => undefined,
+    showsNotification: async () => true,
     lastPayment: '',
     onPaid: () => undefined,
   },
@@ -174,7 +177,10 @@ jest.mock('expo-notifications', () => {
     notification: { request: { identifier: `tap-${++taps}`, content: { data: { orderId } } } },
   });
   return {
-    setNotificationHandler: () => undefined,
+    setNotificationHandler: ({ handleNotification }: any) => {
+      device.showsNotification = async (data: object) =>
+        (await handleNotification({ request: { content: { data } } })).shouldShowBanner;
+    },
     getPermissionsAsync: permission,
     requestPermissionsAsync: permission,
     getExpoPushTokenAsync: async () => {
