@@ -123,6 +123,19 @@ describe("The real judge in the running server", () => {
 });
 
 describe("Deploying", () => {
+  it("a server that stops while the model is thinking leaves the dispute to the next one", async () => {
+    const order = await h.disputedOrder(ann, ben);
+    const send = bedrock(() => new Promise(() => undefined));
+    void (h.orders as any).sweep();
+    for (let i = 0; i < 200 && !send.mock.calls.length; i++)
+      await new Promise((r) => setTimeout(r, 50));
+    expect((await h.order(order.id)).aiClaimedAt).not.toBeNull();
+    await h.stop();
+    h = await Harness.start();
+    fake = h.orders.disputeJudge!;
+    expect((await h.order(order.id)).aiClaimedAt).toBeNull();
+  });
+
   const workflow = readFileSync(
     join(__dirname, "../../.github/workflows/deploy.yml"),
     "utf8",

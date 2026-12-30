@@ -55,6 +55,8 @@ const AI_CLAIM_MS = 30 * 60 * 1000;
 const NEWS_WAIT_MS = 2000;
 /** Stripe waits longer than this for an answer, and without one it sends the news again. */
 const RETURNED_PAYOUT_WAIT_MS = 4000;
+/** Of the 25 seconds that main.ts gives everything. */
+const STOP_WAIT_MS = 10_000;
 /** For everything that keeps failing: a reminder to the team this often. */
 const REMIND_TEAM = '7 days';
 /** Between two pieces of news in unsentTeamMail. */
@@ -92,6 +94,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(OrdersService.name);
   private sweepTimer?: NodeJS.Timeout;
   private readonly running = new Map<string, Promise<void>>();
+  /** The dispute this server is asking the model about. */
+  private reviewing: { id: string; aiClaimedAt: Date } | null = null;
+  private isStopping = false;
   /** Month (YYYY-MM) whose helper payouts this server finished without errors. */
   private payoutsDoneFor: string | null = null;
   /** Settles disputes automatically when configured (see makeDisputeJudge). */
@@ -176,6 +181,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       .limit(10)
       .getMany();
     for (const order of candidates) {
+      if (this.isStopping) return;
       const claimed = await this.ordersRepository
         .createQueryBuilder()
         .update(Order)
@@ -183,6 +189,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         .where(`id = :id AND ${free}`, { id: order.id, expired })
         .execute();
       if (!claimed.affected) continue;
+      this.reviewing = { id: order.id, aiClaimedAt: now };
       try {
         await this.settleDispute(order);
         await this.ordersRepository.update({ id: order.id, aiClaimedAt: now }, { aiReviewedAt: now });
@@ -198,6 +205,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           'Automatic dispute review failed',
           `The automatic review of order ${order.id} ("${order.title}") failed: ${error.message}\n\nIt is retried on every sweep. To settle it by hand: node dist/scripts/resolve-dispute.js ${order.id} refund|payout`,
         );
+      } finally {
+        this.reviewing = null;
       }
     }
   }
@@ -298,7 +307,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
   async onModuleDestroy() {
     clearInterval(this.sweepTimer);
+    this.isStopping = true;
     await this.running.get('Order deadlines');
+    await atMost(STOP_WAIT_MS, this.running.get('Dispute review') ?? Promise.resolve());
+    // The model still hasn't answered: another server may ask it again right away
+    if (this.reviewing) await this.ordersRepository.update(this.reviewing, { aiClaimedAt: null });
   }
 
   private async notifyNearbyHelpers(order: Order): Promise<void> {

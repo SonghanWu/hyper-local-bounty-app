@@ -14,7 +14,7 @@ export function numberSetting(
   const text = read(name);
   if (text === undefined) return normal;
   const value = Number(text);
-  if (text.trim() === '' || !(value >= min && value <= max)) {
+  if (text.trim() === '' || !Number.isFinite(value) || value < min || value > max) {
     throw new Error(`${name}="${text}" is not a number from ${min} to ${max}`);
   }
   return value;
