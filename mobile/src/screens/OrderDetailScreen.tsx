@@ -465,8 +465,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     isRequester &&
     (order.status === 'PENDING' || (order.status === 'CANCELLED' && !isPaidOrder));
   // Also afterwards: someone may have left something behind, or wants to object to a decision
+  const wasDisputed = !!order.disputedAt || !!order.cancelDeclinedAt;
   const canChat =
-    (isRequester || isHelper) && !!order.helper && ['ACCEPTED', 'COMPLETED', 'CANCELLED'].includes(order.status);
+    (isRequester || isHelper) && !!order.helper && (['ACCEPTED', 'COMPLETED'].includes(order.status) || (order.status === 'CANCELLED' && wasDisputed));
 
   // Convert latitude/longitude to numbers (PostgreSQL decimal returns as string)
   const latitude = typeof order.latitude === 'string' ? parseFloat(order.latitude) : order.latitude;
@@ -534,7 +535,6 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     });
   }
   const isOver = order.status === 'COMPLETED' || order.status === 'CANCELLED';
-  const wasDisputed = !!order.disputedAt || !!order.cancelDeclinedAt;
   if (isOver && wasDisputed) {
     notices.push({
       title: 'The dispute is settled',
