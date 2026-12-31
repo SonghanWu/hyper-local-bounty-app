@@ -88,7 +88,7 @@ test('a whole gig life, with back pressed at every step', async () => {
   }
 });
 
-test('news arriving over an open question takes its place, and the gig is still right', async () => {
+test('news arriving over an open question waits its turn, and the gig is still right', async () => {
   const { ann, ben } = await annAndBen();
   await postGig(ann, 'Water plants');
   const [{ id }] = await ann.myGigs();
@@ -98,11 +98,10 @@ test('news arriving over an open question takes its place, and the gig is still 
   await ann.sees('Cancel this gig?');
 
   await accept(ben);
-  await ann.sees('Gig updated');
-  // Android shows one alert at a time
-  expect(ann.device.dialogs.map((d) => d.title)).toEqual(['Gig updated']);
-  await ann.answer('Gig updated');
   await ann.sees('In progress');
+  expect(ann.device.dialogs.map((d) => d.title)).toEqual(['Cancel this gig?']);
+  await ann.answer('Cancel this gig?', 'Keep it');
+  await ann.answer('Gig updated');
   expect(statusOf(id)).toBe('ACCEPTED PAID');
 
   // Asked again, with what is true now

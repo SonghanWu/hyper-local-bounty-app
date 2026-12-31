@@ -68,6 +68,8 @@ export interface DeviceState {
   locationRequests: number;
   /** Dialogs on screen, newest last. */
   dialogs: Dialog[];
+  /** Android's alerts that haven't reported how they ended. */
+  unreported: Dialog[];
   openedLinks: string[];
   /** Payment sheets shown so far. */
   sheetsShown: number;
@@ -121,6 +123,7 @@ jest.mock('./device-state', () => ({
     openedWith: () => undefined,
     locationRequests: 0,
     dialogs: [],
+    unreported: [],
     openedLinks: [],
     sheetsShown: 0,
     modalOnScreen: false,
@@ -365,17 +368,24 @@ jest.mock('react-native/Libraries/NativeModules/specs/NativeDialogManagerAndroid
     buttonNegative: -2,
     buttonNeutral: -3,
   };
-  const showAlert = (config: any, _: unknown, onAction: (action: string, key?: number) => void) => {
+  const showAlert = (config: any, _: unknown, report: (action: string, key?: number) => void) => {
+    // Android reports one ending for each dialog
+    let ended = false;
+    const onAction = (action: string, key?: number) => {
+      if (ended) return;
+      ended = true;
+      report(action, key);
+    };
     const button = (text: string | undefined, key: number) =>
       text === undefined ? [] : [{ text, onPress: () => onAction(constants.buttonClicked, key) }];
     // Alert.js loads this while running, outside the phone's copy of the app, so
     // phone.tsx says whose dialog it is
-    const { dialogs } = (globalThis as any).showingOn;
+    const { dialogs, unreported } = (globalThis as any).showingOn;
     // One at a time: a new alert dismisses the one that is up (DialogModule.kt dismissExisting).
     // The phone's own dialogs are other windows and stay
     const up = dialogs.findIndex((d: any) => d.cancelable !== undefined);
     if (up >= 0) dialogs.splice(up, 1)[0].dismiss();
-    dialogs.push({
+    const dialog = {
       dismiss: () => onAction(constants.dismissed),
       title: config.title,
       message: config.message || undefined,
@@ -385,7 +395,9 @@ jest.mock('react-native/Libraries/NativeModules/specs/NativeDialogManagerAndroid
         ...button(config.buttonNegative, constants.buttonNegative),
         ...button(config.buttonPositive, constants.buttonPositive),
       ],
-    });
+    };
+    dialogs.push(dialog);
+    unreported.push(dialog);
   };
   return { __esModule: true, default: { getConstants: () => constants, showAlert } };
 });

@@ -25,6 +25,7 @@ import { authApi, setSessionExpiredHandler } from './src/services/api';
 import { clearSession, forgetPreviousInstall } from './src/services/session';
 import { rememberMe } from './src/services/me';
 import { untilReadable } from './src/utils/untilReadable';
+import { alertsOneAtATime } from './src/utils/alerts';
 
 /** How long the first screen waits for the server to confirm the saved login. */
 const CHECK_LOGIN_MS = 1000;
@@ -47,6 +48,9 @@ export default function App() {
     Figtree_800ExtraBold,
     ...Ionicons.font,
   });
+
+  // Android only, and before anything here has something to say
+  useEffect(alertsOneAtATime, []);
 
   /** The login ended before there was a screen to leave. */
   const endedTooEarly = useRef(false);
