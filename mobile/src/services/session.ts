@@ -8,12 +8,18 @@ import { chatDrafts } from './chat-drafts';
 import { unfinishedGig } from './unfinished-gig';
 import { unsentMessages } from './unsent-messages';
 import { loginChanged } from './login';
+import { me } from './me';
 import { interruptedEdits } from './interrupted-edits';
 
 const INSTALLED = 'installed';
 
-/** Forget the signed-in user: nothing of theirs keeps running or stays on the phone. */
-export async function clearSession() {
+/**
+ * Forget the signed-in user: nothing of theirs keeps running or stays on the phone.
+ * `expired`: they didn't ask to log out and most likely log in again, so if they had
+ * switched sharing off, it stays off for them.
+ */
+export async function clearSession({ expired = false } = {}) {
+  const owner = expired && (await me(false).catch(() => null))?.id;
   loginChanged();
   await locationService.stopTracking();
   geofencingService.stopAllMonitoring();
@@ -26,7 +32,7 @@ export async function clearSession() {
     () => authApi.logout(),
     () => notificationService.forgetThisPhone(),
     () => AsyncStorage.removeItem('user'),
-    () => locationService.forgetChoice(),
+    () => (owner ? locationService.keepChoiceFor(owner) : locationService.forgetChoice()),
     () => unfinishedGig.forget(),
     () => unsentMessages.forget(),
   ];

@@ -37,7 +37,7 @@ test('back in the app on My gigs or Nearby: the list shows what happened meanwhi
   await aMoment(cy);
 
   expect({
-    myGigsNamesTheHelper: ann.reads('Ben is your helper'),
+    myGigsNamesTheHelper: ann.reads("Ben says it's done: please check"),
     nearbyShowsTheNewGig: cy.reads('Posted while away'),
   }).toEqual({ myGigsNamesTheHelper: true, nearbyShowsTheNewGig: true });
 });

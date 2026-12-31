@@ -17,7 +17,7 @@ const LAST_KNOWN = { maxAge: 24 * 60 * 60 * 1000, requiredAccuracy: 500 };
 /** They have probably moved since, so it is worth asking for a quick, rough position too. */
 const RECENT_MS = 60 * 60 * 1000;
 
-/** Kept on the phone once this person has switched sharing off. */
+/** Kept on the phone once this person has switched sharing off: '1', or their id while nobody is logged in. */
 const SWITCHED_OFF = 'location_sharing_off';
 
 /** A phone that lies still reports no positions, but its owner is still there. */
@@ -39,6 +39,8 @@ class LocationService {
   private pendingFix: Promise<UserLocation | null> | null = null;
   /** For a phone that can't store SWITCHED_OFF, e.g. because it is full. */
   private switchedOff = false;
+  /** Whose choice that was, once their login has expired. */
+  private choiceOf = '';
   private pendingRoughFix: Promise<UserLocation | null> | null = null;
   private nextReport?: ReturnType<typeof setTimeout>;
   /** Switched off by hand: the server has to forget the last position too, as soon as it can be reached. */
@@ -220,8 +222,11 @@ class LocationService {
     const { watchSubscription, latest } = this;
     if (!latest) return;
     const now = Date.now();
+    // Before the answer, or on a slow connection every step would be reported at once
+    const before = this.lastUpdateTime;
+    this.lastUpdateTime = now;
     const success = await websocketService.updateLocation(latest.latitude, latest.longitude);
-    if (success) this.lastUpdateTime = now;
+    if (!success && this.lastUpdateTime === now) this.lastUpdateTime = before;
     // Switched off or on again meanwhile, or a newer position is waiting already
     if (!this.isTracking || this.watchSubscription !== watchSubscription || this.latest !== latest) return;
     if (success) this.reportIn(STILL_HERE_MS);
@@ -291,9 +296,27 @@ class LocationService {
     }
   }
 
+  /** Their login expired: when they are back, it is still switched off. */
+  async keepChoiceFor(userId: string) {
+    if (!(await this.isSwitchedOff())) return;
+    this.switchedOff = true;
+    this.choiceOf = userId;
+    await AsyncStorage.setItem(SWITCHED_OFF, userId);
+  }
+
+  /** Someone is logged in. Not the one it was kept for: they decide for themselves. */
+  async settleChoice(userId: string) {
+    const kept = this.choiceOf || (await AsyncStorage.getItem(SWITCHED_OFF).catch(() => null));
+    if (!kept || kept === '1') return;
+    if (kept !== userId) return this.forgetChoice().catch(() => undefined);
+    this.choiceOf = '';
+    await AsyncStorage.setItem(SWITCHED_OFF, '1').catch(() => undefined);
+  }
+
   /** The next person on this phone decides for themselves. */
   async forgetChoice() {
     this.switchedOff = false;
+    this.choiceOf = '';
     await AsyncStorage.removeItem(SWITCHED_OFF);
   }
 

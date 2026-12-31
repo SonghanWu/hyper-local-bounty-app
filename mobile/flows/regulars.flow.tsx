@@ -29,6 +29,8 @@ interface Gig {
   by: Phone;
   helper?: Phone;
   state: State;
+  /** Settled or not, its chat stays readable. */
+  wasDisputed?: boolean;
   /** Money was taken from the poster's card. */
   paid: boolean;
   said: string[];
@@ -75,7 +77,7 @@ function pageOf(gig: Gig, phone: Phone) {
     if (['taken', 'done', 'declined', 'disputed'].includes(state)) actions.push('Cancel gig');
     if (underWay.includes(state)) actions.push(chatWith);
   }
-  if (state === 'completed') actions.push(chatWith);
+  if (state === 'completed' || (state === 'cancelled' && gig.wasDisputed)) actions.push(chatWith);
   const notice = {
     done: mine ? 'Is the work done?' : 'Waiting for confirmation',
     asked: 'Cancellation requested',
@@ -83,6 +85,14 @@ function pageOf(gig: Gig, phone: Phone) {
     disputed: 'Problem reported',
   }[state as 'done' | 'asked' | 'declined' | 'disputed'];
   return { actions: actions.sort(), notices: notice ? [notice] : [] };
+}
+
+/** The line under it in My gigs: what it waits for from this person, or who the other one is. */
+function lineOf({ state, by, helper }: Gig, phone: Phone) {
+  if (state === 'disputed' || state === 'declined') return 'In dispute: explain what happened in the chat';
+  if (by !== phone) return state === 'asked' ? 'The requester wants to cancel: please answer' : `For ${nameOf(by)}`;
+  if (state === 'done') return `${nameOf(helper!)} says it's done: please check`;
+  return helper && state !== 'cancelled' ? `${nameOf(helper)} is your helper` : 'Posted';
 }
 
 const postedBy = (phone: Phone) => book.filter((gig) => gig.by === phone);
@@ -119,11 +129,11 @@ async function checkLists(phone: Phone) {
     phone,
     () => rows(phone),
     posted
-      .map((g) => `${g.title} | ${g.helper && g.state !== 'cancelled' ? `${nameOf(g.helper)} is your helper` : 'Posted'} | ${PILL(g.state)}`)
+      .map((g) => `${g.title} | ${lineOf(g, phone)} | ${PILL(g.state)}`)
       .sort(),
   );
   await phone.tap(/^Helping \(/);
-  await until(phone, () => rows(phone), helping.map((g) => `${g.title} | For ${nameOf(g.by)} | ${PILL(g.state)}`).sort());
+  await until(phone, () => rows(phone), helping.map((g) => `${g.title} | ${lineOf(g, phone)} | ${PILL(g.state)}`).sort());
 }
 
 async function checkWallet(phone: Phone) {
@@ -258,7 +268,7 @@ async function answerCancel(gig: Gig, button: 'Agree to cancel' | 'Decline') {
   if (button === 'Decline') {
     await helper.answer('Decline cancellation?', 'Decline');
     await helper.sees('Cancellation declined');
-    gig.state = 'declined';
+    Object.assign(gig, { state: 'declined', wasDisputed: true });
   } else {
     await helper.answer('Agree to cancel?', 'Agree');
     await helper.sees('Cancelled');
@@ -291,7 +301,7 @@ async function report(gig: Gig) {
   await gig.by.tap('Report a problem');
   await gig.by.answer('Report a problem?', 'Report problem');
   await gig.by.sees('Problem reported');
-  gig.state = 'disputed';
+  Object.assign(gig, { state: 'disputed', wasDisputed: true });
 }
 
 /** Say something from the gig's page; the other reads it in theirs. */

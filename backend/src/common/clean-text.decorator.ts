@@ -6,10 +6,14 @@ import { IsString, MaxLength, MinLength } from 'class-validator';
 export const cleanText = (value: unknown) =>
   typeof value === 'string' ? value.replace(/\u0000/g, '').trim() : value;
 
+/** Titles and names stand in the middle of our mails, where a line break would let them add lines of their own. */
+export const oneLine = (value: unknown) =>
+  typeof value === 'string' ? (cleanText(value) as string).replace(/[\s\u0085]+/g, ' ') : value;
+
 /** User-entered text: cleaned first, then length-checked. */
-export function CleanText(opts: { min?: number; max: number; message?: string }) {
+export function CleanText(opts: { min?: number; max: number; message?: string; oneLine?: boolean }) {
   return applyDecorators(
-    Transform(({ value }) => cleanText(value)),
+    Transform(({ value }) => (opts.oneLine ? oneLine(value) : cleanText(value))),
     IsString(),
     MinLength(opts.min ?? 0, { message: opts.message }),
     MaxLength(opts.max, { message: opts.message }),

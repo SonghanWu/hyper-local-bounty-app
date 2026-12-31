@@ -176,7 +176,7 @@ export default function GigFormSheet({
               value={description}
               onChangeText={setDescription}
               multiline
-              maxLength={500}
+              maxLength={1000}
             />
             <Field
               label="Reward in dollars"

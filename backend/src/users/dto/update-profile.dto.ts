@@ -6,7 +6,7 @@ const provided = (_: unknown, value: unknown) => value !== undefined;
 
 export class UpdateProfileDto {
   @ValidateIf(provided)
-  @CleanText({ min: 1, max: 50, message: 'Enter a name of up to 50 characters.' })
+  @CleanText({ min: 1, max: 50, oneLine: true, message: 'Enter a name of up to 50 characters.' })
   name?: string;
 
   @ValidateIf(provided)

@@ -5,7 +5,7 @@ import { DESCRIPTION_MAX, REWARD_MAX_USD, TITLE_MAX } from './create-order.dto';
 export class UpdateOrderDto {
   // Not @IsOptional(): that also lets null through, and the column is NOT NULL.
   @ValidateIf((_, value) => value !== undefined)
-  @CleanText({ min: 1, max: TITLE_MAX })
+  @CleanText({ min: 1, max: TITLE_MAX, oneLine: true })
   title?: string;
 
   @IsOptional()

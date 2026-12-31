@@ -27,7 +27,7 @@ test('location taken away in Settings (iPhone): Post a gig says to allow it, not
   expect(ann.device.dialogs.at(-1)!.title).toBe('Location needed');
 });
 
-test('a reported problem: both gig pages tell of the 24 hours to explain before the automatic review', async () => {
+test('a reported problem: both gig pages tell until when to explain before the automatic review', async () => {
   const [ann, ben] = await takenGig('Paint a door');
   await ben.tap('Mark as done');
   await ben.answer('Work finished?', 'Mark as done');
@@ -37,11 +37,11 @@ test('a reported problem: both gig pages tell of the 24 hours to explain before 
   await ben.answer('Gig updated');
   for (const phone of [ann, ben]) {
     await phone.sees('Problem reported');
-    expect(phone.lines().join('\n')).toMatch(/24 hours/);
+    expect(phone.lines().join('\n')).toMatch(/in the chat by \w+ \d+, \d{4}, /);
   }
 });
 
-test('a declined cancellation: both gig pages tell of the 24 hours to explain before the automatic review', async () => {
+test('a declined cancellation: both gig pages tell until when to explain before the automatic review', async () => {
   const [ann, ben] = await takenGig('Mow a lawn');
   await ann.tap('Cancel gig');
   await ann.answer('Cancel this gig?', 'Cancel gig');
@@ -52,7 +52,7 @@ test('a declined cancellation: both gig pages tell of the 24 hours to explain be
   await ann.answer('Gig updated');
   for (const phone of [ann, ben]) {
     await phone.sees('Cancellation declined');
-    expect(phone.lines().join('\n')).toMatch(/24 hours/);
+    expect(phone.lines().join('\n')).toMatch(/in the chat by \w+ \d+, \d{4}, /);
   }
 });
 

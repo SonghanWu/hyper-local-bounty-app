@@ -112,3 +112,6 @@ touch areas and native crashes still need a look on a device.
 | `told-to-tap` | Every notification the server sends, tapped in every situation: the right page, nothing typed is lost, nobody else's things |
 | `read-and-found` | What reading the app's code turned up: the 24 hours before a dispute is decided, location or notifications refused, a tap on the "far from this gig" notification, a chargeback for the requester |
 | `faraway-phones` | Other languages and number keyboards (Arabic digits, decimal commas), time zones and daylight saving, a clock set back, the equator, 0,0 and the 180° meridian, emoji names |
+| `fresh-eyes` | What a first-time requester, an everyday helper and two who disagree can tell from the screen: refunds, deadlines, who decided, what waits for them |
+| `costs-of-staying` | What the app costs a phone it is left open on: timers, listeners, requests, connections, redraws, GPS and storage |
+| `agent-and-owner` | An AI agent drafts gigs through the API; the owner checks, rewords, pays or cancels in the app, a helper does them, the agent withdraws at the worst moment |

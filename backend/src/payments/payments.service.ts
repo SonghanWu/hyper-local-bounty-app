@@ -232,8 +232,8 @@ export class PaymentsService implements OnModuleInit {
     return this.gw.isRefunded(order.paymentIntentId);
   }
 
-  /** Refund (or void) the requester's payment inside an order transaction. */
-  async refundOrder(manager: EntityManager, order: Order): Promise<void> {
+  /** Refund (or void) the requester's payment inside an order transaction. `onlyUnpaid`: never undoes a payment. */
+  async refundOrder(manager: EntityManager, order: Order, { onlyUnpaid = false } = {}): Promise<void> {
     if (order.paymentStatus === OrderPaymentStatus.PAID) {
       if (order.chargebackAt) throw new BadRequestException(CHARGEBACK_HOLD);
       if (await this.helperWasPaid(order)) {
@@ -242,7 +242,7 @@ export class PaymentsService implements OnModuleInit {
       order.stripeRefundId = await this.refundPayment(order);
       order.paymentStatus = OrderPaymentStatus.REFUNDED;
     } else if (order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT && order.paymentIntentId) {
-      await this.voidUnpaidOrder(order);
+      await this.voidUnpaidOrder(order, onlyUnpaid);
     } else if (order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT) {
       order.paymentStatus = OrderPaymentStatus.CANCELLED;
     }
@@ -265,12 +265,13 @@ export class PaymentsService implements OnModuleInit {
    * if the payment went through and only the webhook is missing; then the
    * requester gets a refund instead of an error.
    */
-  private async voidUnpaidOrder(order: Order): Promise<void> {
+  private async voidUnpaidOrder(order: Order, onlyUnpaid: boolean): Promise<void> {
     try {
       await this.gw.cancelPaymentIntent(order.paymentIntentId);
     } catch (error) {
       const { status } = await this.gw.getPaymentIntent(order.paymentIntentId);
       if (status === 'succeeded') {
+        if (onlyUnpaid) throw new BadRequestException('This gig has been paid in the meantime');
         order.stripeRefundId = await this.refundPayment(order);
         order.paymentStatus = OrderPaymentStatus.REFUNDED;
         return;

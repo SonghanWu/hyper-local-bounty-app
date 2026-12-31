@@ -63,8 +63,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
   // People are blocked on other screens
   useReload(
     useCallback((quietly?: boolean) => {
-      loadUserProfile(quietly);
-      loadBlocked();
+      return Promise.all([loadUserProfile(quietly), loadBlocked()]);
     }, [loadBlocked]),
   );
 

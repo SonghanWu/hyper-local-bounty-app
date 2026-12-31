@@ -11,7 +11,7 @@ export class CreateOrderDto {
   @IsUUID()
   id?: string;
 
-  @CleanText({ min: 1, max: TITLE_MAX })
+  @CleanText({ min: 1, max: TITLE_MAX, oneLine: true })
   title: string;
 
   @IsOptional()

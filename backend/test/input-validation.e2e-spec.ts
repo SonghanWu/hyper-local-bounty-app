@@ -49,6 +49,7 @@ const HOSTILE: Array<[string, string]> = [
 ];
 
 /** What a text field must do with anything thrown at it. */
+/** Whatever needs at least one character is a title or a name, and those are one line. */
 function textCases({ min, max, required, nullable }: { min: number; max: number; required: boolean; nullable: boolean }): Case[] {
   const atLeast = (text: string) => (text.length >= min ? text : REFUSED);
   return [
@@ -70,7 +71,7 @@ function textCases({ min, max, required, nullable }: { min: number; max: number;
     ['far too long', 'x'.repeat(max * 10), REFUSED],
     ['the longest with spaces around it', `  ${'x'.repeat(max)}  `, 'x'.repeat(max)],
     ['a NUL byte inside', 'be\u0000fore', 'before'],
-    ...HOSTILE.map(([what, text]): Case => [what, text, text]),
+    ...HOSTILE.map(([what, text]): Case => [what, text, min ? text.replace('\n', ' ') : text]),
   ];
 }
 

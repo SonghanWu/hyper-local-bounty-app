@@ -87,9 +87,11 @@ export default function MapScreen({ navigation }: Props) {
   const movedByHand = useRef(false);
   radiusRef.current = searchRadius;
 
+  const unanswered = useRef(0);
   const fetchNearbyOrders = useCallback(async () => {
     const location = searchFrom.current;
     if (!location) return;
+    unanswered.current += 1;
 
     const searched = radiusRef.current;
     // Another distance or place was chosen meanwhile, with its own search
@@ -108,7 +110,8 @@ export default function MapScreen({ navigation }: Props) {
       setHasLoaded(true);
       if (response.data?.success) {
         const orders: NearbyOrder[] = response.data.orders ?? [];
-        setNearbyOrders(orders);
+        // Every pin is a native view, so the same ones aren't drawn again
+        setNearbyOrders((shown) => (JSON.stringify(shown) === JSON.stringify(orders) ? shown : orders));
         setPinsRadius(searched);
         // A gig that is gone doesn't open its card by itself if it comes back
         setSelectedIds((ids) => ids.filter((id) => orders.some((order) => order.id === id)));
@@ -119,6 +122,7 @@ export default function MapScreen({ navigation }: Props) {
       setFailed(true);
       console.error('Failed to fetch nearby orders for map:', error?.message);
     } finally {
+      unanswered.current -= 1;
       setIsFetchingOrders(false);
     }
   }, []);
@@ -198,9 +202,28 @@ export default function MapScreen({ navigation }: Props) {
   // Poll for nearby orders while the screen is focused.
   useFocusEffect(
     useCallback(() => {
-      fetchNearbyOrders();
-      const interval = setInterval(fetchNearbyOrders, REFRESH_INTERVAL_MS);
-      return () => clearInterval(interval);
+      // On a slow network the answers that are due will do
+      const poll = () => void (unanswered.current < 2 && fetchNearbyOrders());
+      let interval: ReturnType<typeof setInterval> | undefined;
+      const stop = () => {
+        clearInterval(interval);
+        interval = undefined;
+      };
+      const start = () => {
+        if (interval) return;
+        poll();
+        interval = setInterval(poll, REFRESH_INTERVAL_MS);
+      };
+      start();
+      // Nobody looks at it in the background
+      const appState = AppState.addEventListener('change', (state) => {
+        if (state === 'active') start();
+        else if (state === 'background') stop();
+      });
+      return () => {
+        stop();
+        appState.remove();
+      };
     }, [fetchNearbyOrders]),
   );
 

@@ -41,6 +41,6 @@ export class RegisterDto {
   @StrongPassword()
   password: string;
 
-  @CleanText({ min: 1, max: 50, message: 'Enter a name of up to 50 characters.' })
+  @CleanText({ min: 1, max: 50, oneLine: true, message: 'Enter a name of up to 50 characters.' })
   name: string;
 }

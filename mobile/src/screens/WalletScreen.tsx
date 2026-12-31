@@ -133,8 +133,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
   // Payments happen on other screens and phones, and payout details are filled in in the browser
   useReload(
     useCallback((quietly?: boolean) => {
-      loadCurrentUser();
-      loadWalletData(quietly);
+      return Promise.all([loadCurrentUser(), loadWalletData(quietly)]);
     }, []),
   );
 

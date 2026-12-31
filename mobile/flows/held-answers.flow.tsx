@@ -54,6 +54,8 @@ class Balancer {
   noWebsockets = false;
   /** Requests that got an error page, as "POST /orders". */
   readonly met: string[] = [];
+  /** Requests that the server answered. */
+  readonly passed: string[] = [];
 
   static async start() {
     const balancer = new Balancer();
@@ -117,6 +119,7 @@ class Balancer {
           answer.resume();
           return void answer.on('end', fail);
         }
+        this.passed.push(what);
         response.writeHead(answer.statusCode!, answer.headers);
         answer.pipe(response);
       });
@@ -570,6 +573,8 @@ test('chat: opening it meets a 504; Try again or coming back to it shows everyth
   await ann.tap('Try again');
   await ann.sees('The key is under the mat');
   expect(onScreen(ann, 'The key is under the mat')).toBe(1);
+  // Once connected, the chat catches up quietly: that must not be what meets the next trouble
+  await until(ann, () => balancer.passed.filter((what) => /^GET \/chat\/.*messages/.test(what)).length >= 2, 10_000);
 
   balancer.answer(/^GET \/chat\/.*messages/, 503);
   await ann.goBack();

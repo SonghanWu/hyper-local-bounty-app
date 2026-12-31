@@ -4,6 +4,7 @@ import { createHash, randomBytes } from 'crypto';
 import { DataSource, EntityManager, IsNull, MoreThan, Not, Repository } from 'typeorm';
 import { ChatGateway } from '../chat/chat.gateway';
 import { ChatService } from '../chat/chat.service';
+import { Turnstile } from '../common/turnstile';
 import { Order, OrderPaymentStatus, OrderStatus } from '../orders/order.entity';
 import { OrdersService } from '../orders/orders.service';
 import { demoGroupOf } from '../orders/review-demo';
@@ -26,6 +27,9 @@ const MAX_MESSAGES_SHOWN = 100;
 const MAX_GIGS_SHOWN = 50;
 
 const hash = (key: string) => createHash('sha256').update(key).digest('hex');
+
+/** A deleted account or a new password ends its keys, like its logins. */
+const isAlive = ({ user, createdAt }: AgentKey) => user.acceptsTokenFrom(Math.floor(createdAt.getTime() / 1000));
 
 export type GigState =
   | 'waiting_for_owner_approval'
@@ -68,6 +72,9 @@ export function gigState(order: Order): GigState {
  */
 @Injectable()
 export class AgentsService {
+  /** Sending holds one database connection and needs more: many at once would leave none for the rest of the app. */
+  private readonly sending = new Turnstile(3);
+
   constructor(
     @InjectRepository(AgentKey) private readonly keys: Repository<AgentKey>,
     @InjectRepository(Order) private readonly gigs: Repository<Order>,
@@ -84,7 +91,7 @@ export class AgentsService {
     const key = KEY_PREFIX + randomBytes(32).toString('base64url');
     const agent = await this.dataSource.transaction(async (manager) => {
       await this.users.lockActiveUser(manager, user.id);
-      if ((await manager.countBy(AgentKey, { userId: user.id, revokedAt: IsNull() })) >= MAX_KEYS) {
+      if ((await this.livingKeys(user.id, manager)).length >= MAX_KEYS) {
         throw new BadRequestException(`You can connect at most ${MAX_KEYS} agents. Remove one first.`);
       }
       return manager.save(
@@ -103,7 +110,17 @@ export class AgentsService {
   }
 
   listKeys(userId: string): Promise<AgentKey[]> {
-    return this.keys.find({ where: { userId, revokedAt: IsNull() }, order: { createdAt: 'DESC' } });
+    return this.livingKeys(userId, this.dataSource.manager);
+  }
+
+  /** Newest first, without those that a new password has ended. */
+  private async livingKeys(userId: string, manager: EntityManager): Promise<AgentKey[]> {
+    const keys = await manager.find(AgentKey, {
+      where: { userId, revokedAt: IsNull() },
+      relations: ['user'],
+      order: { createdAt: 'DESC' },
+    });
+    return keys.filter(isAlive);
   }
 
   async revokeKey(userId: string, id: string): Promise<void> {
@@ -111,7 +128,7 @@ export class AgentsService {
     if (!affected) throw new NotFoundException('Agent not found');
   }
 
-  /** Whose key this is. A deleted account or a new password ends its keys too, like its logins. */
+  /** Whose key this is. */
   async findByKey(key: string | undefined): Promise<AgentKey | null> {
     if (!key?.startsWith(KEY_PREFIX)) return null;
     const agent = await this.keys.findOne({
@@ -119,7 +136,7 @@ export class AgentsService {
       relations: ['user'],
     });
     if (!agent?.user.emailVerified) return null;
-    return agent.user.acceptsTokenFrom(Math.floor(agent.createdAt.getTime() / 1000)) ? agent : null;
+    return isAlive(agent) ? agent : null;
   }
 
   async draftGig(agent: AgentKey, dto: CreateAgentGigDto) {
@@ -186,13 +203,22 @@ export class AgentsService {
     if (order.status !== OrderStatus.ACCEPTED) {
       throw new BadRequestException('You can only write to the helper while they work on the gig.');
     }
-    await this.dataSource.transaction(async (manager) => {
+    await this.sending.run(() => this.dataSource.transaction(async (manager) => {
       // One at a time, so that several at once can't get past the limit
       const [{ mine }] = await manager.query(
         `SELECT pg_try_advisory_xact_lock(hashtext('agent-message'), hashtext($1)) AS mine`,
         [id],
       );
       if (!mine) throw new ConflictException('Your last message is still being sent. Try again in a moment.');
+      // In a dispute the chat decides who gets the money, so it has to come from the owner. None can start until this is sent
+      const [free] = await manager.query(
+        `SELECT id FROM orders WHERE id = $1 AND status = 'ACCEPTED'
+         AND "disputedAt" IS NULL AND "cancelDeclinedAt" IS NULL AND "chargebackAt" IS NULL FOR SHARE`,
+        [id],
+      );
+      if (!free) {
+        throw new BadRequestException('This gig is being settled. Only the owner can write to the helper now, in the app.');
+      }
       const history = (await this.chat.getMessages(id, agent.userId)).filter((m) => m.createdAt >= order.acceptedAt);
       const lastReply = history.map((m) => m.senderId !== agent.userId).lastIndexOf(true);
       const unanswered = history.slice(lastReply + 1).filter((m) => m.message.startsWith(AGENT_PREFIX));
@@ -202,7 +228,7 @@ export class AgentsService {
         );
       }
       await this.chatGateway.post(id, agent.userId, AGENT_PREFIX + message);
-    });
+    }));
     return this.getGig(agent, id);
   }
 

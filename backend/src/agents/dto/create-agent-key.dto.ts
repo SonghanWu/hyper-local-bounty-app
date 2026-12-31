@@ -2,7 +2,7 @@ import { IsNumber, IsOptional, Max, Min } from 'class-validator';
 import { CleanText } from '../../common/clean-text.decorator';
 
 export class CreateAgentKeyDto {
-  @CleanText({ min: 1, max: 50 })
+  @CleanText({ min: 1, max: 50, oneLine: true })
   name: string;
 
   @IsOptional()

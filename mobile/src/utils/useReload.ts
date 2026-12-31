@@ -1,24 +1,52 @@
-import { useCallback } from 'react';
+import { useCallback, useRef } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
 import websocketService from '../services/websocket.service';
+
+/** One may be stuck on a connection that is gone. More would only make a slow network slower. */
+const MAX_AT_ONCE = 2;
 
 /**
  * Runs `load` each time this screen opens and, while it is open, when the app
  * comes back, a gig changes or the connection returns. The last two happen
  * without the person doing anything, so `load` is told to be quiet about them.
+ * Loads that would be too many at once become a single one afterwards.
  */
-export function useReload(load: (quietly?: boolean) => unknown) {
+export function useReload(load: (quietly?: boolean) => Promise<unknown>) {
+  const loads = useRef({ load, running: 0, isWaiting: false, quietly: true, next: () => {} });
   useFocusEffect(
     useCallback(() => {
-      load();
-      const handleNews = () => load(true);
+      if (loads.current.load !== load) loads.current = { load, running: 0, isWaiting: false, quietly: true, next: () => {} };
+      const mine = loads.current;
+      const run = async (quietly = false) => {
+        if (mine.running >= MAX_AT_ONCE) {
+          mine.isWaiting = true;
+          mine.quietly &&= quietly;
+          return;
+        }
+        mine.running += 1;
+        try {
+          await load(quietly);
+        } finally {
+          mine.running -= 1;
+          mine.next();
+        }
+      };
+      mine.next = () => {
+        if (!mine.isWaiting) return;
+        const { quietly } = mine;
+        Object.assign(mine, { isWaiting: false, quietly: true });
+        run(quietly);
+      };
+      run();
+      const handleNews = () => run(true);
       websocketService.on('order_accepted', handleNews);
       websocketService.on('connect', handleNews);
       const appState = AppState.addEventListener('change', (state) => {
-        if (state === 'active') load();
+        if (state === 'active') run();
       });
       return () => {
+        Object.assign(mine, { isWaiting: false, quietly: true, next: () => {} });
         websocketService.off('order_accepted', handleNews);
         websocketService.off('connect', handleNews);
         appState.remove();

@@ -46,7 +46,7 @@ async function ensureStripe(publishableKey: string) {
 }
 
 /** 'confirming': the card was charged, but the server hasn't heard so yet. */
-export type PayResult = 'paid' | 'confirming' | 'canceled' | 'failed';
+export type PayResult = 'paid' | 'confirming' | 'canceled' | 'failed' | 'gig cancelled';
 
 /** Gigs paid on this phone that the server still shows as unpaid. */
 export const confirming = new Map<string, number>();
@@ -58,15 +58,18 @@ export const isConfirming = (orderId: string) => Date.now() - (confirming.get(or
  * The server marks the order paid when Stripe's webhook arrives, usually within
  * a few seconds. Until then the app would still ask to pay, so give it a moment.
  */
-async function waitUntilPaid(orderId: string): Promise<boolean> {
+async function waitUntilPaid(orderId: string): Promise<PayResult | null> {
   const isPaid = (timeout: number) =>
     api
       .get(`/orders/${orderId}`, { timeout })
-      .then(({ data }) => data.order.paymentStatus !== 'REQUIRES_PAYMENT')
-      .catch(() => false);
+      .then(({ data: { order } }): PayResult | null =>
+        order.status === 'CANCELLED' ? 'gig cancelled' : order.paymentStatus !== 'REQUIRES_PAYMENT' ? 'paid' : null,
+      )
+      .catch(() => null);
   const deadline = Date.now() + 5000;
   for (let left = 5000; left > 0; left = deadline - Date.now()) {
-    if (await isPaid(left)) return true;
+    const result = await isPaid(left);
+    if (result) return result;
     await new Promise((resolve) => setTimeout(resolve, 500));
   }
   // Asked for the sheet again, the server looks the payment up at Stripe
@@ -97,7 +100,8 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean):
     if ((await formSheet.isInTheWay()) || !isStillThere()) return 'canceled';
     const { error } = await presentPaymentSheet();
     if (!error) {
-      if (await waitUntilPaid(orderId)) return 'paid';
+      const result = await waitUntilPaid(orderId);
+      if (result) return result;
       confirming.set(orderId, Date.now());
       return 'confirming';
     }
