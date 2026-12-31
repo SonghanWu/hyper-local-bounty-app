@@ -189,7 +189,13 @@ describe('A mail that waits for a retry', () => {
       if (entity?.name !== 'UnsentMail') return repository;
       return { insert: async () => Promise.reject(new Error('Connection terminated unexpectedly')) } as any;
     });
-    await annMissesNews();
+    // Gig news is saved with the gig, so this is news that is still only kept once its mail fails
+    mail = 'down';
+    await a.db.query(`UPDATE users SET "stripeAccountId" = $2 WHERE id = $1`, [ann.id, `acct_memory_${Date.now()}`]);
+    const { stripeAccountId } = await a.db.getRepository('User').findOneByOrFail({ id: ann.id });
+    const { NotificationsService } = require('../src/notifications/notifications.service');
+    jest.spyOn(a.get(NotificationsService) as any, 'sendToUser').mockResolvedValueOnce(true);
+    await a.payments.onPayoutReturned!(stripeAccountId, { id: `po_memory_${Date.now()}`, amount: 1500 });
     out.mockRestore();
     expect(await kept()).toEqual([]);
     mail = 'up';
