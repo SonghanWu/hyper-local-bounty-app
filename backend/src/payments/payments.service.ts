@@ -81,6 +81,10 @@ const CHARGEBACK_HOLD =
  * wallet to regulate. Enabled with PAYMENTS_MODE=stripe; the default
  * PAYMENTS_MODE=virtual keeps the old virtual-credit escrow.
  */
+/** Whether they may take paid gigs: money we can't send them would be stuck, even with payouts on. */
+const canBePaid = (status: { payoutsEnabled: boolean; transfersOff?: boolean }) =>
+  status.payoutsEnabled && !status.transfersOff;
+
 @Injectable()
 export class PaymentsService implements OnModuleInit {
   private readonly logger = new Logger(PaymentsService.name);
@@ -348,7 +352,7 @@ export class PaymentsService implements OnModuleInit {
     const helper = await repo.findOne({ where: { id: helperId } });
     if (!helper?.stripeAccountId || helper.stripePayoutsEnabled) return;
     const status = await this.accountStatus(helper.stripeAccountId);
-    if (status?.payoutsEnabled) await this.savePayoutsEnabled(helper.id, helper.stripeAccountId, true);
+    if (status && canBePaid(status)) await this.savePayoutsEnabled(helper.id, helper.stripeAccountId, true);
   }
 
   async assertCanReceivePayouts(helperId: string, manager: EntityManager) {
@@ -574,11 +578,12 @@ export class PaymentsService implements OnModuleInit {
 
   /** Asks Stripe how it is now, and remembers it. */
   private async payoutsOn(helper: User): Promise<boolean> {
-    const { payoutsEnabled } = await this.gw.getAccountStatus(helper.stripeAccountId);
-    if (payoutsEnabled !== helper.stripePayoutsEnabled) {
-      await this.savePayoutsEnabled(helper.id, helper.stripeAccountId, payoutsEnabled);
+    const status = await this.gw.getAccountStatus(helper.stripeAccountId);
+    if (canBePaid(status) !== helper.stripePayoutsEnabled) {
+      await this.savePayoutsEnabled(helper.id, helper.stripeAccountId, canBePaid(status));
     }
-    return payoutsEnabled;
+    // What is in their balance already can go to the bank even with transfers off
+    return status.payoutsEnabled;
   }
 
   /** What Stripe said holds for that account only: they may have a new one by now. */
@@ -625,11 +630,13 @@ export class PaymentsService implements OnModuleInit {
     const none = { connected: false, payoutsEnabled: false, detailsSubmitted: false };
     if (!user.stripeAccountId) return none;
     const status = (await this.accountStatus(user.stripeAccountId)) ?? none;
-    if (status.payoutsEnabled !== user.stripePayoutsEnabled) {
-      await this.savePayoutsEnabled(user.id, user.stripeAccountId, status.payoutsEnabled);
+    const { transfersOff, ...shown } = { transfersOff: false, ...status };
+    const payoutsEnabled = canBePaid(status);
+    if (payoutsEnabled !== user.stripePayoutsEnabled) {
+      await this.savePayoutsEnabled(user.id, user.stripeAccountId, payoutsEnabled);
     }
     // gone: they had an account, so "not set up yet" would be untrue
-    return { connected: status !== none, ...status, ...(status === none && { gone: true }) };
+    return { connected: status !== none, ...shown, payoutsEnabled, ...(status === none && { gone: true }) };
   }
 
   // ── Webhooks ────────────────────────────────────────────────────────
@@ -653,8 +660,8 @@ export class PaymentsService implements OnModuleInit {
         const stripeAccountId = (event.data.object as any).id;
         // Events can come late, so ask how it is now
         if (stripeAccountId && (await users.existsBy({ stripeAccountId }))) {
-          const { payoutsEnabled } = await this.gw.getAccountStatus(stripeAccountId);
-          await users.update({ stripeAccountId }, { stripePayoutsEnabled: payoutsEnabled });
+          const status = await this.gw.getAccountStatus(stripeAccountId);
+          await users.update({ stripeAccountId }, { stripePayoutsEnabled: canBePaid(status) });
         }
         break;
       }
