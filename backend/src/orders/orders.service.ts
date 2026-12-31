@@ -1582,7 +1582,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return this.findOrderById(orderId);
   }
 
-  async cancelOrder(orderId: string, userId: string, { onlyUnpaid = false } = {}): Promise<Order> {
+  async cancelOrder(orderId: string, userId: string, { onlyUnpaid = false, onlyOpen = false } = {}): Promise<Order> {
     let reopened: Order | null = null;
     let notify: OrderUpdate | null = null;
 
@@ -1608,6 +1608,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
 
       const isRequester = order.requesterId === userId;
+      if (onlyOpen && order.status === OrderStatus.ACCEPTED) {
+        throw new ConflictException('Someone has just taken this gig');
+      }
 
       if (isRequester && order.status === OrderStatus.ACCEPTED && !this.cancelRequestExpired(order)) {
         if (order.doneAt) {
@@ -1802,10 +1805,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         continue;
       }
       try {
-        await this.cancelOrder(id, userId);
+        // Of their own gigs only open ones: someone who took it meanwhile is not asked to cancel
+        await this.cancelOrder(id, userId, { onlyOpen: !helps });
         (helps ? reopened : removed).push(id);
       } catch (error) {
-        failed.push(`${id}: ${error.message}`);
+        if (error instanceof ConflictException) taken.push(gig);
+        else failed.push(`${id}: ${error.message}`);
       }
     }
     return { removed, reopened, failed, taken };
@@ -1988,7 +1993,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       const late = Date.now() - since;
       const hours = Math.round(late / 3_600_000);
       try {
-        if (late <= MAIL_AGAIN_MS && (await this.stateOf(update.payload.orderId)) === state) {
+        // Without a state (the database was out too) a mail that may be old news beats none
+        if (late <= MAIL_AGAIN_MS && (state === null || (await this.stateOf(update.payload.orderId)) === state)) {
           await this.mailOrderUpdate(
             update,
             !hours ? '' : `This mail is ${hours === 1 ? 'an hour' : `${hours} hours`} late, so you have less time than it says. The gig's page in the app shows until when.\n\n`,

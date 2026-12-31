@@ -120,3 +120,4 @@ touch areas and native crashes still need a look on a device.
 | `fresh-eyes` | What a first-time requester, an everyday helper and two who disagree can tell from the screen: refunds, deadlines, who decided, what waits for them |
 | `costs-of-staying` | What the app costs a phone it is left open on: timers, listeners, requests, connections, redraws, GPS and storage |
 | `agent-and-owner` | An AI agent drafts gigs through the API; the owner checks, rewords, pays or cancels in the app, a helper does them, the agent withdraws at the worst moment |
+| `open-chat-endings` | A gig cancelled, settled or dropped while someone sits in its chat, also without signal; three gigs both ways ending three ways |

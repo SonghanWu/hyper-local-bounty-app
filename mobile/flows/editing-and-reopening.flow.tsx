@@ -135,7 +135,7 @@ test('a tester changes the reward on an open gig, which the form lets them type'
   await tia.tap('Edit gig');
   await tia.type(REWARD, '25');
   await tia.tap('Save changes');
-  await tia.doesNotSee('Save changes');
+  await tia.savedChanges();
   expect(tia.device.dialogs).toEqual([]);
   await tia.sees('$25');
 });
@@ -152,7 +152,7 @@ test('a tester cancels a gig and reopens it, as the page offers', async () => {
   await vic.tap('Edit and reopen');
   await vic.sees('Saving opens this gig again for helpers.');
   await vic.tap('Save changes');
-  await vic.doesNotSee('Save changes');
+  await vic.savedChanges();
   expect(vic.device.dialogs).toEqual([]);
   await vic.sees('Open');
   await openNearbyGig(wim, 'Second thoughts');

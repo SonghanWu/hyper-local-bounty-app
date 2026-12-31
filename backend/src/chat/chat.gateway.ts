@@ -8,6 +8,7 @@ import {
   ConnectedSocket,
   MessageBody,
 } from '@nestjs/websockets';
+import { HttpException } from '@nestjs/common';
 import { Server, Socket } from 'socket.io';
 import { JwtService } from '@nestjs/jwt';
 import { admitSocket } from '../auth/socket-login';
@@ -213,23 +214,29 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
       };
     } catch (error) {
       console.error('Failed to send message:', error.message);
-      return { error: error.message || 'Failed to send message' };
+      // What we refused says why; anything else is our trouble, not words for a phone
+      return { error: error instanceof HttpException ? error.message : 'PinGig could not send your message. Try again in a moment.' };
     }
   }
 
   /** Saves a message and shows it to whoever has the chat open. */
   async post(orderId: string, userId: string, text: string, id?: string): Promise<ChatMessage> {
     const savedMessage = await this.chatService.saveMessage(orderId, userId, text, id);
-    const readers = await this.chatService.getReaders(savedMessage);
-    const sender = await this.usersService.findById(userId);
-    this.emitToParticipants(orderId, readers, 'new_message', {
-      id: savedMessage.id,
-      orderId: savedMessage.orderId,
-      senderId: savedMessage.senderId,
-      senderName: sender?.name,
-      message: savedMessage.message,
-      createdAt: savedMessage.createdAt,
-    });
+    // It is in the chat now: failing to show it live must not say it was not sent, or it gets written twice
+    try {
+      const readers = await this.chatService.getReaders(savedMessage);
+      const sender = await this.usersService.findById(userId);
+      this.emitToParticipants(orderId, readers, 'new_message', {
+        id: savedMessage.id,
+        orderId: savedMessage.orderId,
+        senderId: savedMessage.senderId,
+        senderName: sender?.name,
+        message: savedMessage.message,
+        createdAt: savedMessage.createdAt,
+      });
+    } catch (error) {
+      console.error('Could not show a saved message live:', error.message);
+    }
     return savedMessage;
   }
 
