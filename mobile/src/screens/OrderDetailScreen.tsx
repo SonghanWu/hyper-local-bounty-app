@@ -597,7 +597,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
                   showSafetyMenu({
                     people: others,
                     orderId: order.id,
-                    onBlocked: () => navigation.isFocused() && navigation.goBack(),
+                    // Not when a tapped notification has put another gig here meanwhile
+                    onBlocked: () => isStillThere() && navigation.goBack(),
                   })
                 }
                 accessibilityRole="button"
