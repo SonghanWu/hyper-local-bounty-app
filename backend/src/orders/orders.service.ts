@@ -1323,7 +1323,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     if (lateWin) {
       await this.reportOnce(
         found.id,
-        `The bank changed its mind about order ${found.id}`,
+        'The bank changed its mind about a lost chargeback',
         `A chargeback for "${found.title}" ($${found.rewardAmount}) that was lost earlier is now marked as won in Stripe, so PinGig may have the money back. The app changes nothing by itself. Look at the payment in the Stripe dashboard and decide whether to pay the helper for work already done.\n\nStripe payment: ${paymentIntentId}`,
       );
     }
