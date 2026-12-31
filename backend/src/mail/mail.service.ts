@@ -1,6 +1,11 @@
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
+import { DataSource } from 'typeorm';
+import { UnsentMail } from '../orders/unsent-mail.entity';
+
+/** `state` of an unsent mail that says a password was changed. */
+export const PASSWORD_CHANGED = 'PASSWORD_CHANGED';
 
 /**
  * Sends transactional email.
@@ -17,7 +22,10 @@ export class MailService {
   private readonly from: string;
   private readonly ses?: SESv2Client;
 
-  constructor(config: ConfigService) {
+  constructor(
+    config: ConfigService,
+    private dataSource: DataSource,
+  ) {
     const isProd = config.get<string>('NODE_ENV') === 'production';
     this.driver = (config.get<string>('MAIL_DRIVER') ?? (isProd ? 'ses' : 'log')) as 'ses' | 'log';
     this.from = config.get<string>('MAIL_FROM') ?? 'PinGig <no-reply@pin-gig.com>';
@@ -30,15 +38,32 @@ export class MailService {
     return this.driver === 'log';
   }
 
-  /** For whoever did not do it themselves. Nothing waits for it. */
+  /** For whoever did not do it themselves. Nothing waits for it; if mail is down, the sweep tries again. */
   passwordChanged(user: { id: string; name: string; email: string | null }): void {
     if (!user.email) return;
-    this.send(
+    const since = new Date();
+    this.sendPasswordChanged(user, 'The password of your PinGig account was just changed').catch(async (error) => {
+      this.logger.error(`Could not mail user ${user.id} about their new password: ${error.message}`);
+      await this.dataSource
+        .getRepository(UnsentMail)
+        .insert({
+          userId: user.id,
+          orderId: null,
+          state: PASSWORD_CHANGED,
+          message: `The password of your PinGig account was changed on ${since.toUTCString()}`,
+          since,
+        })
+        .catch((e) => this.logger.error(`Could not save that mail for user ${user.id}: ${e.message}`));
+    });
+  }
+
+  async sendPasswordChanged(user: { name: string; email: string }, what: string): Promise<void> {
+    await this.send(
       user.email,
       'Your PinGig password was changed',
-      `Hi ${user.name},\n\nThe password of your PinGig account was just changed, and every other phone was logged out.\n\n` +
+      `Hi ${user.name},\n\n${what}, and every other phone was logged out.\n\n` +
         `If this wasn't you, tap "Forgot password?" in the app right away to set a new one, and write to team@pin-gig.com.`,
-    ).catch((error) => this.logger.error(`Could not mail user ${user.id} about their new password: ${error.message}`));
+    );
   }
 
   async send(to: string, subject: string, text: string): Promise<void> {

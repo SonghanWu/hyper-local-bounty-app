@@ -28,7 +28,7 @@ import { ModerationService } from '../moderation/moderation.service';
 import { MAX_SHIFT_METERS, PUBLIC_SPOT_SQL, publicSpot } from './public-spot';
 import { SafetyService, BLOCKED_USER_IDS_SQL } from '../safety/safety.service';
 import { UsersService } from '../users/users.service';
-import { MailService } from '../mail/mail.service';
+import { MailService, PASSWORD_CHANGED } from '../mail/mail.service';
 import { isRefusal, PaymentIssue, PaymentsService } from '../payments/payments.service';
 import { ChatMessage } from '../chat/chat-message.entity';
 import { User } from '../users/user.entity';
@@ -2099,6 +2099,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private async sendUnsentMail({ userId, orderId, state, message, since }: UnsentMail): Promise<void> {
     const user = await this.usersService.findById(userId);
     if (!user?.email) return;
+    if (state === PASSWORD_CHANGED) return this.mailService.sendPasswordChanged(user, message);
     if (!orderId) return this.mailPayout(user, message);
     // Without a state (the database was out too) a mail that may be old news beats none
     if (state !== null && (await this.stateOf(orderId)) !== state) return;

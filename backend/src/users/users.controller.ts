@@ -93,7 +93,9 @@ export class UsersController {
       changes.passwordResetCodeHash = null;
     }
 
-    const user = await this.usersService.update(userId, changes);
+    // Against what was read above
+    const user = await this.usersService.update(userId, changes, changes.password ? { password: req.user.password } : {});
+    if (!user) throw new BadRequestException('Current password is incorrect');
     if (changes.password) {
       this.usersService.sessionsEnded.next(userId);
       this.mailService.passwordChanged(user);

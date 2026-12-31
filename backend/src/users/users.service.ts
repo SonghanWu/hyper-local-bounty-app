@@ -102,10 +102,11 @@ export class UsersService {
     });
   }
 
-  /** Writes only the given columns and returns the fresh user. */
-  async update(userId: string, changes: Partial<User>): Promise<User> {
+  /** Writes only the given columns and returns the fresh user, or null if nothing matches `read`. */
+  async update(userId: string, changes: Partial<User>, read: { password?: string } = {}): Promise<User | null> {
     if (Object.keys(changes).length > 0) {
-      await this.usersRepository.update(stillHere(userId), changes);
+      const { affected } = await this.usersRepository.update({ ...stillHere(userId), ...read }, changes);
+      if (!affected && read.password) return null;
     }
     return this.findById(userId);
   }
