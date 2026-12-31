@@ -151,7 +151,7 @@ test('"Change password" working after they went back is still said', async () =>
   await ann.type('Email', user.email);
   await ann.tap('Send code');
   await ann.sees('Reset your password');
-  await ann.type('8-digit code', await mailedCode(user.email));
+  await ann.type('8-digit code', await mailedCode(user.email, 8));
   await ann.type('New password', 'Rainy456day');
   const release = server.hold(/reset-password$/);
   await asked(ann, () => ann.tap('Change password'));
