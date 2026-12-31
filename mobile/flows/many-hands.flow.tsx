@@ -449,9 +449,9 @@ test("the 48 hours end the first helper's gig while they are typing; reopened, i
   await dan.tap('Chat with Wim');
   await wim.tap('Chat with Dan');
 
-  await ben.tap('send');
-  expect((await ben.answer('Message not sent')).message).toMatch(/only send messages in gigs you are involved in/);
-  await ben.sees('Shall I still come?');
+  // His chat closed when the gig ended, so what he typed can't be sent any more
+  await ben.sees('This gig was cancelled, so nobody can write here anymore.');
+  expect(ben.hasButton('send')).toBe(false);
   await chat(wim, 'Broom is outside');
   await dan.sees('Broom is outside');
   expect(dan.reads('Shall I still come?')).toBe(false);

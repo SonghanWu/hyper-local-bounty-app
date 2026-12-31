@@ -418,9 +418,8 @@ test('phones without signal across both deadlines come back to the truth', async
     await shows(ann, 'Cancelled');
     bensNetwork.restore();
     await ben.goTo('active');
-    await ben.type('Type a message', 'Still want me to come?');
-    await ben.tap('send');
-    expect((await ben.answer(/./)).message).toMatch(/cancelled, so its chat is closed/);
+    await ben.sees('This gig was cancelled, so nobody can write here anymore.');
+    expect(ben.hasButton('send')).toBe(false);
     await ben.goBack();
     await shows(ben, 'Cancelled');
 

@@ -155,8 +155,10 @@ describe('a gig is removed', () => {
 
     await moderate('remove-gig', id);
     for (const who of [ann, ben]) expect((await who.phone.answer('Gig updated')).message).toContain('took down');
-    await chat(ben.phone, 'On my way');
-    expect((await ben.phone.answer('Message not sent')).message).toMatch(/cancelled, so its chat is closed/);
+    for (const who of [ann, ben]) {
+      await who.phone.sees('This gig was cancelled, so nobody can write here anymore.');
+      expect(who.phone.hasButton('send')).toBe(false);
+    }
     await ben.phone.goBack();
     // Still the page from before
     if (ben.phone.hasButton('Mark as done')) {
