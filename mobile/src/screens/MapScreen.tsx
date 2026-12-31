@@ -9,7 +9,7 @@ import locationService, { UserLocation } from '../services/location.service';
 import api from '../services/api';
 import { formatDistance } from '../utils/format';
 import { distanceBetween } from '../utils/distance';
-import { Button, Choices, GigRow, Loading } from '../components/ui';
+import { Button, Choices, GigRow, Loading, useAnnounce } from '../components/ui';
 import { colors, fonts, radius } from '../theme';
 
 interface Props {
@@ -252,6 +252,15 @@ export default function MapScreen({ navigation }: Props) {
     }, [fetchNearbyOrders]),
   );
 
+  const trouble = !currentLocation
+    ? isDenied
+      ? 'Turn on location to see gigs'
+      : "Can't find your location"
+    : failed
+      ? "Can't load gigs, trying again"
+      : null;
+  useAnnounce(!isLoadingLocation && trouble);
+
   // Android's Back button closes the card before it leaves the map
   const hasCard = nearbyOrders.some((order) => selectedIds.includes(order.id));
   const hasCardNow = useRef(hasCard);
@@ -333,17 +342,12 @@ export default function MapScreen({ navigation }: Props) {
             }}
           />
         </View>
-        <View style={[styles.floating, styles.count]}>
+        <View style={[styles.floating, styles.count]} accessibilityLiveRegion="polite">
           <Text style={styles.countText}>
-            {!currentLocation
-              ? isDenied
-                ? 'Turn on location to see gigs'
-                : "Can't find your location"
-              : failed
-              ? "Can't load gigs, trying again"
-              : !hasLoaded || pinsRadius !== searchRadius
+            {trouble ??
+              (!hasLoaded || pinsRadius !== searchRadius
                 ? 'Looking for gigs'
-                : `${nearbyOrders.length} gig${nearbyOrders.length === 1 ? '' : 's'}${hasFarGigs ? '' : ` within ${formatDistance(searchRadius)}`}`}
+                : `${nearbyOrders.length} gig${nearbyOrders.length === 1 ? '' : 's'}${hasFarGigs ? '' : ` within ${formatDistance(searchRadius)}`}`)}
           </Text>
           {isFetchingOrders && <ActivityIndicator size="small" color={colors.navy} />}
         </View>

@@ -95,7 +95,7 @@ export default function LoginScreen({ navigation }: Props) {
         keyboardShouldPersistTaps="handled"
         bounces={false}
       >
-        <View style={[styles.hero, { height: heroHeight, paddingTop: insets.top + 16 }]}>
+        <View style={[styles.hero, { minHeight: heroHeight, paddingTop: insets.top + 16 }]}>
           <StreetMap />
           <View style={styles.brand}>
             <Image source={require('../../assets/logo.png')} style={styles.logo} />

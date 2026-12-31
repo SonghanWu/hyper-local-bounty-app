@@ -250,6 +250,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
           <Message
             icon="cloud-offline-outline"
             title="Couldn't load your wallet"
+            problem
             body={problem}
           >
             <Button label="Try again" onPress={handleRefresh} loading={isRefreshing} />
