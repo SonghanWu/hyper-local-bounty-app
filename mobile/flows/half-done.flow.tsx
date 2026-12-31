@@ -318,9 +318,8 @@ test('the helper drops out and another takes over while a reason to report is be
   await ben.call('post', `/orders/${id}/cancel`);
   await cat.call('post', `/orders/${id}/accept`);
   // The news arrives on top of the question
-  await ann.answer('Gig updated');
+  await ann.answerWithNews('Gig updated', 'Why are you reporting this?', 'Harassment');
   while (await ann.dialogSays('Gig updated')) await ann.answer('Gig updated');
-  await ann.answer('Why are you reporting this?', 'Harassment');
   await ann.answer('Report sent');
   expect(database('SELECT "reportedUserId" AS who FROM reports WHERE "orderId" = $1', [id])).toEqual([{ who: benId }]);
 });
