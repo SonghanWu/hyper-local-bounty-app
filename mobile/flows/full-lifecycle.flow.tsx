@@ -47,8 +47,10 @@ test('closing the payment sheet again and again never blocks posting', async () 
   }
   eve.device.card = 'decline';
   await fillInGig(eve, 'Declined');
-  await eve.answer('Payment needed');
-  await eve.answer('Payment failed');
+  // Two at once: an iPhone puts the newest on top, Android shows them in the order they came
+  const declined = ['Payment needed', 'Payment failed'];
+  if (process.env.FLOW_OS === 'android') declined.reverse();
+  for (const title of declined) await eve.answer(title);
   await postGig(eve, 'Paid at last');
 
   await openMyGig(eve, 'Unpaid 1');

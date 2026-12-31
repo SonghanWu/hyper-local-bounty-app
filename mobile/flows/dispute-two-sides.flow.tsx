@@ -24,7 +24,11 @@ async function lookAtWallet(helper: Phone) {
 }
 
 async function verdictInChat(requester: Phone, outcome: RegExp) {
-  await requester.sees(outcome);
+  // On Android the verdict can be waiting behind earlier news
+  await requester.until(
+    () => requester.reads(outcome) || requester.news().some((news) => outcome.test(news.message ?? '')),
+    `the verdict ${outcome}`,
+  );
   while (requester.device.dialogs.length) await requester.answer('Gig updated');
   await requester.goBack();
 }
