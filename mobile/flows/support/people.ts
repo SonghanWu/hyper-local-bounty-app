@@ -134,6 +134,12 @@ export async function chat(phone: Phone, message: string) {
   await phone.tap('send');
 }
 
+/** The field of an open chat is there before the live connection is, and only then can a message leave the phone. */
+export async function chatIsLive(phone: Phone) {
+  await chat(phone, 'Hello');
+  await phone.sees('Hello');
+}
+
 /** One gig from posting to payment, with both people using their own phone. */
 export async function doOneGig(requester: Phone, helper: Phone, title: string) {
   await postGig(requester, title);

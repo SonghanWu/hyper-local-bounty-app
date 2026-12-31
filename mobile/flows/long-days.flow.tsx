@@ -8,6 +8,7 @@ import { database, mailedCode, Network, phoneFor, stripeEvent, type Phone } from
 import {
   accept,
   chat,
+  chatIsLive,
   emailFor,
   fillInGig,
   newcomer,
@@ -375,18 +376,20 @@ test('a bad afternoon: no code mail, no position, lost messages, killed while pa
   // Both chats have loaded before the connection goes bad
   for (const phone of [ann, max]) await phone.until(() => field(phone) !== undefined, 'the chat');
 
+  await chatIsLive(ann);
+
   // Messages go nowhere for a while
   network.swallows = 'up';
   await chat(ann, 'Third floor');
   await ann.answer('Slow connection');
-  expect(said(sofa)).toEqual([]);
+  expect(said(sofa)).toEqual(['Ann: Hello']);
   await ann.until(() => field(ann) === 'Third floor', 'the words back in the field');
   network.swallows = null;
   network.cut();
   network.restore();
   await ann.tap('send');
   await max.sees('Third floor');
-  expect(said(sofa)).toEqual(['Ann: Third floor']);
+  expect(said(sofa)).toEqual(['Ann: Hello', 'Ann: Third floor']);
 
   await max.goBack();
   await max.tap('Mark as done');

@@ -3,7 +3,7 @@
  * doesn't get through, nor waiting in the field for a different helper.
  */
 import { database, Network, phoneFor, type Phone } from './support';
-import { chat, emailFor, newcomer, openMyGig, somewhere } from './support/people';
+import { chat, chatIsLive, emailFor, newcomer, openMyGig, somewhere } from './support/people';
 import { paidGig, setUpPayouts } from './support/seed';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -112,6 +112,7 @@ test('left unsent by an older version, which did not say to whom: shown, but put
 test('a message the server never got: the words are still there to send, once', async () => {
   const { ann, stored } = await setUp();
   await openChat(ann, 'Ben');
+  await chatIsLive(ann);
   network.swallows = 'up';
   await chat(ann, 'Bring gloves');
   await eventually(() => titles(ann).includes('Slow connection'));
@@ -131,6 +132,7 @@ test('a message the server never got: the words are still there to send, once', 
 test('it did arrive and only the answer was lost: sent again it is kept once', async () => {
   const { ann, stored } = await setUp();
   await openChat(ann, 'Ben');
+  await chatIsLive(ann);
   network.swallows = 'down';
   await chat(ann, 'Bring a rake');
   await eventually(() => titles(ann).includes('Slow connection'));
@@ -151,6 +153,7 @@ test('it did arrive and only the answer was lost: sent again it is kept once', a
 test('it did arrive: once the chat shows it, it no longer waits in the field', async () => {
   const { ann } = await setUp();
   await openChat(ann, 'Ben');
+  await chatIsLive(ann);
   network.swallows = 'down';
   await chat(ann, 'Bring a bag');
   await eventually(() => titles(ann).includes('Slow connection'));
@@ -166,6 +169,7 @@ test('it did arrive: once the chat shows it, it no longer waits in the field', a
 test('it did arrive, and sending it again found no connection: still kept once', async () => {
   const { ann, stored } = await setUp();
   await openChat(ann, 'Ben');
+  await chatIsLive(ann);
   network.swallows = 'down';
   await chat(ann, 'Bring a hose');
   await eventually(() => titles(ann).includes('Slow connection'));
@@ -186,6 +190,7 @@ test('it did arrive, and sending it again found no connection: still kept once',
 test('two that did arrive both leave the field, and what was written since stays', async () => {
   const { ann } = await setUp();
   await openChat(ann, 'Ben');
+  await chatIsLive(ann);
   network.swallows = 'down';
   await chat(ann, 'Bring a saw');
   await chat(ann, 'And a ladder');

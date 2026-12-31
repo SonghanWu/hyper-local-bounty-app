@@ -3,7 +3,7 @@
  * late, words for a helper who has gone, and words kept over an expired login.
  */
 import { database, mailedCode, Network, phoneFor, type Phone } from './support';
-import { chat, emailFor, logIn, logOut, newcomer, openMyGig, PASSWORD, postGig, somewhere } from './support/people';
+import { chat, chatIsLive, emailFor, logIn, logOut, newcomer, openMyGig, PASSWORD, postGig, somewhere } from './support/people';
 import { paidGig, setUpPayouts } from './support/seed';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -140,6 +140,7 @@ test('a message still queued when the helper changes does not reach the new one'
 
 test('the app missed that another helper took over: the message is refused, then the chat is theirs', async () => {
   const { ann, stored, catTakesOver } = await inTheChat();
+  await chatIsLive(ann);
   network.swallows = 'down';
   await catTakesOver();
   await wait(500);
