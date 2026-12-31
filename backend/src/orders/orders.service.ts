@@ -1637,7 +1637,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /** Money on its way to the bank. The wallet only shows what was earned. */
   private async tellOfPayout(helper: User, cents: number, key: string): Promise<void> {
     // Two servers can both make the payout: Stripe gives the second one the first one's answer
-    if (!(await this.claimNotice(this.dataSource.manager, `told of ${key}`))) return;
+    const claimed = await this.dataSource.query(
+      `INSERT INTO team_notices (key) VALUES ($1) ON CONFLICT DO NOTHING RETURNING key`,
+      [`told of ${key}`],
+    );
+    if (!claimed.length) return;
     const message =
       `PinGig sent $${(cents / 100).toFixed(2)} to your bank. It usually arrives within a few business days, ` +
       'and we tell you if your bank returns it.';
@@ -1714,11 +1718,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
   private async tellOfTransfersOff(helper: User, account: string): Promise<void> {
     const isNews = await this.dataSource.transaction(async (manager) => {
-      const claimed = await manager.query(
-        `INSERT INTO team_notices (key) VALUES ($1) ON CONFLICT DO NOTHING RETURNING key`,
-        [`transfers off ${account}`],
-      );
-      if (!claimed.length) return false;
+      // It can happen again months later, and the requester is told that the helper heard
+      if (!(await this.claimNotice(manager, `transfers off ${account}`))) return false;
       const who = helper.deletedAt ? 'Deleted account' : `${helper.name} <${helper.email}>`;
       await this.tellTeam(
         'A helper cannot be sent money',

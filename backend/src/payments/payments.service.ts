@@ -423,7 +423,11 @@ export class PaymentsService implements OnModuleInit {
     // No account at all: they are setting up a new one right now
     if (!stripeAccountId) return;
     try {
-      if (!gone) return await this.onTransfersOff?.(helper, stripeAccountId);
+      if (!gone) {
+        // No more paid gigs meanwhile. Accepting and the Wallet ask Stripe again
+        await this.savePayoutsEnabled(helper.id, stripeAccountId, false);
+        return await this.onTransfersOff?.(helper, stripeAccountId);
+      }
       await this.onAccountGone?.(helper, stripeAccountId, 'at payment');
       await this.savePayoutsEnabled(helper.id, stripeAccountId, false);
     } catch (error) {
@@ -511,7 +515,14 @@ export class PaymentsService implements OnModuleInit {
         await this.gw.setManualPayouts(helper.stripeAccountId);
         const available = await this.gw.getAvailableBalanceCents(helper.stripeAccountId);
         // Someone who deleted their account can't earn the rest of the minimum
-        if (available < (helper.deletedAt ? 1 : this.minPayoutCents)) continue;
+        if (available < (helper.deletedAt ? 1 : this.minPayoutCents)) {
+          // A server that died right after making the payout told nobody. Telling is once per month
+          const made =
+            !helper.deletedAt &&
+            (await this.gw.findPayoutCents(helper.stripeAccountId, `monthly-${helper.stripeAccountId}-${month}`));
+          if (made) this.tellPayoutSent(helper, made, `monthly-${helper.stripeAccountId}-${month}`);
+          continue;
+        }
         if (!helper.stripePayoutsEnabled && !(await this.payoutsOn(helper))) {
           await this.onPayoutsOff?.(helper, available, month);
           continue;
@@ -542,11 +553,7 @@ export class PaymentsService implements OnModuleInit {
           continue;
         }
         paid += 1;
-        if (!helper.deletedAt) {
-          this.onPayoutSent?.(helper, available, key).catch((error) =>
-            this.logger.error(`Could not tell helper ${helper.id} of their payout: ${error.message}`),
-          );
-        }
+        if (!helper.deletedAt) this.tellPayoutSent(helper, available, key);
         this.logger.log(`Monthly payout of $${(available / 100).toFixed(2)} to helper ${helper.id}`);
       } catch (caught) {
         let error = caught;
@@ -574,6 +581,13 @@ export class PaymentsService implements OnModuleInit {
       }
     }
     return { paid, failed, errors, ...(busy && { busy }) };
+  }
+
+  /** Not waited for: the other helpers' payouts go on meanwhile. */
+  private tellPayoutSent(helper: User, cents: number, key: string): void {
+    this.onPayoutSent?.(helper, cents, key).catch((error) =>
+      this.logger.error(`Could not tell helper ${helper.id} of their payout: ${error.message}`),
+    );
   }
 
   /** Asks Stripe how it is now, and remembers it. */
