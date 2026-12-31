@@ -438,7 +438,8 @@ export class PaymentsService implements OnModuleInit {
       order.stripeTransferReversalId = await this.gw.reverseTransfer(order.stripeTransferId, order.id);
       return true;
     } catch (error) {
-      if (!isRefusal(error)) throw error;
+      // For an account that is gone Stripe says no in its own way, and for good
+      if (!isRefusal(error) && !isGoneAccount(error)) throw error;
       // An earlier try may have gone through, with its answer lost and its key forgotten since
       order.stripeTransferReversalId = await this.gw.findReversal(order.stripeTransferId);
       if (order.stripeTransferReversalId) return true;

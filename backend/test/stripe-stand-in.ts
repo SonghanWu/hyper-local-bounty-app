@@ -71,8 +71,8 @@ export class StripeStandIn {
   readonly payouts: Json[] = [];
   readonly accounts = new Map<string, Account>();
   platformAvailable = 1_000_000;
-  /** Answers the next requests to a route with these statuses (429 or 500) */
-  readonly trouble: Array<{ route: string; account?: string; status: 429 | 500 }> = [];
+  /** Answers the next requests to a route with these statuses (429 or 500). 'lost': done, but the answer never arrives */
+  readonly trouble: Array<{ route: string; account?: string; status: 429 | 500 | 'lost' }> = [];
   /** How long a write takes; a real payout can take seconds */
   writeMs = 30;
   private readonly keys = new Map<string, { fingerprint: string; answer?: Answer }>();
@@ -158,6 +158,7 @@ export class StripeStandIn {
       }
     }
     entry.answer = answer;
+    if (status === 'lost') return void res.destroy();
     send(answer, status === 500 ? { 'stripe-should-retry': 'false' } : {});
   }
 
