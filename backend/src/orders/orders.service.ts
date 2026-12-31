@@ -1988,7 +1988,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       const late = Date.now() - since;
       const hours = Math.round(late / 3_600_000);
       try {
-        if (late <= MAIL_AGAIN_MS && (await this.stateOf(update.payload.orderId)) === state) {
+        // Without a state (the database was out too) a mail that may be old news beats none
+        if (late <= MAIL_AGAIN_MS && (state === null || (await this.stateOf(update.payload.orderId)) === state)) {
           await this.mailOrderUpdate(
             update,
             !hours ? '' : `This mail is ${hours === 1 ? 'an hour' : `${hours} hours`} late, so you have less time than it says. The gig's page in the app shows until when.\n\n`,
