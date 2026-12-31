@@ -17,6 +17,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import api, { authApi } from '../services/api';
 import { inWords } from '../utils/showError';
+import { justSentOne } from '../utils/verifyEmail';
 import notificationService from '../services/notification.service';
 import StreetMap from '../components/StreetMap';
 import { Button, Field, FormError } from '../components/ui';
@@ -59,11 +60,8 @@ export default function LoginScreen({ navigation }: Props) {
 
       // Unverified accounts go to the code screen first
       if (response.user.emailVerified === false && response.user.email) {
-        // One sent less than a minute ago is still valid, so ignore that refusal
-        const codeSent = await api.post('/auth/resend-verification').then(
-          () => true,
-          (error) => error.response?.status === 429,
-        );
+        // One sent less than a minute ago is still valid
+        const codeSent = await api.post('/auth/resend-verification').then(() => true, justSentOne);
         navigation.reset({
           index: 0,
           routes: [{ name: 'VerifyEmail', params: { email: response.user.email, codeSent } }],
