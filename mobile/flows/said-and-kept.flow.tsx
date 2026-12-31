@@ -3,7 +3,7 @@
  * late, words for a helper who has gone, and words kept over an expired login.
  */
 import { database, mailedCode, Network, phoneFor, type Phone } from './support';
-import { chat, emailFor, logIn, logOut, newcomer, openMyGig, PASSWORD, postGig, somewhere } from './support/people';
+import { chat, chatIsLive, emailFor, logIn, logOut, newcomer, openMyGig, PASSWORD, postGig, somewhere } from './support/people';
 import { paidGig, setUpPayouts } from './support/seed';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -140,6 +140,7 @@ test('a message still queued when the helper changes does not reach the new one'
 
 test('the app missed that another helper took over: the message is refused, then the chat is theirs', async () => {
   const { ann, stored, catTakesOver } = await inTheChat();
+  await chatIsLive(ann);
   network.swallows = 'down';
   await catTakesOver();
   await wait(500);
@@ -195,4 +196,31 @@ test('someone else logging in discards them', async () => {
   await logIn(ann, email);
   await openAnnsChat(ann, 'Ben');
   expect(field(ann)).toBe('');
+});
+
+test('a message still being sent when the login expires is there for the same person', async () => {
+  const { ann, stored } = await inTheChat();
+  const email = (await ann.call('get', '/users/me')).user.email;
+  network.cut();
+  await chat(ann, 'The rake is in the shed');
+  await ann.goHome();
+  database(`UPDATE users SET "sessionsValidFrom" = now() WHERE email = $1`, [email]);
+  network.restore();
+  await ann.tap('My gigs');
+  await ann.answer('Please log in again');
+  await ann.sees('New to PinGig?');
+  await logIn(ann, email);
+  await openAnnsChat(ann, 'Ben');
+  await ann.until(() => field(ann) === 'The rake is in the shed', 'the words in the field');
+  expect(stored('The rake is in the shed')).toBe(0);
+});
+
+test.each(['ios', 'android'] as const)('%s, the phone\'s location switched off: "Share my location" says that', async (os) => {
+  const ivy = await newcomer(phoneFor('Ivy', undefined, os), somewhere());
+  ivy.device.locationOn = false;
+  // An iPhone also reads as not allowed then
+  if (os === 'ios') ivy.device.locationAllowed = false;
+  await ivy.toggle('Share my location');
+  if (os === 'android') await ivy.answer('Turn on device location?', 'No thanks');
+  expect((await ivy.answer('Location is off')).message).not.toMatch(/access/);
 });

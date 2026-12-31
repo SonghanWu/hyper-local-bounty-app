@@ -23,6 +23,14 @@ interface Outgoing {
 /** What this login still has to send, per gig: also when its chat was left and opened again. */
 const waitingFor = new Map<string, Outgoing[]>();
 
+/** Everything this login has not had an answer to yet. */
+export function stillSending(): Array<{ orderId: string; id: string; text: string; to?: string }> {
+  const mine = `${currentLogin()} `;
+  return [...waitingFor].flatMap(([key, messages]) =>
+    key.startsWith(mine) ? messages.map(({ id, text, to }) => ({ orderId: key.slice(mine.length), id, text, to })) : [],
+  );
+}
+
 /**
  * Sends chat messages in the order they were typed. One that was on its way when
  * the connection broke goes out again on the next one, under the same id, so the

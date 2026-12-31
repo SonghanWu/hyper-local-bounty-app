@@ -60,10 +60,25 @@ export function draftArrived(id: string): void {
 }
 
 /** Of someone whose login expired, out of reach until they are back. */
-let aside: { owner: string; drafts: [string, string][]; people: [string, string][] } | null = null;
+let aside: {
+  owner: string;
+  drafts: [string, string][];
+  people: [string, string][];
+  sent: [string, { key: string; text: string }][];
+} | null = null;
 
-export function setDraftsAside(owner: string): void {
-  if (chatDrafts.size) aside = { owner, drafts: [...chatDrafts], people: [...chattingWith] };
+/** `sending`: messages with no answer yet, which may or may not be in the chat. */
+export function setDraftsAside(owner: string, sending: { orderId: string; id: string; text: string; to?: string }[] = []): void {
+  const sent = [
+    ...unconfirmed,
+    ...sending.map(({ orderId, id, text, to }) => [id, { key: draftKey(orderId, to ?? ''), text }] as const),
+  ] as [string, { key: string; text: string }][];
+  if (!chatDrafts.size && !sending.length) return;
+  const drafts = new Map(chatDrafts);
+  for (const [, { key, text }] of sent.slice(unconfirmed.size)) {
+    drafts.set(key, [drafts.get(key), text].filter(Boolean).join('\n'));
+  }
+  aside = { owner, drafts: [...drafts], people: [...chattingWith], sent };
 }
 
 /** Someone has logged in: theirs again if they are the same person, gone for good if not. */
@@ -71,6 +86,7 @@ export function takeDraftsBack(userId: string): void {
   if (aside?.owner === userId) {
     aside.drafts.forEach(([key, text]) => chatDrafts.set(key, text));
     aside.people.forEach(([orderId, person]) => chattingWith.set(orderId, person));
+    aside.sent.forEach(([id, message]) => unconfirmed.set(id, message));
   }
   aside = null;
 }

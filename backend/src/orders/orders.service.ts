@@ -30,7 +30,7 @@ import { SafetyService, BLOCKED_USER_IDS_SQL } from '../safety/safety.service';
 import { UsersService } from '../users/users.service';
 import { RedisService } from '../redis/redis.service';
 import { MailService, PASSWORD_CHANGED } from '../mail/mail.service';
-import { isRefusal, PaymentIssue, PaymentsService } from '../payments/payments.service';
+import { HelperCannotBePaid, isRefusal, PaymentIssue, PaymentsService } from '../payments/payments.service';
 import { ChatMessage } from '../chat/chat-message.entity';
 import { User } from '../users/user.entity';
 import { DemoGroup, demoGroupOf, demoGroupOfOrder } from './review-demo';
@@ -182,6 +182,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     this.paymentsService.onPayoutReturned = (account, payout) => this.handlePayoutReturned(account, payout);
     this.paymentsService.onPayoutsOff = (helper, cents, month) => this.tellOfPayoutsOff(helper, cents, month);
     this.paymentsService.onAccountGone = (helper, account, found) => this.tellOfGoneAccount(helper, account, found);
+    this.paymentsService.onTransfersOff = (helper, account) => this.tellOfTransfersOff(helper, account);
   }
 
   private waitForBeforeLeaving(telling: Promise<void>): Promise<void> {
@@ -383,7 +384,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       return;
     }
     const isTooLate = () => Date.now() >= this.noPayoutsFrom;
-    const { paid, failed, errors } = await this.paymentsService.payOutHelpers(now, isTooLate);
+    const { paid, failed, errors, busy } = await this.paymentsService.payOutHelpers(now, isTooLate);
     if (paid || failed) this.logger.log(`Monthly payouts ${month}: ${paid} paid, ${failed} failed`);
     // Cut short: the next server starts the month over
     if (isTooLate()) return;
@@ -404,7 +405,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
     }
     // As long as the team can't be told, the payouts are tried again too
-    if (failed === 0 || (late && told)) {
+    if (!busy && (failed === 0 || (late && told))) {
       await months.upsert({ month }, ['month']);
       this.payoutsDoneFor = month;
     }
@@ -906,9 +907,14 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
 
       await this.payHelper(manager, order);
-    });
+    }).catch((error) => this.tellIfHelperCannotBePaid(error));
 
     return this.findOrderById(orderId);
+  }
+
+  private async tellIfHelperCannotBePaid(error: Error): Promise<never> {
+    if (error instanceof HelperCannotBePaid) await this.paymentsService.tellCannotBePaid(error);
+    throw error;
   }
 
   private moneySurely(work: (manager: EntityManager) => Promise<void>): Promise<void> {
@@ -1105,7 +1111,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             });
           tell(order.helperId, 'you were');
           tell(order.requesterId, 'the helper was');
-        });
+        }).catch((error) => this.tellIfHelperCannotBePaid(error));
         updates.forEach((update) => this.notifyOrderUpdate(update));
       } catch (error) {
         this.logger.error(`Automatic payment of order ${id} failed, will retry: ${error.message}`);
@@ -1582,7 +1588,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
    * Once per account, for the team, and for the helper unless they are setting up
    * payouts right now. Throws while the team can't be told, to be tried again.
    */
-  private async tellOfGoneAccount(helper: User, account: string, found: 'at payday' | 'at setup'): Promise<void> {
+  private async tellOfGoneAccount(helper: User, account: string, found: 'at payday' | 'at payment' | 'at setup'): Promise<void> {
     const isNews = await this.dataSource.transaction(async (manager) => {
       const claimed = await manager.query(
         `INSERT INTO team_notices (key) VALUES ($1) ON CONFLICT DO NOTHING RETURNING key`,
@@ -1600,6 +1606,32 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     const message =
       'Your payout account at Stripe can no longer be used. Open Wallet and set up payouts again. ' +
       'Payments for gigs that are still waiting go to the new account. Questions: team@pin-gig.com.';
+    await this.pushAndMailSetup(helper, message);
+  }
+
+  private async tellOfTransfersOff(helper: User, account: string): Promise<void> {
+    const isNews = await this.dataSource.transaction(async (manager) => {
+      const claimed = await manager.query(
+        `INSERT INTO team_notices (key) VALUES ($1) ON CONFLICT DO NOTHING RETURNING key`,
+        [`transfers off ${account}`],
+      );
+      if (!claimed.length) return false;
+      const who = helper.deletedAt ? 'Deleted account' : `${helper.name} <${helper.email}>`;
+      await this.tellTeam(
+        'A helper cannot be sent money',
+        `Stripe does not let PinGig send money to this account. A reward is held until that changes.\n\n${who}\nStripe account: ${account}`,
+      );
+      return true;
+    });
+    if (!isNews || helper.deletedAt) return;
+    await this.pushAndMailSetup(
+      helper,
+      'A payment to you is waiting, because Stripe can’t send money to your payout account yet. ' +
+        'Open Wallet and set up payouts again. Questions: team@pin-gig.com.',
+    );
+  }
+
+  private async pushAndMailSetup(helper: User, message: string): Promise<void> {
     const mail =
       helper.email &&
       this.mailPayout(helper, message, PAYOUT_NOT_SENT).catch(async (error) => {

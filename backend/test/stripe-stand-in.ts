@@ -54,6 +54,8 @@ export type Account = {
   pending: Record<string, number>;
   /** Stripe or the bank says no to payouts for this account */
   refusesPayouts?: boolean;
+  /** Stripe has taken the account's ability to receive transfers */
+  refusesTransfers?: boolean;
 };
 
 export class StripeStandIn {
@@ -231,6 +233,9 @@ export class StripeStandIn {
       case 'POST /v1/transfers': {
         const to = this.account(p.destination);
         const amount = this.cents(p.amount);
+        if (to.refusesTransfers) {
+          throw new Refusal('insufficient_capabilities_for_transfer', 'Your destination account needs to have at least one of the following capabilities enabled: transfers');
+        }
         // https://docs.stripe.com/connect/separate-charges-and-transfers#transfer-availability
         if (p.source_transaction) {
           const charge = this.find(this.charges, p.source_transaction);
