@@ -10,6 +10,7 @@ import {
   getPaymentsConfig,
   getPayoutStatus,
   startPayoutOnboarding,
+  isOnHold,
   PayoutStatus,
 } from '../services/payments';
 import { Button, IconName, Loading, Message } from '../components/ui';
@@ -100,12 +101,17 @@ function paymentsFromOrders(orders: any[], userId: string, feePercentage: number
         createdAt: o.createdAt,
       };
       const cameBack = (o.paymentStatus === 'REFUNDED' && !o.refundFailedAt) || o.returnedAt;
-      if (!cameBack) return [payment];
+      // Only a part, if the bank or a refund in Stripe returned less than the reward
+      const part = (o.bankReturnedCents ?? 0) + (o.refundFailedAt ? 0 : (o.refundedCents ?? 0));
+      const whole = cameBack && o.bankReturnedCents == null;
+      const back = whole ? base.amount : Math.min(base.amount, part / 100);
+      if (!back) return [payment];
       return [
         {
           ...payment,
           id: `${o.id}-refund`,
           type: 'REFUND',
+          amount: back,
           fromUserId: null,
           toUserId: userId,
           description: `Refunded: ${o.title}`,
@@ -191,6 +197,8 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
       setLoaded(true);
     } catch (error: any) {
       console.error('Failed to load wallet data:', error);
+      // A newer load has shown the wallet meanwhile
+      if (isOld()) return;
       setProblem(inWords(error));
       if (!quietly && navigation.isFocused()) showError("Couldn't load your wallet", error);
     } finally {
@@ -278,14 +286,24 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
                     ? "Couldn't check your payout setup"
                     : payouts.payoutsEnabled
                     ? 'Ready to receive payments'
-                    : payouts.connected
-                      ? 'Setup not finished'
-                      : 'Not set up yet'}
+                    : payouts.gone
+                      ? 'Your Stripe payout account can no longer be used'
+                      : isOnHold(payouts)
+                        ? 'Payouts on hold at Stripe'
+                        : payouts.connected
+                          ? 'Setup not finished'
+                          : 'Not set up yet'}
                 </Text>
                 {!payouts?.demo && (
                   <Button
                     kind={payouts?.payoutsEnabled ? 'secondary' : 'money'}
-                    label={!payouts || payouts.payoutsEnabled ? 'Update payout details' : 'Set up payouts'}
+                    label={
+                      !payouts || payouts.payoutsEnabled
+                        ? 'Update payout details'
+                        : isOnHold(payouts)
+                          ? 'Open Stripe'
+                          : 'Set up payouts'
+                    }
                     onPress={startPayoutOnboarding}
                   />
                 )}

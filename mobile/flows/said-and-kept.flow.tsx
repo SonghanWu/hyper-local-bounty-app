@@ -160,6 +160,10 @@ async function loginExpires(phone: Phone, email: string) {
   await phone.goHome();
   database(`UPDATE users SET "sessionsValidFrom" = now() + interval '2 seconds' WHERE email = $1`, [email]);
   await wait(3_000);
+  await findsOut(phone);
+}
+
+async function findsOut(phone: Phone) {
   // On a slow machine the app may have asked for something, and found out, by itself
   await phone.tap('My gigs').catch((error) => {
     if (!phone.lines().includes('New to PinGig?')) throw error;
@@ -209,9 +213,7 @@ test('a message still being sent when the login expires is there for the same pe
   await ann.goHome();
   database(`UPDATE users SET "sessionsValidFrom" = now() WHERE email = $1`, [email]);
   network.restore();
-  await ann.tap('My gigs');
-  await ann.answer('Please log in again');
-  await ann.sees('New to PinGig?');
+  await findsOut(ann);
   await logIn(ann, email);
   await openAnnsChat(ann, 'Ben');
   await ann.until(() => field(ann) === 'The rake is in the shed', 'the words in the field');

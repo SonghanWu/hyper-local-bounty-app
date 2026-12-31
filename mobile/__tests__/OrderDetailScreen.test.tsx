@@ -94,6 +94,12 @@ it('says why a gig that PinGig took down is over', async () => {
   expect(screen.queryByText('The dispute is settled')).toBeNull();
 });
 
+it("doesn't call a gig refunded when the bank returned only a part", async () => {
+  await open('ann', { status: 'CANCELLED', paymentStatus: 'REFUNDED', disputedAt: NOW, bankReturnedCents: 999 });
+  expect(screen.getByText(/bank returned \$9\.99 to them/)).toBeTruthy();
+  expect(screen.queryByText(/The requester was refunded/)).toBeNull();
+});
+
 describe('Buttons shown', () => {
   const REQUEST = { cancelRequestedAt: NOW };
   const DECLINED = { cancelRequestedAt: NOW, cancelDeclinedAt: NOW };
@@ -133,7 +139,7 @@ describe('Actions', () => {
     (payForOrder as jest.Mock).mockResolvedValue('canceled');
     await open('ann', { ...OPEN, paymentStatus: 'REQUIRES_PAYMENT' });
     await act(async () => fireEvent.press(screen.getByText('Pay $20.00 to publish')));
-    expect(payForOrder).toHaveBeenCalledWith('o1', expect.any(Function));
+    expect(payForOrder).toHaveBeenCalledWith('o1', expect.any(Function), 'Carry boxes');
     expect(alert).not.toHaveBeenCalled();
   });
 

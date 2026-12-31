@@ -12,6 +12,7 @@ import {
   somewhere,
 } from './support/people';
 import { paidGig, setUpPayouts } from './support/seed';
+import { PIN } from './support/pin';
 
 const android = (name: string) => phoneFor(name, undefined, 'android');
 
@@ -116,7 +117,7 @@ test('a gig taken while open from the map or the list: back lands where it no lo
   const first = await paidGig(ann, 'First to go');
   await ben.tap('Map');
   await ben.sees('1 gig within 2 km');
-  await ben.tap('Map pin');
+  await ben.tap(PIN);
   await ben.tap('First to go');
   await ben.sees('Requester');
   await cat.call('post', `/orders/${first}/accept`);

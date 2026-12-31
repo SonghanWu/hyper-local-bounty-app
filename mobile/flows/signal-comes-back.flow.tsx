@@ -21,6 +21,7 @@ import {
 } from './support/people';
 import { paidGig, setUpPayouts } from './support/seed';
 import { phoneClock } from './support/time';
+import { PIN } from './support/pin';
 
 let network: Network;
 beforeEach(async () => {
@@ -217,7 +218,7 @@ test('the map opened in a dead spot: it says so, then shows the pin by itself', 
   await awhile(ann, 3);
   network.restore();
   await until(ann, () => ann.reads('1 gig within 2 km'), 25);
-  await ann.tap('Map pin');
+  await ann.tap(PIN);
   await ann.sees('Pinned job');
 });
 

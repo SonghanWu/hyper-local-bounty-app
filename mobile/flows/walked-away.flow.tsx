@@ -157,6 +157,40 @@ test('"Pay" seems stuck, so back, in again and pay: the card is asked for once',
   await ann.sees('Open');
 });
 
+test('"Pay" fails after they have gone on: the pop-up says which gig it was', async () => {
+  const ann = await newcomer(phoneFor('Ann', server));
+  ann.device.card = 'cancel';
+  for (const title of ['Fix the gate', 'Feed the cat']) {
+    await fillInGig(ann, title);
+    await ann.answer('Payment needed');
+  }
+  await openMyGig(ann, 'Fix the gate');
+  let fail!: () => void;
+  server.on(/payment-sheet$/, { status: 502, afterDoingIt: true, until: new Promise<void>((resolve) => (fail = resolve)) });
+  await ann.tap(/^Pay /);
+  await ann.goBack();
+  await openMyGig(ann, 'Feed the cat');
+  fail();
+
+  expect((await ann.answer('Payment failed')).message).toContain('Fix the gate');
+});
+
+test('an old load of the wallet failing after a newer one has shown it says nothing', async () => {
+  const ann = await newcomer(phoneFor('Ann', server));
+  let fail!: () => void;
+  server.on(/wallet\/balance$/, { status: 502, afterDoingIt: true, until: new Promise<void>((resolve) => (fail = resolve)) });
+  const before = server.hits;
+  await ann.tap('Wallet');
+  await ann.until(() => server.hits > before, 'for the wallet to be asked');
+  await ann.tap('Nearby');
+  await ann.tap('Wallet');
+  await ann.sees('No payments yet');
+  fail();
+  await awhile(ann);
+
+  expect(said(ann)).toEqual([]);
+});
+
 test('posting is slow, the form closed and a chat opened: no card sheet over the chat, the words stay', async () => {
   const { ann, bo } = await annAndBo();
   await takenGig(ann, bo, 'Walk the dog');

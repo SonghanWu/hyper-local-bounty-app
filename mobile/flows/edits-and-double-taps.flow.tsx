@@ -1,5 +1,6 @@
 import { mailedCode, mailsTo, Network, phoneFor, type Phone } from './support';
 import { accept, emailFor, neighbours, openMyGig, openNearbyGig, postGig, somewhere } from './support/people';
+import { PIN } from './support/pin';
 
 const PASSWORD = 'Sunny123day';
 /** Long enough that a second tap lands while the first is still on its way. */
@@ -146,7 +147,7 @@ test('double taps on the other main buttons: nothing happens or opens twice', as
     await openNearbyGig(ben, 'Twice shy');
     await ben.goBack();
     await ben.tap('Map');
-    await ben.tap('Map pin');
+    await ben.tap(PIN);
     await doubleTap(ben, 'Twice shy');
     await ben.sees('Requester');
     await ben.goBack();

@@ -96,3 +96,32 @@ describe('Stripe asks the helper for more papers and switches payouts off', () =
     expect(h.stripe.balances.get(helper.stripeAccountId)).toBe(0);
   });
 });
+
+describe('A helper who had finished setup opens Stripe from the Wallet', () => {
+  const news = (more: object) => h.webhook('account.updated', { id: helper.stripeAccountId, ...more });
+  const status = async () => (await h.http('GET', '/payments/connect/status', { as: helper })).body;
+  const link = async () => (await h.http('POST', '/payments/connect/onboard', { as: helper })).body.url;
+
+  it('on hold: the setup form while Stripe asks for something, else the dashboard', async () => {
+    await h.acceptedOrder(requester, helper);
+    await news({ payouts_enabled: true });
+    await news({ payouts_enabled: false, requirements: { currently_due: ['external_account'] } });
+    expect(await status()).toMatchObject({ connected: true, payoutsEnabled: false, detailsSubmitted: true });
+    // https://docs.stripe.com/connect/hosted-onboarding: the dashboard is not where requirements are filled in
+    expect(await link()).toContain('/setup/');
+
+    await news({ payouts_enabled: false });
+    expect(await link()).toContain('/express/');
+  });
+
+  it('gone: the Wallet is told they had one, and accepting is refused in words', async () => {
+    const next = await h.paidOrder(requester);
+    await h.acceptedOrder(requester, helper);
+    const left = { type: 'account.application.deauthorized', account: helper.stripeAccountId };
+    h.stripe.constructWebhookEvent(Buffer.from(JSON.stringify(left)));
+
+    expect(await status()).toMatchObject({ connected: false, payoutsEnabled: false, gone: true });
+    const refused = await h.http('POST', `/orders/${next.id}/accept`, { as: helper });
+    expect([refused.status, refused.body.error]).toEqual([403, 'PAYOUTS_NOT_SET_UP']);
+  });
+});

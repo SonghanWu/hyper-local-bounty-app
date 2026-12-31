@@ -153,14 +153,6 @@ test('blocked while typing: the words stay, and after an unblock they are sent o
   expect(inChat(id, 'Which floor is it again?')).toBe(1);
 });
 
-/** A link inside a sentence, which is a word to tap rather than a button. */
-async function tapWord(phone: Phone, word: string) {
-  await phone.sees(word);
-  const link = phone.elements().find((n) => n.props.accessibilityRole === 'link' && n.props.children === word);
-  link!.props.onPress();
-  await phone.rest();
-}
-
 /** The sign-up form, filled in. */
 async function fillSignUp(phone: Phone, email: string, number = '') {
   await phone.tap('Create account');
@@ -185,8 +177,8 @@ test('sign-up typed, the terms read in the browser, a taken address: everything 
   await newcomer(phoneFor('Zed'), somewhere(), taken);
   const ann = await blank();
   await fillSignUp(ann, taken);
-  await tapWord(ann, 'Terms of Use');
-  await tapWord(ann, 'Privacy Policy');
+  await ann.tap('Terms of Use');
+  await ann.tap('Privacy Policy');
   await ann.goTo('background');
   await ann.goTo('active');
   expect(ann.device.openedLinks).toHaveLength(2);

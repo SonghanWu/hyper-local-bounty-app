@@ -2,6 +2,7 @@
 import { database, phoneFor, stripeEvent, type Phone } from './support';
 import { accept, chat, newcomer, openMyGig, openNearbyGig, somewhere } from './support/people';
 import { paidGig, setUpPayouts } from './support/seed';
+import { PIN } from './support/pin';
 
 /** The app calls a job a gig. */
 const OTHER_WORDS = /\b(orders?|tasks?)\b/i;
@@ -50,7 +51,7 @@ test('a list row and a map card for a gig cancelled since: said plainly, then go
   const second = await paidGig(ann, 'Bring in the bins');
   await ben.tap('Map');
   await ben.sees('1 gig within 2 km');
-  await ben.tap('Map pin');
+  await ben.tap(PIN);
   await ben.sees('Bring in the bins');
   await ann.call('post', `/orders/${second}/cancel`);
   await ben.tap('Bring in the bins');

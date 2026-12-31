@@ -70,6 +70,7 @@ services. It also fails if the backend logged an error that no screen showed.
 | `shared-phone` | A household on one phone, an account deleted and made again, and answers that arrive after the next person has logged in |
 | `one-building` | Many gigs on one spot, from list and map; helpers rushing them; three chats at once; a requester with a gig at every stage |
 | `old-news` | Buttons tapped late on screens the world has moved past: the refusal is in plain words, says "gig", and the screen then shows the truth |
+| `coming-back` | The app put away mid-task without signal and opened again: news at once, typing at once, a connection that died unnoticed, a gig cancelled or paid, a password changed or a log out meanwhile |
 | `deploy-midway` | The backend really killed and started again, or replaced by a new one, while a message, Accept, a cancel request, Mark as done or Confirm is half way (`support/deploys.ts`, a backend of the file's own) |
 | `dropped-midway` | Outages, a failed or hanging request and a changed password while two people accept, finish, cancel and chat: each thing happens once, and both screens end up right |
 | `getting-in` | Logins that answer after the person has moved on, a forgotten password with the usual detours, verifying late or on another phone, a login that ends mid-task |

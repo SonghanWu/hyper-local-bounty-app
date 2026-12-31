@@ -1,5 +1,6 @@
 import { phoneFor, type Phone } from './support';
 import { chat, logIn, logOut, openMyGig, openNearbyGig, signUp, somewhere } from './support/people';
+import { PIN } from './support/pin';
 
 /** Sign up one of the addresses the backend treats as a demo account. */
 async function demoUser(name: string, address: string, location = somewhere()) {
@@ -55,7 +56,7 @@ test('an app reviewer goes through everything with the two demo accounts', async
   await postFree(rae, 'Review errand');
   await sam.tap('Map');
   await sam.sees('1 gig within 2 km');
-  await sam.tap('Map pin');
+  await sam.tap(PIN);
   await sam.sees('Review errand');
   await openMyGig(rae, 'Review errand');
   await openNearbyGig(sam, 'Review errand');

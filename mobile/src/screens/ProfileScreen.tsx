@@ -22,7 +22,7 @@ import { formatDistance } from '../utils/format';
 import { StampRow } from '../components/Stamps';
 import { Button, Choices, Field, Loading } from '../components/ui';
 import { colors, type } from '../theme';
-import { isAnswerLost, showError } from '../utils/showError';
+import { isAnswerLost, showError, inWords, isLoginExpired } from '../utils/showError';
 import { useReload } from '../utils/useReload';
 
 const RADII = [500, 1000, 2000, 5000];
@@ -81,7 +81,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
           try {
             await api.delete(`/users/${id}/block`);
           } catch (error: any) {
-            showError('Could not unblock', error);
+            if (!isLoginExpired(error)) Alert.alert('Could not unblock', `About ${who}: ${inWords(error)}`);
           }
           await loadBlocked();
         },
@@ -225,7 +225,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
       return;
     }
 
-    Alert.alert('Account deleted', 'Your account and personal data have been deleted.');
+    Alert.alert('Account deleted', 'Your account and personal details have been deleted.');
     resetToLogin(navigation);
   };
 
@@ -246,7 +246,8 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
   const handleDeleteAccount = () => {
     Alert.alert(
       'Delete account?',
-      'This permanently deletes your account and personal data. ' +
+      'This permanently deletes your account and personal details. ' +
+        'Gigs, messages and payments are kept without your name. ' +
         'Open gigs must be completed or cancelled first. This cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },

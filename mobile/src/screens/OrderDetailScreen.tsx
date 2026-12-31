@@ -54,6 +54,7 @@ interface OrderDetail {
   /** PinGig took it down */
   removedAt?: string | null;
   chargebackAt?: string | null;
+  bankReturnedCents?: number | null;
   isDemo?: boolean;
   completedAt?: string;
   requester: {
@@ -221,9 +222,13 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
               await loadOrderDetail();
             }
           } catch (error: any) {
+            const elsewhere = () =>
+              isStillThere()
+                ? undefined
+                : { title: order.title, open: () => navigation.navigate('OrderDetail', { orderId }, { pop: true }) };
             if (error.response?.data?.error === 'PAYOUTS_NOT_SET_UP') {
-              promptPayoutSetup();
-            } else if (!handleEmailNotVerified(error, navigation)) {
+              await promptPayoutSetup(elsewhere);
+            } else if (!handleEmailNotVerified(error, navigation, elsewhere())) {
               tellFailed('Could not accept this gig', error);
               // Most likely it was taken or cancelled in the meantime
               if (error.response?.status === 400) await loadOrderDetail({ mayBeGone: true });
@@ -240,7 +245,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const handlePay = async () => {
     if (!order) return;
     setProcessingId(orderId);
-    const result = await payForOrder(order.id, isStillThere);
+    const result = await payForOrder(order.id, isStillThere, order.title);
     if (result === 'paid' || result === 'confirming') {
       await loadOrderDetail();
       tell(
@@ -554,7 +559,13 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     notices.push({
       title: 'The dispute is settled',
       body:
-        `${order.status === 'COMPLETED' ? 'The helper was paid.' : 'The requester was refunded.'} ` +
+        `${
+          order.status === 'COMPLETED'
+            ? 'The helper was paid.'
+            : order.bankReturnedCents != null
+              ? `The requester's bank returned $${(order.bankReturnedCents / 100).toFixed(2)} to them.`
+              : 'The requester was refunded.'
+        } ` +
         'If PinGig decided this and you disagree, write to team@pin-gig.com within 7 days of the decision.',
     });
   }

@@ -1,10 +1,11 @@
 import { phoneFor, pushedTo, type Phone } from './support';
 import { accept, emailFor, newcomer, openMyGig, openNearbyGig, postGig, signUp, somewhere } from './support/people';
 import { paidGig } from './support/seed';
+import { PIN } from './support/pin';
 
 /** Press the pin of this gig: pins are drawn in the order the server sent the gigs. */
 async function tapPinFor(phone: Phone, title: string) {
-  const pins = () => phone.elements().filter((n) => n.props.accessibilityLabel === 'Map pin' && n.props.onClick);
+  const pins = () => phone.elements().filter((n) => PIN.test(n.props.accessibilityLabel ?? '') && n.props.onClick);
   for (let i = 0; i < pins().length; i++) {
     pins()[i].props.onClick({ nativeEvent: {} });
     for (let j = 0; j < 5; j++) await phone.rest();
@@ -14,7 +15,7 @@ async function tapPinFor(phone: Phone, title: string) {
 }
 
 const pinCount = (phone: Phone) =>
-  phone.elements().filter((n) => n.props.accessibilityLabel === 'Map pin' && n.props.onClick).length;
+  phone.elements().filter((n) => PIN.test(n.props.accessibilityLabel ?? '') && n.props.onClick).length;
 
 test('location refused: the map does not claim there are no gigs, and says what to do', async () => {
   const spot = somewhere();

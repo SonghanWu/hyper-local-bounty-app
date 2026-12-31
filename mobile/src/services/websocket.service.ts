@@ -1,3 +1,4 @@
+import { AppState, type NativeEventSubscription } from 'react-native';
 import { io, Socket } from 'socket.io-client';
 import * as SecureStore from 'expo-secure-store';
 import geofencingService from './geofencing.service';
@@ -11,6 +12,8 @@ const ANSWER_TIMEOUT_MS = 5000;
 const COME_BACK_MS = 2000;
 /** The longest pause between two tries to reconnect. */
 export const RECONNECT_MS = 5000;
+/** After this long in the background a connection may be dead without the phone knowing. */
+const STALE_AFTER_MS = 30_000;
 
 export interface LocationUpdate {
   latitude: number;
@@ -30,6 +33,8 @@ class WebSocketService {
   private socket: Socket | null = null;
   /** Kept here, so they survive a new connection and can be added before the first one. */
   private readonly listeners = new Map<string, Set<Listener>>();
+  private appState: NativeEventSubscription | null = null;
+  private leftAt: number | null = null;
 
   /**
    * Connect with the saved login. Resolves false if the first attempt fails;
@@ -58,6 +63,7 @@ class WebSocketService {
         reconnectionDelayMax: RECONNECT_MS,
       });
       this.socket = socket;
+      this.appState = AppState.addEventListener('change', (state) => this.onAppState(state));
 
       // Order updates arrive here whichever screen is open: no more distance
       // alerts once nobody has to be there any more
@@ -88,6 +94,18 @@ class WebSocketService {
       console.error('❌ Failed to connect WebSocket:', error);
       return false;
     }
+  }
+
+  private onAppState(state: string) {
+    if (state === 'background') this.leftAt ??= Date.now();
+    if (state !== 'active') return;
+    const longAway = this.leftAt !== null && Date.now() - this.leftAt > STALE_AFTER_MS;
+    this.leftAt = null;
+    // Not active: the server hung up, which comeBack() looks into
+    if (!this.socket?.active || (this.socket.connected && !longAway)) return;
+    // Now, not after the pause between tries. The chat shares this connection and comes back with it
+    this.socket.io['disconnect']();
+    this.socket.io.open();
   }
 
   /** The server hung up: this login has ended, which any request finds out, or it had trouble checking it. */
@@ -128,6 +146,9 @@ class WebSocketService {
    * Disconnect WebSocket. Listeners stay for the next connection.
    */
   disconnect() {
+    this.appState?.remove();
+    this.appState = null;
+    this.leftAt = null;
     this.socket?.disconnect();
     this.socket = null;
   }

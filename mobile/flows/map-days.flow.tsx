@@ -7,6 +7,7 @@
 import { Network, phoneFor, type Phone } from './support';
 import { accept, newcomer, openMyGig, openNearbyGig, somewhere } from './support/people';
 import { paidGig, setUpPayouts } from './support/seed';
+import { PIN } from './support/pin';
 
 // As device.tsx's map, but noting where the app moves it to
 jest.mock('react-native-maps', () => {
@@ -23,7 +24,9 @@ jest.mock('react-native-maps', () => {
       </View>
     );
   });
-  const Marker = ({ onPress }: any) => <Pressable accessibilityLabel="Map pin" onPress={onPress} />;
+  const Marker = ({ onPress, accessibilityLabel }: any) => (
+    <Pressable accessibilityLabel={accessibilityLabel} onPress={onPress} />
+  );
   return { __esModule: true, default: MapView, Marker, PROVIDER_GOOGLE: 'google' };
 });
 
@@ -43,7 +46,7 @@ async function gigAt(requester: Phone, spot: Spot, title: string, reward = 20) {
 }
 
 const pins = (phone: Phone) =>
-  phone.elements().filter((n) => n.props.accessibilityLabel === 'Map pin' && n.props.onClick);
+  phone.elements().filter((n) => PIN.test(n.props.accessibilityLabel ?? '') && n.props.onClick);
 /** The titles of jobs on the front screen. */
 const jobs = (phone: Phone) => phone.lines().filter((line) => /^Job\b/.test(line)).sort();
 const counted = (n: number, distance = '2 km') => `${n} gig${n === 1 ? '' : 's'} within ${distance}`;

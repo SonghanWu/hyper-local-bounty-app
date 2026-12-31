@@ -268,7 +268,11 @@ describe('A helper whose Stripe account is gone', () => {
     };
     return { id, requester, person, old, sent, fix };
   }
-  const PLAIN = /Your helper has to set up payouts again/;
+  const PLAIN = {
+    account: /Your helper has to set up payouts again/,
+    // Their account is there: nothing to set up again
+    transfers: /Stripe can’t send money to your helper’s payout account/,
+  };
 
   describe.each(['account', 'transfers'] as const)('lost %s, with the reward held', (lost) => {
     it('confirming says why in plain words, tells the helper once, and pays once they have', async () => {
@@ -277,7 +281,7 @@ describe('A helper whose Stripe account is gone', () => {
       push.mockClear();
       for (let i = 0; i < 2; i++) {
         const r = await h.http('POST', `/orders/${gig.id}/complete`, { as: gig.requester });
-        expect([r.status, r.body.message]).toEqual([400, expect.stringMatching(PLAIN)]);
+        expect([r.status, r.body.message]).toEqual([400, expect.stringMatching(PLAIN[lost])]);
       }
       expect(push.mock.calls.filter(([id]) => id === gig.person.id)).toHaveLength(1);
       expect(to(gig.person)).toHaveLength(1);
@@ -303,7 +307,7 @@ describe('A helper whose Stripe account is gone', () => {
     it('a dispute settled for the helper says the same, and can be settled later', async () => {
       const gig = await heldFor(lost);
       await h.set(gig.id, { disputedAt: new Date() });
-      await expect(orders.resolveDispute(gig.id, 'payout')).rejects.toThrow(PLAIN);
+      await expect(orders.resolveDispute(gig.id, 'payout')).rejects.toThrow(PLAIN[lost]);
       expect(to(gig.person).filter((m) => /set up payouts|Stripe/i.test(JSON.stringify(m)))).toHaveLength(1);
       await gig.fix();
       await orders.resolveDispute(gig.id, 'payout');

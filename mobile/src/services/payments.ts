@@ -2,8 +2,9 @@ import { Alert, Linking } from 'react-native';
 import { handleURLCallback, initStripe, initPaymentSheet, presentPaymentSheet } from '@stripe/stripe-react-native';
 import api from './api';
 import { currentLogin, ifStillOn } from './login';
+import { Elsewhere, leadBack } from '../utils/elsewhere';
 import { formSheet } from '../utils/formSheet';
-import { showError } from '../utils/showError';
+import { inWords, isLoginExpired, showError } from '../utils/showError';
 
 export interface PaymentsConfig {
   enabled: boolean;
@@ -18,6 +19,8 @@ export interface PayoutStatus {
   connected: boolean;
   payoutsEnabled: boolean;
   detailsSubmitted: boolean;
+  /** Stripe no longer has the account they had */
+  gone?: boolean;
   /** A practice account: no money moves */
   demo?: boolean;
 }
@@ -92,7 +95,7 @@ async function waitUntilPaid(orderId: string): Promise<PayResult | null> {
 }
 
 /** Show Stripe's PaymentSheet for an unpaid order. */
-export async function payForOrder(orderId: string, isStillThere: () => boolean): Promise<PayResult> {
+export async function payForOrder(orderId: string, isStillThere: () => boolean, title: string): Promise<PayResult> {
   const login = currentLogin();
   try {
     const { data } = await api.post(`/payments/orders/${orderId}/payment-sheet`);
@@ -130,7 +133,11 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean):
     // Stripe's own words are meant for people, those of a failed request aren't
     // Nothing went wrong with their card if there was nothing left to pay
     const isPaidAlready = e.response?.data?.message?.startsWith?.('This gig is already paid');
-    showError(isPaidAlready ? 'Nothing to pay' : 'Payment failed', e, e.isAxiosError ? undefined : e.message);
+    if (!isLoginExpired(e)) {
+      const words = inWords(e, e.isAxiosError ? undefined : e.message);
+      // By now they may be looking at something else
+      Alert.alert(isPaidAlready ? 'Nothing to pay' : 'Payment failed', isStillThere() ? words : `About "${title}": ${words}`);
+    }
     return 'failed';
   }
 }
@@ -158,14 +165,41 @@ export async function startPayoutOnboarding(): Promise<void> {
   }
 }
 
-/** Explains why an order can't be accepted yet and offers payout setup. */
-export function promptPayoutSetup() {
-  Alert.alert(
-    'Set up payouts first',
-    'PinGig pays helpers through Stripe. Add your bank details once and you can accept paid gigs.',
-    [
-      { text: 'Not now', style: 'cancel' },
-      { text: 'Set up payouts', onPress: () => startPayoutOnboarding() },
-    ],
-  );
+/** Details are in, yet Stripe doesn't pay out: it is checking them, or has stopped. */
+export const isOnHold = (s: PayoutStatus) => s.connected && s.detailsSubmitted && !s.payoutsEnabled;
+
+/** Explains why an order can't be accepted yet and offers the way to Stripe. */
+export async function promptPayoutSetup(whereabouts: () => Elsewhere | undefined = () => undefined) {
+  const login = currentLogin();
+  // Not knowing, the words for a first setup still lead to the right page
+  const status = await getPayoutStatus().catch(() => null);
+  if (login !== currentLogin()) return;
+  const [title, body, action] =
+    status && isOnHold(status)
+      ? [
+          'Payouts on hold at Stripe',
+          'You can accept paid gigs once Stripe turns your payouts on. Open Stripe to see what it needs from you.',
+          'Open Stripe',
+        ]
+      : status?.gone
+        ? [
+            'Set up payouts again',
+            'Your payout account at Stripe can no longer be used. Set up a new one and you can accept paid gigs.',
+            'Set up payouts',
+          ]
+        : [
+            'Set up payouts first',
+            'PinGig pays helpers through Stripe. Add your bank details once and you can accept paid gigs.',
+            'Set up payouts',
+          ];
+  // Asked only now: they may have gone on meanwhile
+  const elsewhere = whereabouts();
+  if (elsewhere) {
+    const { message, buttons } = leadBack(elsewhere, body);
+    return Alert.alert(title, message, buttons);
+  }
+  Alert.alert(title, body, [
+    { text: 'Not now', style: 'cancel' },
+    { text: action, onPress: () => startPayoutOnboarding() },
+  ]);
 }

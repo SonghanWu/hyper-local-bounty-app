@@ -7,6 +7,7 @@ import type { ReactTestInstance } from 'react-test-renderer';
 import { phoneFor, ServerTrouble, type Phone } from './support';
 import { accept, chat, newcomer, openMyGig, openNearbyGig, postGig, somewhere } from './support/people';
 import { unclear } from './support/walker';
+import { PIN } from './support/pin';
 
 const problems = new Set<string>();
 beforeEach(() => problems.clear());
@@ -39,7 +40,7 @@ function measure(phone: Phone, where: string) {
     const name = props.accessibilityLabel ?? textIn(node);
 
     // Links within a sentence are as high as their line
-    if (props.onClick && type !== 'Text' && type !== 'TextInput' && props.accessible !== false && name !== 'Map pin' && !/, tab, /.test(name)) {
+    if (props.onClick && type !== 'Text' && type !== 'TextInput' && props.accessible !== false && !PIN.test(name) && !/, tab, /.test(name)) {
       const slop = (a: string) => (typeof props.hitSlop === 'number' ? props.hitSlop : (props.hitSlop?.[a] ?? 0));
       const height = size(node, 'height');
       const width = size(node, 'width');

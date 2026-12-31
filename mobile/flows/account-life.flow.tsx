@@ -133,8 +133,11 @@ test('a helper deletes their account, and the next person on the phone starts cl
 
   await ben.tap('Profile');
   await ben.tap('Delete account');
-  await ben.answer('Delete account?', 'Delete');
-  await ben.answer('Account deleted');
+  // Gigs and messages stay with the other person, so neither box may promise that all of it goes
+  const asked = await ben.answer('Delete account?', 'Delete');
+  expect(asked.message).toContain('Gigs, messages and payments are kept without your name');
+  const done = await ben.answer('Account deleted');
+  expect(done.message).toBe('Your account and personal details have been deleted.');
   await signUp(ben, emailFor('Cy'));
   await ben.tap('My gigs');
   await ben.sees('Helping (0)');

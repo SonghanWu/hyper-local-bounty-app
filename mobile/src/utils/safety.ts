@@ -1,6 +1,6 @@
 import { ActionSheetIOS, Alert, Platform } from 'react-native';
 import api from '../services/api';
-import { showError } from './showError';
+import { inWords, isLoginExpired } from './showError';
 
 type ReportReason = 'SPAM' | 'INAPPROPRIATE' | 'HARASSMENT' | 'SCAM' | 'SAFETY' | 'OTHER';
 
@@ -36,7 +36,9 @@ async function sendReport(target: SafetyTarget, reason: ReportReason) {
     });
     Alert.alert('Report sent', 'Thanks. Our team will review it within 24 hours.');
   } catch (error: any) {
-    showError('Could not send report', error);
+    // They may be somewhere else by now, so say who it was about
+    const who = target.userName || 'this gig';
+    if (!isLoginExpired(error)) Alert.alert('Could not send report', `About your report of ${who}: ${inWords(error)}`);
   }
 }
 
@@ -90,7 +92,7 @@ function confirmBlock(target: SafetyTarget) {
             Alert.alert('Blocked', `${who} has been blocked.`);
             target.onBlocked?.();
           } catch (error: any) {
-            showError('Could not block', error);
+            if (!isLoginExpired(error)) Alert.alert('Could not block', `About ${who}: ${inWords(error)}`);
           }
         },
       },
