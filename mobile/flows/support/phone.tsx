@@ -544,7 +544,7 @@ export class Phone {
     if (this.crash) throw new Error(`The app crashed for ${this.owner} ${when}: ${this.crash.stack}`);
   }
 
-  private async until(done: () => boolean, what: string) {
+  async until(done: () => boolean, what: string) {
     const deadline = Date.now() + PATIENCE_MS;
     for (;;) {
       this.checkForCrash(`waiting ${what}`);
