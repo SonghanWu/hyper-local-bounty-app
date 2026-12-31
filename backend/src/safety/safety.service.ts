@@ -46,21 +46,25 @@ export class SafetyService {
       throw new BadRequestException('You cannot report yourself');
     }
 
-    // Sent again because the first answer never reached them
-    const same = await this.reportsRepository.findOneBy({
-      reporterId,
-      reportedUserId: dto.reportedUserId ?? IsNull(),
-      orderId: dto.orderId ?? IsNull(),
-      messageId: dto.messageId ?? IsNull(),
-      reason: dto.reason,
-      details: dto.details ?? IsNull(),
-      createdAt: MoreThan(new Date(Date.now() - SAME_REPORT_MS)),
+    const content = await this.reportedWords(dto);
+    const { report, isNew } = await this.dataSource.transaction(async (manager) => {
+      // The same one sent twice at once, also to two servers
+      await manager.query(`SELECT pg_advisory_xact_lock(hashtext('report'), hashtext($1))`, [reporterId]);
+      // Sent again because the first answer never reached them
+      const same = await manager.findOneBy(Report, {
+        reporterId,
+        reportedUserId: dto.reportedUserId ?? IsNull(),
+        orderId: dto.orderId ?? IsNull(),
+        messageId: dto.messageId ?? IsNull(),
+        reason: dto.reason,
+        details: dto.details ?? IsNull(),
+        createdAt: MoreThan(new Date(Date.now() - SAME_REPORT_MS)),
+      });
+      if (same) return { report: same, isNew: false };
+      const saved = await manager.save(manager.create(Report, { ...dto, reporterId, content }));
+      return { report: saved, isNew: true };
     });
-    if (same) return same;
-
-    const report = await this.reportsRepository.save(
-      this.reportsRepository.create({ ...dto, reporterId, content: await this.reportedWords(dto) }),
-    );
+    if (!isNew) return report;
 
     // Reports are reviewed by hand, within the 24 hours that the app promises
     this.logger.warn(

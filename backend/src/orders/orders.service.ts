@@ -66,8 +66,12 @@ const DISPUTE_REMINDER_MS = 3 * 24 * 60 * 60 * 1000;
 const MAIL_AGAIN_MS = 24 * 60 * 60 * 1000;
 /** Of the 25 seconds that main.ts gives everything. */
 const STOP_WAIT_MS = 10_000;
+/** A payday that is running when the server is told to stop goes on this long. */
+const PAYOUTS_WHILE_STOPPING_MS = 5_000;
 /** For everything that keeps failing: a reminder to the team this often. */
 const REMIND_TEAM = '7 days';
+const PAYOUT_RETURNED = 'Your PinGig payout was returned';
+const PAYOUT_NOT_SENT = 'Your PinGig payout could not be sent';
 const NOT_AVAILABLE = 'This gig is no longer available';
 /** Between two pieces of news in unsentTeamMail. */
 const NEXT_NEWS = '\n\n=====\n\n';
@@ -122,6 +126,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /** The dispute this server is asking the model about. */
   private reviewing: { id: string; aiClaimedAt: Date } | null = null;
   private isStopping = false;
+  /** When a shutdown has gone on so long that a new payout might be cut off halfway. */
+  private noPayoutsFrom = Infinity;
   /** Mails that an outage kept back while the database could not take them either. */
   private unsaved: Array<Omit<UnsentMail, 'id'>> = [];
   /** The next sweep goes on after it, so that nobody waits behind addresses that are always refused. */
@@ -175,6 +181,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       return telling;
     };
     this.paymentsService.onPayoutReturned = (account, payout) => this.handlePayoutReturned(account, payout);
+    this.paymentsService.onPayoutsOff = (helper, cents, month) => this.tellOfPayoutsOff(helper, cents, month);
+    this.paymentsService.onAccountGone = (helper, account) =>
+      this.tellTeam(
+        "A helper's Stripe account is gone",
+        `Stripe no longer knows this account, or no longer lets PinGig use it. The helper is setting up payouts again. Check in the Stripe dashboard whether money was left on the old account.\n\nHelper: ${helper.name} <${helper.email}>\nOld Stripe account: ${account}`,
+      );
   }
 
   onApplicationBootstrap() {
@@ -368,8 +380,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       this.payoutsDoneFor = month;
       return;
     }
-    const { paid, failed, errors } = await this.paymentsService.payOutHelpers(now);
+    const isTooLate = () => Date.now() >= this.noPayoutsFrom;
+    const { paid, failed, errors } = await this.paymentsService.payOutHelpers(now, isTooLate);
     if (paid || failed) this.logger.log(`Monthly payouts ${month}: ${paid} paid, ${failed} failed`);
+    // Cut short: the next server starts the month over
+    if (isTooLate()) return;
     let told = false;
     if (failed) {
       try {
@@ -396,6 +411,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   async onModuleDestroy() {
     clearInterval(this.sweepTimer);
     this.isStopping = true;
+    this.noPayoutsFrom = Date.now() + PAYOUTS_WHILE_STOPPING_MS;
     await this.running.get('Order deadlines');
     // Nobody tells them again, so their mails leave before the process does
     await atMost(STOP_WAIT_MS, Promise.allSettled(this.telling));
@@ -1492,8 +1508,40 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     ]);
   }
 
-  private mailPayout({ email, name }: User, message: string): Promise<void> {
-    return this.mailService.send(email, 'Your PinGig payout is on its way', `Hi ${name},\n\n${message}`);
+  private mailPayout({ email, name }: User, message: string, subject = 'Your PinGig payout is on its way'): Promise<void> {
+    return this.mailService.send(email, subject, `Hi ${name},\n\n${message}`);
+  }
+
+  /** Once a month, for the team and the helper. Throws while the team can't be told, to be tried again. */
+  private async tellOfPayoutsOff(helper: User, cents: number, month: string): Promise<void> {
+    const amount = `$${(cents / 100).toFixed(2)}`;
+    const isNews = await this.dataSource.transaction(async (manager) => {
+      const claimed = await manager.query(
+        `INSERT INTO team_notices (key) VALUES ($1) ON CONFLICT DO NOTHING RETURNING key`,
+        [`payouts off ${helper.stripeAccountId} ${month}`],
+      );
+      if (!claimed.length) return false;
+      const who = helper.deletedAt ? 'Deleted account' : `${helper.name} <${helper.email}>`;
+      await this.tellTeam(
+        'A helper cannot be paid out',
+        `${amount} is due for ${month}, but Stripe has switched off payouts for this account. The money stays in their Stripe balance.\n\n${who}\nStripe account: ${helper.stripeAccountId}`,
+      );
+      return true;
+    });
+    if (!isNews || helper.deletedAt) return;
+    const message =
+      `Your payout of ${amount} could not be sent, because Stripe has paused payouts to your bank. ` +
+      'The money is safe in your PinGig balance. Open Wallet to see what Stripe needs from you; we try again on the 1st of next month.';
+    const mail =
+      helper.email &&
+      this.mailPayout(helper, message, PAYOUT_NOT_SENT).catch(async (error) => {
+        this.logger.error(`Payout email failed for user ${helper.id}: ${error.message}`);
+        await this.keepForLater({ userId: helper.id, orderId: null, state: PAYOUT_NOT_SENT, message, since: new Date() });
+      });
+    const push = this.notificationsService
+      .sendToUser(helper.id, 'Payout not sent', message, { type: 'PAYOUTS_OFF' })
+      .catch((error) => this.logger.error(`Payout push failed: ${error.message}`));
+    await atMost(NEWS_WAIT_MS, Promise.all([push, mail]));
   }
 
   private async tellOfReturnedPayout(helper: User, amount: string, payoutId: string): Promise<void> {
@@ -1502,6 +1550,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       'Open Wallet and check your bank details; we pay it out again on the 1st of next month.';
     let told = false;
     let gaveUp = false;
+    let mailFailed = false;
     const heard = async () => {
       told = true;
       // Slower than Stripe waits, so its next try must find that they know
@@ -1513,11 +1562,19 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       .catch((error) => this.logger.error(`Payout push failed: ${error.message}`));
     const mail =
       helper.email &&
-      this.mailService
-        .send(helper.email, 'Your PinGig payout was returned', `Hi ${helper.name},\n\n${message}`)
+      this.mailPayout(helper, message, PAYOUT_RETURNED)
         .then(heard)
-        .catch((error) => this.logger.error(`Payout email failed: ${error.message}`));
-    await atMost(RETURNED_PAYOUT_WAIT_MS, Promise.all([push, mail]));
+        .catch((error) => {
+          mailFailed = true;
+          this.logger.error(`Payout email failed: ${error.message}`);
+        });
+    // Only if the push got through: otherwise Stripe's next try mails it
+    const both = Promise.all([push, mail]).then(async () => {
+      if (told && mailFailed) {
+        await this.keepForLater({ userId: helper.id, orderId: null, state: PAYOUT_RETURNED, message, since: new Date() });
+      }
+    });
+    await atMost(RETURNED_PAYOUT_WAIT_MS, both);
     gaveUp = !told;
     // Fails the webhook, so Stripe sends it again
     if (!told) throw new ConflictException('The helper could not be told yet');
@@ -2105,7 +2162,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     const user = await this.usersService.findById(userId);
     if (!user?.email) return;
     if (state === PASSWORD_CHANGED) return this.mailService.sendPasswordChanged(user, message);
-    if (!orderId) return this.mailPayout(user, message);
+    // For payouts, the state is the subject where it is not "on its way"
+    if (!orderId) return this.mailPayout(user, message, state ?? undefined);
     // Without a state (the database was out too) a mail that may be old news beats none
     if (state !== null && (await this.stateOf(orderId)) !== state) return;
     const hours = Math.round((Date.now() - since.getTime()) / 3_600_000);
