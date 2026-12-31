@@ -407,6 +407,8 @@ test('phones without signal across both deadlines come back to the truth', async
     const dog = await underway(ann, ben, 'Walk the dog');
     await askToCancel(ann, ben);
     await ben.tap('Chat with Ann');
+    // Open before the signal goes, or it opens later as the chat of a cancelled gig
+    await ben.type('Type a message', 'Still');
     bensNetwork.cut();
     await ben.goTo('background');
     happenedAt(dog, 'cancelRequestedAt', ago(48 * HOUR + 1000));
