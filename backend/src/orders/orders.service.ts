@@ -1271,6 +1271,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             break;
           }
           order.chargebackAt = new Date();
+          // Paid again, with Stripe's answer lost: that payment is the one to take back now
+          if (await this.paymentsService.helperWasRepaid(order)) {
+            await this.paymentsService.repayHelperAfterReversal(manager, order);
+          }
           // A dispute is looked at afresh once the bank is done
           order.aiRuling = null;
           if (order.status === OrderStatus.PENDING) {
@@ -1309,6 +1313,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             mail = "The bank opened a chargeback after the order was completed. The helper's share was taken back from their Stripe balance until the bank decides. Answer it in the Stripe dashboard before its deadline.";
           } else if (order.paymentStatus !== OrderPaymentStatus.PAID_OUT) {
             mail = 'The bank opened a chargeback on a payment that is no longer held. If it was refunded, answer it in the Stripe dashboard with the refund as evidence.';
+          } else if (order.stripeTransferReversalId) {
+            mail = "The bank opened a chargeback on a completed order whose helper's share is still taken back from the last one. They are not paid again until the bank decides. Answer it in the Stripe dashboard before its deadline.";
           } else {
             mail = "The bank opened a chargeback after the helper's money had already left Stripe. Answer it in the Stripe dashboard before its deadline.";
           }
@@ -1383,11 +1389,13 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
               // Any other error fails the webhook, so Stripe retries it.
               await this.paymentsService.repayHelperAfterReversal(manager, order);
             } catch (error) {
-              if (!(error instanceof HelperCannotBePaid)) throw error;
+              const theirAccount = error instanceof HelperCannotBePaid;
+              // Our own balance can be short for longer than Stripe repeats the event
+              if (!theirAccount && error.code !== 'balance_insufficient') throw error;
               // Stripe gives up after a few days, so the sweep takes it from here
-              cannotRepay = error;
+              if (theirAccount) cannotRepay = error;
               await this.claimNotice(manager, `repay ${order.id}`);
-              mail = "The chargeback was closed in our favor, but the helper's Stripe account can't be sent money, so they are not paid again yet. PinGig keeps trying and pays them as soon as it can: don't pay them by hand.";
+              mail = `The chargeback was closed in our favor, but ${theirAccount ? "the helper's Stripe account can't be sent money" : `PinGig's Stripe balance is too low to send the money`}, so they are not paid again yet. PinGig keeps trying and pays them as soon as it can: don't pay them by hand.`;
               break;
             }
             await this.forgetRepayment(manager, order.id);
@@ -1407,8 +1415,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           if (!order.chargebackAt) return;
           if (!othersOpen) order.chargebackAt = null;
           order.bankReturnedAt = new Date();
-          // The money is back now, also if an earlier refund failed
-          order.refundFailedAt = null;
+          // A refund failed and the bank returns only a part: the rest is still the requester's
+          const stillOwed = !!order.refundFailedAt && !!partOf;
+          // Otherwise the money is back now, also if an earlier refund failed
+          if (!stillOwed) order.refundFailedAt = null;
           // Not heard of the payment yet, or it was still held
           const ours = held || order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT;
           mail = ours
@@ -1416,7 +1426,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             : order.stripeTransferReversalId
               ? "The chargeback was lost. The helper's share had been taken back, so PinGig loses only its fee and Stripe's dispute fee. Decide whether to pay the helper for work already done."
               : 'The chargeback was lost after the helper was paid. PinGig bears the loss.';
-          if (partOf) {
+          if (stillOwed) {
+            mail = `The chargeback over ${partOf} was lost on a payment whose refund had failed. The requester is still owed the other ${dollars(restCents)}: arrange a way to return it.`;
+          } else if (partOf) {
             mail = ours
               ? `The chargeback was lost, so the requester has ${partOf} back and the order is cancelled. PinGig still holds the other ${dollars(restCents)}: refund it in the Stripe dashboard${order.helperId ? ', or decide whether to pay the helper for work already done' : ''}.`
               : `The chargeback over ${partOf} was lost after the helper was paid. PinGig bears the loss.`;
