@@ -62,6 +62,29 @@ test('Android with location switched off: a signal that comes and goes is no rea
   }
 });
 
+test('Android with location refused: a signal that comes and goes does not ask for it again', async () => {
+  const network = await Network.start();
+  try {
+    const ann = await newcomer(phoneFor('Ann', network, 'android'));
+    await ann.closeApp();
+    ann.device.locationAllowed = false;
+    await ann.openApp();
+    await restAWhile(ann);
+    ann.device.locationRequests = 0;
+    for (let i = 0; i < 2; i++) {
+      await ann.isLive();
+      network.cut();
+      await ann.isCutOff();
+      network.restore();
+    }
+    await ann.isLive();
+    await restAWhile(ann);
+    expect(ann.device.locationRequests).toBe(0);
+  } finally {
+    network.stop();
+  }
+});
+
 test('iPhone: a payment that comes back by pingig://stripe-redirect finishes', async () => {
   const ann = await newcomer(phoneFor('Ann'));
   ann.device.card = 'redirect';
