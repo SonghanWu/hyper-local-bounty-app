@@ -225,7 +225,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
       return;
     }
 
-    Alert.alert('Account deleted', 'Your account and personal data have been deleted.');
+    Alert.alert('Account deleted', 'Your account and personal details have been deleted.');
     resetToLogin(navigation);
   };
 
@@ -246,7 +246,8 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
   const handleDeleteAccount = () => {
     Alert.alert(
       'Delete account?',
-      'This permanently deletes your account and personal data. ' +
+      'This permanently deletes your account and personal details. ' +
+        'Gigs, messages and payments are kept without your name. ' +
         'Open gigs must be completed or cancelled first. This cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },

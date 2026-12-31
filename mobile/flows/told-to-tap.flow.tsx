@@ -43,6 +43,8 @@ async function pushed(phone: Phone, words: RegExp): Promise<Push> {
   return push;
 }
 
+afterEach(() => fs.rmSync(process.env.FLOW_MONTH_FILE!, { force: true }));
+
 const unique = (words: string) => `${words} ${Math.random().toString(36).slice(2, 7)}`;
 
 /** Signed up, with notifications the server can send here. */
@@ -312,12 +314,36 @@ test('"your payout was returned" names no gig: tapping it leaves them where they
   });
   const push = await pushed(bo, /returned your payout of \$34\.00/);
   expect(push.data).toEqual({ type: 'PAYOUT_RETURNED' });
+  // The Wallet calls it the Stripe balance
+  expect(push.body).toContain('safe in your Stripe balance');
   await bo.goTo('background');
   bo.device.tapNotification(push.data);
   await bo.goTo('active');
   await bo.sees('History');
   await tapClosed(bo, push.data);
   // The message says to open Wallet
+  await bo.sees('History');
+  expect(bo.device.dialogs).toEqual([]);
+});
+
+test('"Payout not sent" says to open Wallet: tapping it does, app closed or open', async () => {
+  const { ann, bo } = await pair();
+  await setUpPayouts(bo);
+  const id = await paidGig(ann, unique('Paused'), 40);
+  await bo.call('post', `/orders/${id}/accept`);
+  await bo.call('post', `/orders/${id}/mark-done`);
+  await ann.call('post', `/orders/${id}/complete`);
+  const { stripeAccountId: account } = (await bo.call('get', '/users/me')).user;
+  await stripeEvent('account.updated', { id: account, payouts_enabled: false });
+  fs.writeFileSync(process.env.FLOW_MONTH_FILE!, '2039-05-01T12:00:00Z');
+  const push = await pushed(bo, /Stripe has paused payouts/);
+  expect(push.data).toEqual({ type: 'PAYOUTS_OFF' });
+  expect(push.body).toContain('safe in your Stripe balance');
+  await bo.goTo('background');
+  bo.device.tapNotification(push.data);
+  await bo.goTo('active');
+  await bo.sees('History');
+  await tapClosed(bo, push.data);
   await bo.sees('History');
   expect(bo.device.dialogs).toEqual([]);
 });

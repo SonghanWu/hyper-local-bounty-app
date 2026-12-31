@@ -1643,7 +1643,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     if (!isNews || helper.deletedAt) return;
     const message =
       `Your payout of ${amount} could not be sent, because Stripe has paused payouts to your bank. ` +
-      'The money is safe in your PinGig balance. Open Wallet to see what Stripe needs from you; we try again on the 1st of next month.';
+      'The money is safe in your Stripe balance. Open Wallet to see what Stripe needs from you; we try again on the 1st of next month.';
     const mail =
       helper.email &&
       this.mailPayout(helper, message, PAYOUT_NOT_SENT).catch(async (error) => {
@@ -1718,7 +1718,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
   private async tellOfReturnedPayout(helper: User, amount: string, payoutId: string): Promise<void> {
     const message =
-      `Your bank returned your payout of ${amount}. The money is safe in your PinGig balance. ` +
+      `Your bank returned your payout of ${amount}. The money is safe in your Stripe balance. ` +
       'Open Wallet and check your bank details; we pay it out again on the 1st of next month.';
     let told = false;
     let gaveUp = false;

@@ -70,8 +70,8 @@ export default function App() {
     notificationService.forgetLastResponse();
     const { orderId, type } = content?.data ?? {};
     if (typeof orderId === 'string') tapped.current = { orderId };
-    // "Open Wallet and check your bank details"
-    else if (type === 'PAYOUT_RETURNED' || type === 'PAYOUT_SENT') tapped.current = 'Wallet';
+    // Payout news, which also says "Open Wallet" when something is wrong
+    else if (typeof type === 'string' && /^PAYOUTS?_/.test(type)) tapped.current = 'Wallet';
     else return;
     openWhatWasTapped();
   };
