@@ -28,6 +28,7 @@ import { ModerationService } from '../moderation/moderation.service';
 import { MAX_SHIFT_METERS, PUBLIC_SPOT_SQL, publicSpot } from './public-spot';
 import { SafetyService, BLOCKED_USER_IDS_SQL } from '../safety/safety.service';
 import { UsersService } from '../users/users.service';
+import { RedisService } from '../redis/redis.service';
 import { MailService, PASSWORD_CHANGED } from '../mail/mail.service';
 import { isRefusal, PaymentIssue, PaymentsService } from '../payments/payments.service';
 import { ChatMessage } from '../chat/chat-message.entity';
@@ -73,6 +74,10 @@ const REMIND_TEAM = '7 days';
 const PAYOUT_RETURNED = 'Your PinGig payout was returned';
 const PAYOUT_NOT_SENT = 'Your PinGig payout could not be sent';
 const NOT_AVAILABLE = 'This gig is no longer available';
+/** Which helper the requester's gig page last showed, for apps that don't say so when they confirm. */
+const shownHelperKey = (orderId: string) => `gig:shown-helper:${orderId}`;
+const SHOWN_HELPER_SECONDS = 90 * 24 * 60 * 60;
+const REDIS_WAIT_MS = 1000;
 /** Between two pieces of news in unsentTeamMail. */
 const NEXT_NEWS = '\n\n=====\n\n';
 const CANCEL_SWEEP_MS = numberSetting('CANCEL_SWEEP_SECONDS', 600, { min: 1 }) * 1000;
@@ -149,6 +154,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     private paymentsService: PaymentsService,
     private usersService: UsersService,
     private mailService: MailService,
+    private redisService: RedisService,
   ) {
     // A Stripe-paid order becomes visible only once the payment succeeds,
     // so that is when nearby helpers get notified.
@@ -675,6 +681,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     if (!order) throw new NotFoundException(NOT_AVAILABLE);
     if (order.requesterId === viewerId) {
       const earlierHelpers = await this.findEarlierHelpers(order);
+      if (order.helperId) await this.noteShownHelper(order.id, order.helperId);
       // lastHelper is for apps from before earlierHelpers
       return Object.assign(order, { earlierHelpers, ...(!order.helperId && { lastHelper: earlierHelpers[0] ?? null }) });
     }
@@ -697,6 +704,24 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       stripeChargeId: undefined,
       stripeTransferId: undefined,
     });
+  }
+
+  private async noteShownHelper(orderId: string, helperId: string): Promise<void> {
+    await this.fromRedis(() =>
+      this.redisService.getClient().set(shownHelperKey(orderId), helperId, { EX: SHOWN_HELPER_SECONDS }),
+    );
+  }
+
+  /** Without Redis, or with a slow one, gigs are shown and confirmed all the same. */
+  private async fromRedis<T>(ask: () => Promise<T>): Promise<T | undefined> {
+    let answer: T | undefined;
+    const failed = (error: Error) => this.logger.warn(`Shown helper not kept: ${error.message}`);
+    try {
+      await atMost(REDIS_WAIT_MS, ask().then((a) => void (answer = a)), failed);
+    } catch (error) {
+      failed(error);
+    }
+    return answer;
   }
 
   /** Who wrote to the requester and then dropped out, latest first, so they can still be blocked. */
@@ -852,6 +877,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   private async confirmAndPay(orderId: string, userId: string, seenHelperId?: string): Promise<Order> {
+    // Older apps don't say who was on the screen, so the server goes by what it last sent there
+    const onScreen =
+      seenHelperId ?? (await this.fromRedis(() => this.redisService.getClient().get(shownHelperKey(orderId))));
     // Lock the order row so two concurrent "complete" requests cannot both
     // pay the helper, and do the payment and the status change in ONE DB
     // transaction so money never moves without the order being COMPLETED.
@@ -874,8 +902,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         );
       }
 
-      // The helper dropped out and another took it while the question was up. Older apps don't say
-      if (seenHelperId !== undefined && seenHelperId !== order.helperId) {
+      // The helper dropped out and another took it while the question was up
+      if (onScreen && onScreen !== order.helperId) {
         throw new BadRequestException('Someone else is helping with this gig now. See who it is before you confirm.');
       }
 

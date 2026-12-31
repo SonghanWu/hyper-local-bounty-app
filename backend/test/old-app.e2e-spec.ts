@@ -175,3 +175,26 @@ it('location, order updates, push token, log out and log in again', async () => 
   await saveToken();
   expect(await stored()).toMatchObject({ pushNotificationsEnabled: true, expoPushToken: pushToken });
 });
+
+it('confirming never pays a helper who took over after the gig page was last read', async () => {
+  const ann = await h.user('Ann');
+  const ben = await h.user('Ben');
+  const cleo = await h.user('Cleo');
+  const { id } = await h.acceptedOrder(ann, ben);
+  const page = () => h.http('GET', `/orders/${id}`, { as: ann });
+  const confirm = () => h.http('POST', `/orders/${id}/complete`, { as: ann }); // no body
+  expect((await page()).body.order.helper.name).toBe('Ben');
+
+  // Ann's phone misses this and still shows Ben
+  expect((await h.http('POST', `/orders/${id}/cancel`, { as: ben })).body.success).toBe(true);
+  await h.orders.acceptOrder(id, cleo.id);
+
+  const early = await confirm();
+  expect(early.status).toBe(400);
+  expect(early.body.message).toBe('Someone else is helping with this gig now. See who it is before you confirm.');
+  expect(await h.order(id)).toMatchObject({ status: 'ACCEPTED', paymentStatus: 'PAID', helperId: cleo.id });
+
+  // The old app shows those words and reads the gig again
+  expect((await page()).body.order.helper.name).toBe('Cleo');
+  expect((await confirm()).body).toMatchObject({ success: true, order: { status: 'COMPLETED', helper: { id: cleo.id } } });
+});
