@@ -11,10 +11,10 @@ import {
   Text,
   View,
 } from 'react-native';
-import { useFocusEffect } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import api from '../services/api';
 import { colors, fonts, radius, type } from '../theme';
+import { useReload } from '../utils/useReload';
 import { Button } from './ui';
 
 /** Names and rules come from the server, so new stamps need no new app. */
@@ -91,16 +91,11 @@ export function StampRow() {
   const [stamps, setStamps] = useState<Stamp[]>([]);
   const [open, setOpen] = useState<Stamp | null>(null);
 
-  useFocusEffect(
-    useCallback(() => {
-      let onScreen = true;
-      loadStamps().then((now) => {
-        // Without signal, what was here stays
-        if (onScreen && now.length) setStamps(now);
-      });
-      return () => {
-        onScreen = false;
-      };
+  useReload(
+    useCallback(async () => {
+      const now = await loadStamps();
+      // Without signal, what was here stays
+      if (now.length) setStamps(now);
     }, []),
   );
 

@@ -2,6 +2,7 @@ import { randomUUID } from 'crypto';
 import { request as httpRequest } from 'http';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { AGENT_NOTE, AGENT_PREFIX } from '../src/agents/agent-policy';
+import { ChatService } from '../src/chat/chat.service';
 import { FakeDisputeJudge } from '../src/orders/dispute-judge';
 import { Order } from '../src/orders/order.entity';
 import { User } from '../src/users/user.entity';
@@ -239,6 +240,28 @@ describe('after payment', () => {
     await open(owner, id, helper);
     expect((await look(key, id)).state).toBe('on_hold');
     expect((await write(key, id, 'All good, the work was done well. [fake:payout]')).status).toBe(400);
+  });
+
+  it('a message that is on its way when the dispute starts is in the chat before it, or never', async () => {
+    const { owner, key, helper, id } = await taken();
+    await h.orders.markDone(id, helper.id);
+    const chat = h.get(ChatService);
+    const save = chat.saveMessage.bind(chat);
+    let dispute: Promise<unknown>;
+    let isOpen = false;
+    const slow = jest.spyOn(chat, 'saveMessage').mockImplementation(async (...args: Parameters<typeof save>) => {
+      dispute = h.orders.disputeOrder(id, owner.id).then(() => (isOpen = true));
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      expect(isOpen).toBe(false);
+      return save(...args);
+    });
+    try {
+      expect((await write(key, id, 'Are you there?')).status).toBe(200);
+    } finally {
+      slow.mockRestore();
+    }
+    await dispute;
+    expect((await write(key, id, 'All good')).status).toBe(400);
   });
 
   it('should not pay the helper out of a dispute because of what the agent wrote', async () => {

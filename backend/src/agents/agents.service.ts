@@ -203,10 +203,6 @@ export class AgentsService {
     if (order.status !== OrderStatus.ACCEPTED) {
       throw new BadRequestException('You can only write to the helper while they work on the gig.');
     }
-    // What stands in the chat now decides who gets the money, so it has to come from the owner
-    if (order.disputedAt || order.cancelDeclinedAt || order.chargebackAt) {
-      throw new BadRequestException('This gig is being settled. Only the owner can write to the helper now, in the app.');
-    }
     await this.sending.run(() => this.dataSource.transaction(async (manager) => {
       // One at a time, so that several at once can't get past the limit
       const [{ mine }] = await manager.query(
@@ -214,6 +210,15 @@ export class AgentsService {
         [id],
       );
       if (!mine) throw new ConflictException('Your last message is still being sent. Try again in a moment.');
+      // In a dispute the chat decides who gets the money, so it has to come from the owner. None can start until this is sent
+      const [free] = await manager.query(
+        `SELECT id FROM orders WHERE id = $1 AND status = 'ACCEPTED'
+         AND "disputedAt" IS NULL AND "cancelDeclinedAt" IS NULL AND "chargebackAt" IS NULL FOR SHARE`,
+        [id],
+      );
+      if (!free) {
+        throw new BadRequestException('This gig is being settled. Only the owner can write to the helper now, in the app.');
+      }
       const history = (await this.chat.getMessages(id, agent.userId)).filter((m) => m.createdAt >= order.acceptedAt);
       const lastReply = history.map((m) => m.senderId !== agent.userId).lastIndexOf(true);
       const unanswered = history.slice(lastReply + 1).filter((m) => m.message.startsWith(AGENT_PREFIX));
