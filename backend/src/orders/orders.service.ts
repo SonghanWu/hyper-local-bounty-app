@@ -813,7 +813,18 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   async completeOrder(orderId: string, userId: string): Promise<Order> {
-    const order = await this.confirmAndPay(orderId, userId);
+    const order = await this.confirmAndPay(orderId, userId).catch(async (error) => {
+      // Stripe won't pay the helper, mostly because of their account. Without "done", nothing tries again
+      if (!isRefusal(error)) throw error;
+      await this.reportOnce(
+        orderId,
+        `Helper not paid for order ${orderId}`,
+        `The requester confirmed the work, but Stripe refuses to pay the helper: ${error.message}\n\nThe reward is still held, and the requester can confirm again. If the helper marked the work done, PinGig also keeps retrying from 72 hours after that.`,
+      );
+      throw new BadRequestException(
+        'The payment to your helper did not go through, so this gig is not completed yet. The reward is still held, and the PinGig team is told. Try again later.',
+      );
+    });
     this.notifyOrderUpdate({
       to: order.helperId,
       payload: {
