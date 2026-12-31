@@ -2085,8 +2085,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
       try {
         // Of their own gigs only open ones: someone who took it meanwhile is not asked to cancel
-        const { paymentStatus } = await this.cancelOrder(id, userId, { onlyOpen: !helps });
-        (helps ? reopened : removed).push(id);
+        const { status, paymentStatus } = await this.cancelOrder(id, userId, { onlyOpen: !helps });
+        // A helper leaving can also end the gig: a cancellation was waiting, or the bank holds the money
+        (status === OrderStatus.CANCELLED ? removed : reopened).push(id);
         if (!helps && paymentStatus === OrderPaymentStatus.REFUNDED) {
           // They can't look it up any more. Waited for, as the script exits afterwards
           await this.notifyOrderUpdate(

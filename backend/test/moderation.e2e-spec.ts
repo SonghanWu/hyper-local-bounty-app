@@ -235,6 +235,20 @@ describe('A suspended helper', () => {
     await h.orders.acceptOrder(order.id, cat.id);
   });
 
+  it('the script says cancelled, not open again, when leaving ends the gig', async () => {
+    const asked = await h.acceptedOrder(ann, ben);
+    await h.orders.cancelOrder(asked.id, ann.id);
+    const held = await h.acceptedOrder(ann, ben);
+    await h.webhook('charge.dispute.created', { id: `dp_${held.id}`, payment_intent: held.paymentIntentId });
+    const run = await moderate('suspend', ben.id);
+    expect(run.code).toBe(0);
+    for (const { id } of [asked, held]) {
+      expect(run.out).toContain(`Gig ${id}: cancelled`);
+      expect((await h.order(id)).status).toBe(OrderStatus.CANCELLED);
+    }
+    expect(run.out).not.toContain('open again');
+  });
+
   it('is still paid for work that was done before', async () => {
     const order = await h.acceptedOrder(ann, ben);
     await h.orders.markDone(order.id, ben.id);
