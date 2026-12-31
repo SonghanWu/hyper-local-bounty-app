@@ -265,9 +265,10 @@ export default function HomeScreen({ navigation }: Props) {
     if (!locationService.isLocationTracking()) return;
     const login = currentLogin();
     const followed = geofencingService.getMonitoredOrders();
+    const askedAt = geofencingService.now();
     try {
       const [{ data }, { id }] = await Promise.all([api.get('/orders/my-orders'), me()]);
-      if (login === currentLogin()) followMyGigs(data.orders, id, followed);
+      if (login === currentLogin()) followMyGigs(data.orders, id, followed, askedAt);
     } catch (error) {
       console.log('Could not look up the gigs to follow:', error);
     }

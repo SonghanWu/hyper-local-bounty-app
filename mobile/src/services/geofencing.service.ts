@@ -31,6 +31,22 @@ class GeofencingService {
     notificationEnabled: true,
   };
   private alertCooldown = 300000; // Alert once per 5 minutes per order
+  /** Puts the questions to the server and the news about gigs in their order */
+  private moment = 0;
+  /** How new what was last heard about each gig is */
+  private heard = new Map<string, number>();
+
+  /** To be noted before asking the server about gigs: its answer is no newer than this. */
+  now() {
+    return ++this.moment;
+  }
+
+  /** An answer can arrive after news that is newer than it: then it has no say. */
+  private isOutdated(orderId: string, asOf: number) {
+    if (asOf < (this.heard.get(orderId) ?? 0)) return true;
+    this.heard.set(orderId, asOf);
+    return false;
+  }
 
   /**
    * Initialize notification permissions
@@ -66,8 +82,10 @@ class GeofencingService {
     orderId: string,
     orderLocation: { latitude: number; longitude: number },
     title: string,
-    maxDistance?: number
+    maxDistance?: number,
+    asOf = this.now()
   ) {
+    if (this.isOutdated(orderId, asOf)) return;
     if (!this.settings.enabled) {
       console.log('⚠️ Geofencing is disabled');
       return;
@@ -176,7 +194,8 @@ class GeofencingService {
   /**
    * Stop monitoring a specific order
    */
-  stopMonitoring(orderId: string) {
+  stopMonitoring(orderId: string, asOf = this.now()) {
+    if (this.isOutdated(orderId, asOf)) return;
     if (this.monitoredOrders.has(orderId)) {
       this.monitoredOrders.delete(orderId);
       console.log(`🛑 Stopped monitoring order ${orderId}`);
@@ -188,6 +207,7 @@ class GeofencingService {
    */
   stopAllMonitoring() {
     this.monitoredOrders.clear();
+    this.heard.clear();
     this.here = null;
     console.log('🛑 Stopped monitoring all orders');
   }

@@ -91,11 +91,16 @@ export function StampRow() {
   const [stamps, setStamps] = useState<Stamp[]>([]);
   const [open, setOpen] = useState<Stamp | null>(null);
 
+  // An answer that took longer must not replace a newer one
+  const [asked, shown] = [useRef(0), useRef(0)];
   useReload(
     useCallback(async () => {
+      const request = ++asked.current;
       const now = await loadStamps();
       // Without signal, what was here stays
-      if (now.length) setStamps(now);
+      if (!now.length || request < shown.current) return;
+      shown.current = request;
+      setStamps(now);
     }, []),
   );
 

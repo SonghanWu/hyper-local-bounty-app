@@ -124,3 +124,5 @@ touch areas and native crashes still need a look on a device.
 | `every-button-in-a-hurry` | The main buttons tapped twice, followed at once by leaving the app, or by going back before the answer: one effect, both phones true, nothing popping up out of place |
 | `overtaken` | What the app was still waiting for when it stopped mattering: the bank's "paid" or GPS after a log out, a reload answered after a newer save or unblock |
 | `side-roads` | Ways no other test took: alerts switched on where location is refused, a list with nothing near, a gig cancelled while its payment is on the way, a message given up on after its chat was left, an email verified on another phone meanwhile |
+| `out-of-order` | An answer that arrives after a newer one, or after news of a change: chat, map, wallet, stamps and distance alerts keep the newer truth |
+| `news-over-questions` | News landing on what is open over a gig's page: the edit sheet, "Accept this gig?" and the other questions, the reasons for a report |
