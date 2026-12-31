@@ -1,5 +1,5 @@
 # Stage 1: Build
-FROM --platform=linux/amd64 node:20-alpine AS builder
+FROM --platform=linux/amd64 node:24-alpine AS builder
 
 WORKDIR /app
 
@@ -16,7 +16,7 @@ COPY . .
 RUN npm run build
 
 # Stage 2: Production
-FROM --platform=linux/amd64 node:20-alpine AS production
+FROM --platform=linux/amd64 node:24-alpine AS production
 
 WORKDIR /app
 
@@ -28,6 +28,9 @@ RUN npm ci --omit=dev --legacy-peer-deps
 
 # Copy built application from builder stage
 COPY --from=builder /app/dist ./dist
+
+# A bug in the app is not a way to change its own files
+USER node
 
 # Expose port
 EXPOSE 3000
