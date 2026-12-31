@@ -89,6 +89,7 @@ export default function MyOrdersScreen({ navigation }: Props) {
         <Message
           icon="cloud-offline-outline"
           title="Couldn't load your gigs"
+          problem
           body={failed}
         >
           <Button label="Try again" onPress={loadMyOrders} />

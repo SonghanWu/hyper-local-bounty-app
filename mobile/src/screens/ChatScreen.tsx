@@ -408,6 +408,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         <Message
           icon="chatbubble-ellipses-outline"
           title="This chat isn't yours any more"
+          problem
           body="Only the two people in a gig can read its chat, and you are no longer one of them."
         />
       </View>
@@ -419,6 +420,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         <Message
           icon="cloud-offline-outline"
           title="Couldn't open this chat"
+          problem
           body={failed}
         >
           <Button label="Try again" onPress={() => setAttempt((n) => n + 1)} />
@@ -461,7 +463,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
           renderInputToolbar: () => <Text style={styles.over}>This gig was cancelled, so nobody can write here anymore.</Text>,
         })}
         renderSend={(props) => (
-          <Send {...props} containerStyle={styles.send}>
+          // The circle is 36 points across
+          <Send {...props} containerStyle={styles.send} sendButtonProps={{ hitSlop: 4 }}>
             <View style={styles.sendButton}>
               <Ionicons name="arrow-up" size={20} color={colors.white} />
             </View>

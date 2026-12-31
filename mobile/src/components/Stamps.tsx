@@ -71,7 +71,8 @@ function StampSheet({ stamp, onClose }: { stamp: Stamp | null; onClose: () => vo
     <Modal visible={!!stamp} transparent animationType="fade" onRequestClose={onClose}>
       <View style={styles.overlay}>
         {stamp && (
-          <View style={styles.sheet} accessibilityViewIsModal>
+          // Scrolls: with large text on a small phone, Close would be off the screen
+          <ScrollView style={styles.sheet} contentContainerStyle={styles.sheetContent} accessibilityViewIsModal>
             <Picture stamp={stamp} width={190} />
             <Text style={[type.title, styles.centered]}>{stamp.name}</Text>
             <Text style={[type.body, styles.centered, { color: colors.muted }]}>{stamp.how}</Text>
@@ -79,7 +80,7 @@ function StampSheet({ stamp, onClose }: { stamp: Stamp | null; onClose: () => vo
               {stamp.earnedAt ? 'Earned' : `${progressOf(stamp)} so far`}
             </Text>
             <Button kind="secondary" label="Close" style={styles.close} onPress={onClose} />
-          </View>
+          </ScrollView>
         )}
       </View>
     </Modal>
@@ -205,12 +206,11 @@ const styles = StyleSheet.create({
   sheet: {
     width: '100%',
     maxWidth: 360,
-    alignItems: 'center',
-    gap: 8,
-    padding: 24,
+    flexGrow: 0,
     borderRadius: radius.sheet,
     backgroundColor: colors.paper,
   },
+  sheetContent: { alignItems: 'center', gap: 8, padding: 24 },
   centered: { textAlign: 'center' },
   progress: { marginTop: 4, color: colors.muted },
   progressDone: { color: colors.green },
