@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text , Pressable , View } from 'react-native';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useHeaderHeight } from '@react-navigation/elements';
 import { rememberMe } from '../services/me';
@@ -149,8 +149,8 @@ export default function RegisterScreen({ navigation }: Props) {
 
         <Text style={[type.small, styles.terms]}>
           By tapping Create account you confirm that you are at least 18 and agree to our{' '}
-          Terms of Use and Privacy Policy
-          . PinGig has zero tolerance for objectionable content or abusive users.
+          Terms of Use and Privacy Policy.
+          PinGig has zero tolerance for objectionable content or abusive users.
         </Text>
         <View style={styles.legal}>
           {[

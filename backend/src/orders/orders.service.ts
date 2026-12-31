@@ -1699,11 +1699,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     await this.pushAndMailSetup(
       helper,
       'A payment to you is waiting, because Stripe can’t send money to your payout account yet. ' +
-        'Open Wallet and set up payouts again. Questions: team@pin-gig.com.',
+        'Open Wallet to check your payouts with Stripe. Questions: team@pin-gig.com.',
+      'Check your payouts',
     );
   }
 
-  private async pushAndMailSetup(helper: User, message: string): Promise<void> {
+  private async pushAndMailSetup(helper: User, message: string, title = 'Set up payouts again'): Promise<void> {
     const mail =
       helper.email &&
       this.mailPayout(helper, message, PAYOUT_NOT_SENT).catch(async (error) => {
@@ -1711,7 +1712,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         await this.mailService.keepForLater({ userId: helper.id, orderId: null, state: PAYOUT_NOT_SENT, message, since: new Date() });
       });
     const push = this.notificationsService
-      .sendToUser(helper.id, 'Set up payouts again', message, { type: 'PAYOUTS_OFF' })
+      .sendToUser(helper.id, title, message, { type: 'PAYOUTS_OFF' })
       .catch((error) => this.logger.error(`Payout push failed: ${error.message}`));
     await atMost(NEWS_WAIT_MS, Promise.all([push, mail]));
   }

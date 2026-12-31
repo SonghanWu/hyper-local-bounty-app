@@ -207,6 +207,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         console.warn('Could not load order for chat menu', e);
       }
     };
+    /** First who is here now, or an answer to a new helper's message would go out as if to the one before. */
+    const catchUp = () => findOther().then(loadHistory);
     lookAgain.current = () => void (myId && findOther());
     // The gig may be cancelled, or someone else take over, while this chat is open
     const handleOrderUpdate = (data: any) => {
@@ -222,8 +224,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     const appState = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
       if (myId) {
-        loadHistory().catch(() => {});
-        findOther();
+        catchUp().catch(() => {});
       }
       tryAgain();
     });
@@ -289,7 +290,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
               if (response.error === 'Failed to join chat') again();
               return;
             }
-            loadHistory().catch((error) => {
+            catchUp().catch((error) => {
               console.error('Failed to catch up:', error);
               // Without it, there would be a gap that nobody can see
               if (!(error.response?.status < 500)) again();

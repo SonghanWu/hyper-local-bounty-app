@@ -19,6 +19,8 @@ export interface PayoutStatus {
   connected: boolean;
   payoutsEnabled: boolean;
   detailsSubmitted: boolean;
+  /** Stripe no longer has the account they had */
+  gone?: boolean;
   /** A practice account: no money moves */
   demo?: boolean;
 }
@@ -163,16 +165,41 @@ export async function startPayoutOnboarding(): Promise<void> {
   }
 }
 
-/** Explains why an order can't be accepted yet and offers payout setup. */
-export function promptPayoutSetup(elsewhere?: Elsewhere) {
-  const title = 'Set up payouts first';
-  const why = 'PinGig pays helpers through Stripe. Add your bank details once and you can accept paid gigs.';
+/** Details are in, yet Stripe doesn't pay out: it is checking them, or has stopped. */
+export const isOnHold = (s: PayoutStatus) => s.connected && s.detailsSubmitted && !s.payoutsEnabled;
+
+/** Explains why an order can't be accepted yet and offers the way to Stripe. */
+export async function promptPayoutSetup(whereabouts: () => Elsewhere | undefined = () => undefined) {
+  const login = currentLogin();
+  // Not knowing, the words for a first setup still lead to the right page
+  const status = await getPayoutStatus().catch(() => null);
+  if (login !== currentLogin()) return;
+  const [title, body, action] =
+    status && isOnHold(status)
+      ? [
+          'Payouts on hold at Stripe',
+          'You can accept paid gigs once Stripe turns your payouts on. Open Stripe to see what it needs from you.',
+          'Open Stripe',
+        ]
+      : status?.gone
+        ? [
+            'Set up payouts again',
+            'Your payout account at Stripe can no longer be used. Set up a new one and you can accept paid gigs.',
+            'Set up payouts',
+          ]
+        : [
+            'Set up payouts first',
+            'PinGig pays helpers through Stripe. Add your bank details once and you can accept paid gigs.',
+            'Set up payouts',
+          ];
+  // Asked only now: they may have gone on meanwhile
+  const elsewhere = whereabouts();
   if (elsewhere) {
-    const { message, buttons } = leadBack(elsewhere, why);
+    const { message, buttons } = leadBack(elsewhere, body);
     return Alert.alert(title, message, buttons);
   }
-  Alert.alert(title, why, [
+  Alert.alert(title, body, [
     { text: 'Not now', style: 'cancel' },
-    { text: 'Set up payouts', onPress: () => startPayoutOnboarding() },
+    { text: action, onPress: () => startPayoutOnboarding() },
   ]);
 }

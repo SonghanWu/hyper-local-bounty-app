@@ -54,7 +54,8 @@ export interface PaymentGateway {
   createAccountLink(accountId: string, refreshUrl: string, returnUrl: string): Promise<string>;
   /** The helper's own page at Stripe. Only there can they change their bank once their details are in. */
   createDashboardLink(accountId: string): Promise<string>;
-  getAccountStatus(accountId: string): Promise<{ payoutsEnabled: boolean; detailsSubmitted: boolean }>;
+  /** requirementsDue: Stripe is waiting for something that only its setup form takes. */
+  getAccountStatus(accountId: string): Promise<{ payoutsEnabled: boolean; detailsSubmitted: boolean; requirementsDue?: boolean }>;
   constructWebhookEvent(rawBody: Buffer, signature: string | undefined): Stripe.Event;
 }
 
@@ -245,7 +246,8 @@ export class StripeGateway implements PaymentGateway {
 
   async getAccountStatus(accountId: string) {
     const a = await this.stripe.accounts.retrieve(accountId);
-    return { payoutsEnabled: !!a.payouts_enabled, detailsSubmitted: !!a.details_submitted };
+    const due = [...(a.requirements?.currently_due ?? []), ...(a.requirements?.past_due ?? [])];
+    return { payoutsEnabled: !!a.payouts_enabled, detailsSubmitted: !!a.details_submitted, requirementsDue: due.length > 0 };
   }
 
   constructWebhookEvent(rawBody: Buffer, signature: string | undefined) {
@@ -268,11 +270,16 @@ export class FakeStripeGateway implements PaymentGateway {
   readonly paymentIntents = new Map<string, { amount: number; status: string; orderId: string }>();
   readonly refunds: Array<{ id: string; paymentIntentId: string; orderId: string }> = [];
   readonly transfers: Array<{ id: string; amount: number; destination: string; orderId: string; afterReversalId?: string }> = [];
-  readonly accounts = new Map<string, { payoutsEnabled: boolean; manualPayouts?: boolean }>();
+  readonly accounts = new Map<
+    string,
+    { payoutsEnabled: boolean; detailsSubmitted?: boolean; requirementsDue?: boolean; manualPayouts?: boolean }
+  >();
   readonly reversals: Array<{ id: string; transferId: string; orderId: string }> = [];
   readonly payouts: Array<{ accountId: string; amount: number; key: string }> = [];
   /** Test hook: each account's available Stripe balance in cents. */
   readonly balances = new Map<string, number>();
+  /** Accounts that no longer let us in. */
+  private readonly goneAccounts = new Set<string>();
   private readonly usedKeys = new Map<string, string>();
   /** What the newest event said about a payment's refund or an account; an old one changes nothing. */
   private readonly heard = new Map<string, { at: number; yes: boolean }>();
@@ -391,20 +398,34 @@ export class FakeStripeGateway implements PaymentGateway {
   async createDashboardLink(accountId: string) {
     return `https://connect.stripe.com/express/fake/${accountId}`;
   }
-  async getAccountStatus(accountId: string) {
+  async getAccountStatus(accountId: string): ReturnType<PaymentGateway['getAccountStatus']> {
+    if (this.goneAccounts.has(accountId)) throw Object.assign(refused('No access to this account', 'account_invalid'), { statusCode: 403 });
     const a = this.accounts.get(accountId);
-    return { payoutsEnabled: !!a?.payoutsEnabled, detailsSubmitted: !!a?.payoutsEnabled };
+    return {
+      payoutsEnabled: !!a?.payoutsEnabled,
+      // Stripe only pays out to accounts whose details are in
+      detailsSubmitted: !!(a?.detailsSubmitted || a?.payoutsEnabled),
+      requirementsDue: !!a?.requirementsDue,
+    };
   }
   constructWebhookEvent(rawBody: Buffer) {
     // No signature in fake mode: tests post events directly.
     const event = JSON.parse(rawBody.toString('utf8'));
     // They stand for something that happened at Stripe, so the answers given here must agree with them
     const at = event.created ?? Date.now() / 1000;
-    const { id, payment_intent, refunded, payouts_enabled } = event.data?.object ?? {};
+    const { id, payment_intent, refunded, payouts_enabled, requirements } = event.data?.object ?? {};
     if (event.type === 'charge.refunded' && refunded) this.hear(payment_intent, at, true);
     if (event.type === 'refund.failed') this.hear(payment_intent, at, false);
+    if (event.type === 'account.application.deauthorized') this.goneAccounts.add(event.account);
     if (event.type === 'account.updated' && this.hear(id, at, !!payouts_enabled)) {
-      this.accounts.set(id, { ...this.accounts.get(id), payoutsEnabled: !!payouts_enabled });
+      const before = this.accounts.get(id);
+      this.accounts.set(id, {
+        ...before,
+        payoutsEnabled: !!payouts_enabled,
+        // Details once given stay given
+        detailsSubmitted: !!(payouts_enabled || before?.detailsSubmitted || before?.payoutsEnabled),
+        requirementsDue: !!requirements?.currently_due?.length,
+      });
     }
     return event;
   }
