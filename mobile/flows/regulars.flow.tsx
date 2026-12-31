@@ -268,7 +268,7 @@ async function answerCancel(gig: Gig, button: 'Agree to cancel' | 'Decline') {
   if (button === 'Decline') {
     await helper.answer('Decline cancellation?', 'Decline');
     await helper.sees('Cancellation declined');
-    gig.state = 'declined';
+    Object.assign(gig, { state: 'declined', wasDisputed: true });
   } else {
     await helper.answer('Agree to cancel?', 'Agree');
     await helper.sees('Cancelled');
@@ -301,7 +301,7 @@ async function report(gig: Gig) {
   await gig.by.tap('Report a problem');
   await gig.by.answer('Report a problem?', 'Report problem');
   await gig.by.sees('Problem reported');
-  gig.state = 'disputed';
+  Object.assign(gig, { state: 'disputed', wasDisputed: true });
 }
 
 /** Say something from the gig's page; the other reads it in theirs. */

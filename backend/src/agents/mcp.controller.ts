@@ -44,10 +44,13 @@ export class McpController implements OnModuleDestroy {
   async serve(@Req() req: ExpressRequest, @Res() res: ExpressResponse, @CurrentAgent() agent: AgentKey) {
     // The ones MCP knows; fetch's Request refuses some of the others
     if (!['GET', 'POST', 'DELETE'].includes(req.method)) throw new MethodNotAllowedException();
+<<<<<<< HEAD
     // A batch counts as one request for the rate limit
     if (Array.isArray(req.body) && req.body.length > MAX_CALLS_AT_ONCE) {
       throw new BadRequestException(`Send at most ${MAX_CALLS_AT_ONCE} calls in one request`);
     }
+=======
+>>>>>>> origin/main
     const gone = new AbortController();
     res.on('close', () => gone.abort());
     const headers = new Headers();
