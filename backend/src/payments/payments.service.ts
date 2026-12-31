@@ -72,6 +72,7 @@ export class PaymentsService implements OnModuleInit {
   onOrderPaid?: (order: Order) => Promise<void>;
   onPaymentIssue?: (issue: PaymentIssue) => Promise<void>;
   onLateRefundRefused?: (orderId: string, error: Error) => Promise<void>;
+  onPayoutSent?: (helper: User, amountCents: number) => Promise<void>;
   onPayoutReturned?: (stripeAccountId: string, payout: { id: string; amount: number }) => Promise<void>;
 
   constructor(
@@ -421,6 +422,11 @@ export class PaymentsService implements OnModuleInit {
         // Stripe repeats its first answer to a key, a refusal too, so a later try needs a new one
         await this.gw.createPayout(helper.stripeAccountId, available, `${key}-${now.getUTCHours()}-${available}`);
         paid += 1;
+        if (!helper.deletedAt) {
+          this.onPayoutSent?.(helper, available).catch((error) =>
+            this.logger.error(`Could not tell helper ${helper.id} of their payout: ${error.message}`),
+          );
+        }
         this.logger.log(`Monthly payout of $${(available / 100).toFixed(2)} to helper ${helper.id}`);
       } catch (error) {
         failed += 1;

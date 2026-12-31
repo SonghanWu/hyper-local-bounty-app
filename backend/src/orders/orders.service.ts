@@ -109,6 +109,9 @@ interface OrderUpdate {
   push?: string;
 }
 
+/** A gig that was taken for longer than this is announced again when its helper leaves. */
+const ANNOUNCE_AGAIN_MS = 10 * 60 * 1000;
+
 @Injectable()
 export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(OrdersService.name);
@@ -147,6 +150,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         `Late payment not refunded for order ${orderId}`,
         `The requester's card was charged after they had cancelled, and Stripe refuses the refund: ${error.message}\n\nStripe repeats the event for a few days, and PinGig tries again each time. If it is still not refunded after that, refund it in the Stripe dashboard.`,
       );
+    this.paymentsService.onPayoutSent = (helper, cents) => this.tellOfPayout(helper, cents);
     this.paymentsService.onPayoutReturned = (account, payout) => this.handlePayoutReturned(account, payout);
   }
 
@@ -372,13 +376,14 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     if (this.reviewing) await this.ordersRepository.update(this.reviewing, { aiClaimedAt: null });
   }
 
-  private async notifyNearbyHelpers(order: Order): Promise<void> {
+  private async notifyNearbyHelpers(order: Order, droppedBy?: string): Promise<void> {
     await this.notificationsService.sendNewOrderNotification(
       order.id,
       order.title,
       order.rewardAmount,
       publicSpot(order),
       order.requesterId, // Don't notify the requester
+      droppedBy,
     );
   }
 
@@ -1384,6 +1389,17 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     });
   }
 
+  /** Money on its way to the bank. The wallet only shows what was earned. */
+  private async tellOfPayout(helper: User, cents: number): Promise<void> {
+    const message =
+      `PinGig sent $${(cents / 100).toFixed(2)} to your bank. It usually arrives within a few business days, ` +
+      'and we tell you if your bank returns it.';
+    await Promise.all([
+      this.notificationsService.sendToUser(helper.id, 'Payout sent', message, { type: 'PAYOUT_SENT' }),
+      helper.email && this.mailService.send(helper.email, 'Your PinGig payout is on its way', `Hi ${helper.name},\n\n${message}`),
+    ]);
+  }
+
   private async tellOfReturnedPayout(helper: User, amount: string, payoutId: string): Promise<void> {
     const message =
       `Your bank returned your payout of ${amount}. The money is safe in your PinGig balance. ` +
@@ -1518,6 +1534,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   async cancelOrder(orderId: string, userId: string, { onlyUnpaid = false } = {}): Promise<Order> {
+    let reopened: Order | null = null;
     let notify: OrderUpdate | null = null;
 
     await this.paymentsService.moneyTransaction(async (manager) => {
@@ -1609,6 +1626,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           throw new BadRequestException('The requester already paid you for this gig. Questions: team@pin-gig.com.');
         }
 
+        // Those nearby were told of it once; after a while they no longer look for it
+        if (Date.now() - new Date(order.acceptedAt).getTime() > ANNOUNCE_AGAIN_MS) reopened = order;
         order.status = OrderStatus.PENDING;
         order.helperId = null;
         order.acceptedAt = null;
@@ -1630,6 +1649,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     });
 
     this.notifyOrderUpdate(notify, { email: ['CANCEL_REQUESTED', 'PENDING'].includes(notify?.payload.status) });
+    if (reopened && !reopened.isDemo) {
+      this.notifyNearbyHelpers(reopened, userId).catch((error) =>
+        this.logger.error(`Could not announce order ${orderId} again: ${error.message}`),
+      );
+    }
 
     return this.findOrderById(orderId);
   }

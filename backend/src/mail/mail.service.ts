@@ -30,6 +30,17 @@ export class MailService {
     return this.driver === 'log';
   }
 
+  /** For whoever did not do it themselves. Nothing waits for it. */
+  passwordChanged(user: { id: string; name: string; email: string | null }): void {
+    if (!user.email) return;
+    this.send(
+      user.email,
+      'Your PinGig password was changed',
+      `Hi ${user.name},\n\nThe password of your PinGig account was just changed, and every other phone was logged out.\n\n` +
+        `If this wasn't you, tap "Forgot password?" in the app right away to set a new one, and write to team@pin-gig.com.`,
+    ).catch((error) => this.logger.error(`Could not mail user ${user.id} about their new password: ${error.message}`));
+  }
+
   async send(to: string, subject: string, text: string): Promise<void> {
     if (this.driver === 'log') {
       this.logger.log(`[MAIL:log] to=${to} subject="${subject}"\n${text}`);

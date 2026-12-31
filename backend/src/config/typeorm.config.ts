@@ -10,7 +10,8 @@ export const typeOrmConfig: DataSourceOptions = {
   entities: [__dirname + '/../**/*.entity{.ts,.js}'],
   migrations: [__dirname + '/../migrations/*{.ts,.js}'],
   synchronize: false,
-  extra: { options: '-c TimeZone=UTC' },
+  // While a migration waits for a table, everyone else waits behind it: better to fail the deploy, which can run again
+  extra: { options: '-c TimeZone=UTC -c lock_timeout=15000' },
   logging: process.env.NODE_ENV === 'development',
   ssl: process.env.NODE_ENV === 'production' ? { rejectUnauthorized: false } : false,
 };

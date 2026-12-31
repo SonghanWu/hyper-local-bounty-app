@@ -109,6 +109,7 @@ export class NotificationsService {
     orderReward: number,
     orderLocation: { latitude: number; longitude: number },
     requesterId: string, // Don't notify the order creator
+    droppedBy?: string, // The gig is open again: news to all but the helper who left
   ): Promise<void> {
     try {
       // Find nearby users (filtered by each user's notificationRadius)
@@ -124,7 +125,7 @@ export class NotificationsService {
       const blockedIds = new Set(blockRows.map((r) => r.id));
       const usersToNotify = nearbyUsers.filter(
         // Demo accounts can't open real gigs
-        (user) => user.id !== requesterId && !blockedIds.has(user.id) && !demoGroupOf(user.email),
+        (user) => user.id !== requesterId && user.id !== droppedBy && !blockedIds.has(user.id) && !demoGroupOf(user.email),
       );
 
       if (usersToNotify.length === 0) {
@@ -138,7 +139,7 @@ export class NotificationsService {
       const messages: ExpoPushMessage[] = usersToNotify.map((user) => ({
         to: user.expoPushToken,
         sound: 'default',
-        title: '🎯 New gig nearby',
+        title: droppedBy ? '🎯 Gig nearby is open again' : '🎯 New gig nearby',
         body: `${orderTitle} - $${Number(orderReward).toFixed(2)} (${Math.round(user.distance)}m away)`,
         data: {
           type: 'NEW_ORDER',

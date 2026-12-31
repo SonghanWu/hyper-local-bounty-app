@@ -15,6 +15,7 @@ import { User } from './user.entity';
 import { UpdateProfileDto } from './dto/update-profile.dto';
 import { ModerationService } from '../moderation/moderation.service';
 import { RateLimitService } from '../redis/rate-limit.service';
+import { MailService } from '../mail/mail.service';
 import { JwtService } from '@nestjs/jwt';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import * as bcrypt from 'bcrypt';
@@ -33,6 +34,7 @@ export class UsersController {
     private readonly moderationService: ModerationService,
     private readonly rateLimit: RateLimitService,
     private readonly jwtService: JwtService,
+    private readonly mailService: MailService,
   ) {}
 
   /**
@@ -92,7 +94,10 @@ export class UsersController {
     }
 
     const user = await this.usersService.update(userId, changes);
-    if (changes.password) this.usersService.sessionsEnded.next(userId);
+    if (changes.password) {
+      this.usersService.sessionsEnded.next(userId);
+      this.mailService.passwordChanged(user);
+    }
 
     return {
       success: true,

@@ -69,7 +69,7 @@ export default function App() {
     const { orderId, type } = content?.data ?? {};
     if (typeof orderId === 'string') tapped.current = { orderId };
     // "Open Wallet and check your bank details"
-    else if (type === 'PAYOUT_RETURNED') tapped.current = 'Wallet';
+    else if (type === 'PAYOUT_RETURNED' || type === 'PAYOUT_SENT') tapped.current = 'Wallet';
     else return;
     openWhatWasTapped();
   };
