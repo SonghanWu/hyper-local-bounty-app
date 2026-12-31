@@ -10,7 +10,7 @@ const taken: Spot[] = [];
 
 /**
  * A spot of its own for each test, so nobody sees another test's gigs. Gigs
- * posted right there look to others as if they are exactly tthere. A quarter
+ * posted right there look to others as if they are exactly there. A quarter
  * of a degree is some 20 km, twice the widest search.
  */
 export function somewhere(): Spot {

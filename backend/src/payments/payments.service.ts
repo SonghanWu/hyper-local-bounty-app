@@ -224,8 +224,11 @@ export class PaymentsService implements OnModuleInit {
         .getRepository(Order)
         .update({ id: order.id, paymentStatus: OrderPaymentStatus.REQUIRES_PAYMENT }, { paymentIntentId: pi.id });
       if (!affected) {
-        await this.gw.cancelPaymentIntent(pi.id);
-        throw new BadRequestException('This gig was cancelled. Nothing was charged.');
+        // A second tap gets the same payment, so it may be cancelled, or even paid, already
+        await this.gw.cancelPaymentIntent(pi.id).catch((error) => {
+          if (!isRefusal(error)) throw error;
+        });
+        throw new BadRequestException('This gig is already paid, or was cancelled. Reopen it to see the update.');
       }
     }
     const ephemeralKey = await this.gw.createEphemeralKey(customerId);

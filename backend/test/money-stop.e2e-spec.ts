@@ -126,10 +126,14 @@ describe('An answer from Stripe that comes back late', () => {
     jest.spyOn(h.stripe, 'createPaymentIntent').mockImplementation(async (args: any) => {
       const intent = await real(args);
       made = intent.id;
-      await h.orders.cancelOrder(id, requester.id);
+      // Also by the time both of two taps are answered
+      if ((await h.order(id)).status !== 'CANCELLED') await h.orders.cancelOrder(id, requester.id).catch(() => undefined);
       return intent;
     });
-    await expect(h.payments.preparePayment(await h.order(id), requester)).rejects.toThrow('cancelled');
+    const unpaid = await h.order(id);
+    for (const answer of await Promise.allSettled([1, 2].map(() => h.payments.preparePayment(unpaid, requester)))) {
+      expect((answer as PromiseRejectedResult).reason?.message).toMatch(/or was cancelled/);
+    }
     expect(h.stripe.paymentIntents.get(made).status).toBe('canceled');
   });
 });
