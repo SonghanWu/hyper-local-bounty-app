@@ -198,6 +198,53 @@ describe('A helper whose Stripe account is gone', () => {
     return { person, old };
   }
 
+  it('payday: they and the team hear once that payouts must be set up again, and it is no failure', async () => {
+    const { person, old } = await orphaned();
+    const push = jest.spyOn(h.get(NotificationsService), 'sendToUser');
+    for (const day of ['2038-07-01T10:00:00Z', '2038-08-01T10:00:00Z']) {
+      expect(await h.payments.payOutHelpers(new Date(day))).toMatchObject({ failed: 0, paid: 0 });
+    }
+    expect((await row(person)).stripePayoutsEnabled).toBe(false);
+    expect(to(person)).toHaveLength(1);
+    expect(push.mock.calls.filter(([id]) => id === person.id)).toHaveLength(1);
+    await h.payments.startOnboarding(await row(person));
+    expect(teamOn(old)).toHaveLength(1);
+    expect(to(person)).toHaveLength(1);
+  });
+
+  it('payday: tried again while the team can’t be told', async () => {
+    const { person, old } = await orphaned();
+    mailer().mockRejectedValue(new Error('mail is down'));
+    expect(await h.payments.payOutHelpers(new Date('2038-10-01T10:00:00Z'))).toMatchObject({ failed: 1 });
+    mailer().mockImplementation(send);
+    expect(await h.payments.payOutHelpers(new Date('2038-10-01T10:05:00Z'))).toMatchObject({ failed: 0 });
+    expect(teamOn(old)).toHaveLength(1);
+    expect(to(person)).toHaveLength(1);
+  });
+
+  it('money for a later gig waits, and goes to the new account once that is ready', async () => {
+    const requester = await h.user('Rita', false);
+    const { person, old } = await orphaned();
+    const { id } = await h.orders.createOrder(requester.id, { title: 'Carry boxes', rewardAmount: 40, latitude: 40.8, longitude: -73.9 });
+    await h.payments.preparePayment(await h.order(id), requester);
+    const paid = stripe.signed('payment_intent.succeeded', stripe.pay((await h.order(id)).paymentIntentId), 'whsec_a');
+    await h.payments.handleWebhook(Buffer.from(paid.payload), paid.signature);
+    await orders.acceptOrder(id, person.id);
+    const order = await h.order(id);
+    await h.payments.payOutHelpers(new Date('2038-11-01T10:00:00Z'));
+    await h.set(order.id, { doneAt: new Date(Date.now() - 73 * 3_600_000) });
+    await orders.payUnansweredOrders();
+    expect((await h.order(order.id)).paymentStatus).toBe('PAID');
+    await h.payments.startOnboarding(await row(person));
+    const fresh = (await row(person)).stripeAccountId;
+    stripe.accounts.get(fresh).payouts_enabled = true;
+    await orders.payUnansweredOrders();
+    await orders.payUnansweredOrders();
+    expect((await h.order(order.id)).paymentStatus).toBe('PAID_OUT');
+    expect(stripe.transfers.filter((t) => t.metadata.orderId === order.id).map((t) => t.destination)).toEqual([fresh]);
+    expect(fresh).not.toBe(old);
+  });
+
   it('can set up payouts again, and the team hears which account it was', async () => {
     const { person, old } = await orphaned();
     const status = await h.http('GET', '/payments/connect/status', { as: person });

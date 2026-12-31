@@ -89,7 +89,7 @@ export class PaymentsService implements OnModuleInit {
   /** A helper has money due, but Stripe has switched their payouts off. */
   onPayoutsOff?: (helper: User, amountCents: number, month: string) => Promise<void>;
   /** Throwing keeps the old account id, which is otherwise lost. */
-  onAccountGone?: (helper: User, stripeAccountId: string) => Promise<void>;
+  onAccountGone?: (helper: User, stripeAccountId: string, found: 'at payday' | 'at setup') => Promise<void>;
   onPayoutReturned?: (stripeAccountId: string, payout: { id: string; amount: number }) => Promise<void>;
 
   constructor(
@@ -219,7 +219,14 @@ export class PaymentsService implements OnModuleInit {
       throw new BadRequestException('This gig is already paid. Reopen it to see the update.');
     }
     if (order.paymentIntentId !== pi.id) {
-      await this.dataSource.getRepository(Order).update(order.id, { paymentIntentId: pi.id });
+      // Not if it was cancelled while Stripe made the payment: it must not be charged
+      const { affected } = await this.dataSource
+        .getRepository(Order)
+        .update({ id: order.id, paymentStatus: OrderPaymentStatus.REQUIRES_PAYMENT }, { paymentIntentId: pi.id });
+      if (!affected) {
+        await this.gw.cancelPaymentIntent(pi.id);
+        throw new BadRequestException('This gig was cancelled. Nothing was charged.');
+      }
     }
     const ephemeralKey = await this.gw.createEphemeralKey(customerId);
     return {
@@ -320,7 +327,7 @@ export class PaymentsService implements OnModuleInit {
     const helper = await repo.findOne({ where: { id: helperId } });
     if (!helper?.stripeAccountId || helper.stripePayoutsEnabled) return;
     const status = await this.gw.getAccountStatus(helper.stripeAccountId);
-    if (status.payoutsEnabled) await repo.update(helper.id, { stripePayoutsEnabled: true });
+    if (status.payoutsEnabled) await this.savePayoutsEnabled(helper.id, helper.stripeAccountId, true);
   }
 
   async assertCanReceivePayouts(helperId: string, manager: EntityManager) {
@@ -479,9 +486,21 @@ export class PaymentsService implements OnModuleInit {
           );
         }
         this.logger.log(`Monthly payout of $${(available / 100).toFixed(2)} to helper ${helper.id}`);
-      } catch (error) {
+      } catch (caught) {
+        let error = caught;
         // Another server is making this very payout right now; if that fails, it counts it
         if (error.code === 'idempotency_key_in_use') continue;
+        // An account that is gone is news once, not a failed payout every month
+        const gone = helper.stripePayoutsEnabled && !(await this.accountStatus(helper.stripeAccountId).catch(() => true));
+        if (gone) {
+          try {
+            await this.onAccountGone?.(helper, helper.stripeAccountId, 'at payday');
+            await this.savePayoutsEnabled(helper.id, helper.stripeAccountId, false);
+            continue;
+          } catch (untold) {
+            error = untold;
+          }
+        }
         failed += 1;
         const who = helper.deletedAt ? 'Deleted account' : `${helper.name} <${helper.email}>`;
         errors.push(`${who}, Stripe account ${helper.stripeAccountId}: ${error.message}`);
@@ -495,9 +514,14 @@ export class PaymentsService implements OnModuleInit {
   private async payoutsOn(helper: User): Promise<boolean> {
     const { payoutsEnabled } = await this.gw.getAccountStatus(helper.stripeAccountId);
     if (payoutsEnabled !== helper.stripePayoutsEnabled) {
-      await this.dataSource.getRepository(User).update(helper.id, { stripePayoutsEnabled: payoutsEnabled });
+      await this.savePayoutsEnabled(helper.id, helper.stripeAccountId, payoutsEnabled);
     }
     return payoutsEnabled;
+  }
+
+  /** What Stripe said holds for that account only: they may have a new one by now. */
+  private async savePayoutsEnabled(id: string, stripeAccountId: string, stripePayoutsEnabled: boolean): Promise<void> {
+    await this.dataSource.getRepository(User).update({ id, stripeAccountId }, { stripePayoutsEnabled });
   }
 
   /** Null only if Stripe says the account is gone. */
@@ -520,7 +544,7 @@ export class PaymentsService implements OnModuleInit {
     } else if (existing) {
       // Earlier transfers are still found by gig, so a new account can't be paid for them twice
       this.logger.warn(`ACCOUNT_GONE helper=${user.id} account=${existing}`);
-      await this.onAccountGone?.(user, existing);
+      await this.onAccountGone?.(user, existing, 'at setup');
       await this.dataSource
         .getRepository(User)
         .update({ id: user.id, stripeAccountId: existing }, { stripeAccountId: null, stripePayoutsEnabled: false });
@@ -539,9 +563,7 @@ export class PaymentsService implements OnModuleInit {
     if (!user.stripeAccountId) return none;
     const status = (await this.accountStatus(user.stripeAccountId)) ?? none;
     if (status.payoutsEnabled !== user.stripePayoutsEnabled) {
-      await this.dataSource
-        .getRepository(User)
-        .update(user.id, { stripePayoutsEnabled: status.payoutsEnabled });
+      await this.savePayoutsEnabled(user.id, user.stripeAccountId, status.payoutsEnabled);
     }
     return { connected: status !== none, ...status };
   }
