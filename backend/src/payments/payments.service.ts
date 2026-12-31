@@ -456,7 +456,12 @@ export class PaymentsService implements OnModuleInit {
   }
 
   async startOnboarding(user: User): Promise<string> {
-    if (user.stripeAccountId) await this.gw.setManualPayouts(user.stripeAccountId);
+    if (user.stripeAccountId) {
+      await this.gw.setManualPayouts(user.stripeAccountId);
+      // Once everything is filled in, the setup form has nothing left to change
+      const { detailsSubmitted } = await this.gw.getAccountStatus(user.stripeAccountId);
+      if (detailsSubmitted) return this.gw.createDashboardLink(user.stripeAccountId);
+    }
     const accountId =
       user.stripeAccountId ??
       (await this.createOnce(user.id, 'stripeAccountId', () =>

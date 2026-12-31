@@ -181,6 +181,19 @@ const operations: Record<string, Operation> = {
     calls: ['createExpressAccount', 'createAccountLink', 'getAccountStatus', hook],
     end: ['ACCEPTED/PAID', 0, 0],
   },
+  'change the bank account': {
+    setup: async () => {
+      const c = await gig('accepted');
+      h.stripe.accounts.set(c.ben.stripeAccountId, { payoutsEnabled: true, manualPayouts: true });
+      return c;
+    },
+    act: async (c) => {
+      const url = await h.payments.startOnboarding(await h.db.getRepository(User).findOneByOrFail({ id: c.ben.id }));
+      expect(url).toContain('/express/');
+    },
+    calls: ['setManualPayouts', 'getAccountStatus', 'createDashboardLink'],
+    end: ['ACCEPTED/PAID', 0, 0],
+  },
   'cancel unpaid': {
     setup: () => posted(),
     act: (c) => h.orders.cancelOrder(c.id, c.ann.id),

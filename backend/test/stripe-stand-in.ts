@@ -33,6 +33,7 @@ const ALLOWED: Record<string, string[]> = {
   'POST /v1/accounts': ['type', 'country', 'email', 'capabilities.transfers.requested', 'business_type', 'business_profile.url', 'business_profile.mcc', 'business_profile.product_description', 'settings.payouts.schedule.interval', 'metadata.*'],
   'GET /v1/accounts/:id': [],
   'POST /v1/accounts/:id': ['settings.payouts.schedule.interval'],
+  'POST /v1/accounts/:id/login_links': [],
   'POST /v1/account_links': ['account', 'refresh_url', 'return_url', 'type'],
   'GET /v1/balance': [],
   'POST /v1/payouts': ['amount', 'currency', 'metadata.*'],
@@ -279,6 +280,11 @@ export class StripeStandIn {
         account.interval = p.settings?.payouts?.schedule?.interval ?? account.interval;
         return { object: 'account', ...account };
       }
+      case 'POST /v1/accounts/:id/login_links':
+        if (!this.account(id).details_submitted) {
+          throw new Refusal('account_invalid', 'Cannot create a login link for an account that has not completed onboarding.');
+        }
+        return { object: 'login_link', url: `https://connect.stripe.com/express/${id}` };
       case 'POST /v1/account_links':
         this.account(p.account);
         return { object: 'account_link', url: `https://connect.stripe.com/setup/e/${p.account}` };
