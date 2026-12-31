@@ -117,8 +117,13 @@ export default function MapScreen({ navigation }: Props) {
         // Every pin is a native view, so the same ones aren't drawn again
         setNearbyOrders((shown) => (JSON.stringify(shown) === JSON.stringify(orders) ? shown : orders));
         setPinsRadius(searched);
-        // A gig that is gone doesn't open its card by itself if it comes back
-        setSelectedIds((ids) => ids.filter((id) => orders.some((order) => order.id === id)));
+        // The card is of a pin, also for what is new there. A gig that is gone
+        // doesn't open it by itself if it comes back
+        setSelectedIds((ids) =>
+          groupBySpot(orders)
+            .filter((group) => group.ids.some((id) => ids.includes(id)))
+            .flatMap((group) => group.ids),
+        );
       }
     } catch (error: any) {
       if (isOutdated()) return;
@@ -150,6 +155,7 @@ export default function MapScreen({ navigation }: Props) {
   // Each time the map opens or the app comes back: the phone may have moved, or
   // location may have been allowed in Settings
   const asked = useRef(false);
+  const tryAgain = useRef(() => {});
   useFocusEffect(
     useCallback(() => {
       let left = false;
@@ -178,18 +184,22 @@ export default function MapScreen({ navigation }: Props) {
         if (left) stop();
         else stopFollowing = stop;
       };
-      const locate = async () => {
+      const locate = async (byHand = false) => {
         const isFirst = !asked.current;
         asked.current = true;
         const hasPermission = await (isFirst ? locationService.requestPermissions() : locationService.isAllowed());
         if (!left) setIsDenied(!hasPermission);
         if (hasPermission) {
-          await locationService.locate(show, isFirst);
+          await locationService.locate(show, isFirst || byHand);
           if (!left) follow();
         } else if (isFirst) {
           Alert.alert('Turn on location', 'Enable location access to see nearby gigs on the map.');
         }
         setIsLoadingLocation(false);
+      };
+      tryAgain.current = () => {
+        setIsLoadingLocation(true);
+        locate(true);
       };
       locate();
       const appState = AppState.addEventListener('change', (state) => {
@@ -341,6 +351,7 @@ export default function MapScreen({ navigation }: Props) {
         {!currentLocation && isDenied && (
           <Button label="Open Settings" onPress={() => Linking.openSettings()} />
         )}
+        {!currentLocation && !isDenied && <Button label="Try again" onPress={() => tryAgain.current()} />}
 
         {selected.length > 0 && (
           <View style={[styles.floating, styles.selected]}>

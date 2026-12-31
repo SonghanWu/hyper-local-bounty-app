@@ -23,6 +23,18 @@ const SWITCHED_OFF = 'location_sharing_off';
 /** A phone that lies still reports no positions, but its owner is still there. */
 const STILL_HERE_MS = 10 * 60 * 1000;
 
+/** A phone can leave a request unanswered for good. Longer than an exact position takes. */
+const FIX_TIMEOUT_MS = 20_000;
+const LAST_KNOWN_TIMEOUT_MS = 5_000;
+
+function withinTime<T>(ms: number, request: Promise<T>): Promise<T> {
+  let timer: ReturnType<typeof setTimeout>;
+  const tooLate = new Promise<never>((_, reject) => {
+    timer = setTimeout(() => reject(new Error('The phone did not say where it is')), ms);
+  });
+  return Promise.race([request, tooLate]).finally(() => clearTimeout(timer));
+}
+
 const toUserLocation = ({ coords, timestamp }: Location.LocationObject): UserLocation => ({
   latitude: coords.latitude,
   longitude: coords.longitude,
@@ -123,7 +135,7 @@ class LocationService {
     const latest = this.getLatest();
     if (latest) return latest;
     try {
-      const location = await Location.getLastKnownPositionAsync(LAST_KNOWN);
+      const location = await withinTime(LAST_KNOWN_TIMEOUT_MS, Location.getLastKnownPositionAsync(LAST_KNOWN));
       return location && { ...toUserLocation(location), approximate: true };
     } catch {
       return null;
@@ -140,10 +152,10 @@ class LocationService {
 
   /** From Wi-Fi and cell towers, good to about 100 meters: enough for a list, not for posting. */
   private getRoughLocation(): Promise<UserLocation | null> {
-    this.pendingRoughFix ??= Location.getCurrentPositionAsync({
-      accuracy: Location.Accuracy.Balanced,
-      mayShowUserSettingsDialog: false,
-    })
+    this.pendingRoughFix ??= withinTime(
+      FIX_TIMEOUT_MS,
+      Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced, mayShowUserSettingsDialog: false }),
+    )
       .then((location) => ({ ...toUserLocation(location), approximate: true }))
       .catch(() => null)
       .finally(() => (this.pendingRoughFix = null));
@@ -152,10 +164,10 @@ class LocationService {
 
   private async requestFix(mayAsk: boolean): Promise<UserLocation | null> {
     try {
-      const location = await Location.getCurrentPositionAsync({
-        accuracy: Location.Accuracy.High,
-        mayShowUserSettingsDialog: mayAsk,
-      });
+      const location = await withinTime(
+        FIX_TIMEOUT_MS,
+        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High, mayShowUserSettingsDialog: mayAsk }),
+      );
       this.latest = toUserLocation(location);
       geofencingService.seenAt(this.latest);
       return this.latest;

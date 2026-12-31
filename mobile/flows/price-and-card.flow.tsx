@@ -176,7 +176,7 @@ test('one unpaid gig on two phones: paid on the tablet while the phone still off
 
   ann.device.card = 'pay';
   await ann.tap('Pay $33.33 to publish');
-  await ann.answer('Payment failed');
+  await ann.answer('Nothing to pay');
   await ann.sees('Open');
   expect(ann.hasButton(/^Pay /)).toBe(false);
   expect(ann.device.sheetsShown).toBe(1);

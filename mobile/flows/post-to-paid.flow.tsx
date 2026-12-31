@@ -171,7 +171,7 @@ test('approved at the bank with the app killed and Stripe not heard yet: pressin
 
   ann.device.card = 'pay';
   await ann.tap(/^Pay /);
-  expect((await ann.answer('Payment failed')).message).toMatch('already paid');
+  expect((await ann.answer('Nothing to pay')).message).toMatch('already paid');
   await ann.sees('Open');
   expect(ann.hasButton(/^Pay /)).toBe(false);
   expect(ann.device.sheetsShown).toBe(1);

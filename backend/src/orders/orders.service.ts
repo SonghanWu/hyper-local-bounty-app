@@ -1337,6 +1337,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             mail = order.stripeTransferReversalId
               ? "The payment was refunded in Stripe while the helper's share was taken back. Decide whether to pay the helper for work already done."
               : 'The payment was refunded in Stripe although the helper was already paid.';
+            // Also so that their open screens show it
+            tell(order.requesterId, 'REFUNDED', `Your payment for "${order.title}" has been refunded.`);
           }
           break;
         case 'partly_refunded':

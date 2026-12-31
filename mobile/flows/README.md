@@ -129,3 +129,4 @@ touch areas and native crashes still need a look on a device.
 | `codes-and-locks` | Locked out by wrong passwords and back in with a new one, a code that runs out while typed, no more code mails today, a new password set on a second phone while the first waits on the code screen or at "Accept this gig?" |
 | `post-to-paid` | From "Post a gig" to paid: ten rounds of closed sheets, late payments, edits and cancels; killed while the card page loads or on the bank's page; a card page so slow that they pay from the gig page first |
 | `chat-not-open` | A chat that failed to open: notifications about its messages are still shown, and are quiet again once it opens |
+| `stuck-and-stale` | A phone that never finds itself, a new gig at the pin of the open card, a sign-up code that was not mailed, paying a gig that is paid already, a refund while the Wallet is open |
