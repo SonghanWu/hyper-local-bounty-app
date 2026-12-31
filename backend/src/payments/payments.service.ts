@@ -24,6 +24,8 @@ export type PaymentIssue = {
   disputeId?: string;
   /** What the bank wants back, which can be less than the payment */
   disputedCents?: number;
+  /** The bank only asks about the payment: Stripe has not taken any money */
+  inquiry?: boolean;
   /** Of a payment refunded in part: how much so far */
   refundedCents?: number;
 };
@@ -493,6 +495,8 @@ export class PaymentsService implements OnModuleInit {
       }
       case 'charge.dispute.created':
         await this.reportIssue('chargeback_opened', event.data.object);
+        // Some cannot be answered and open as already decided
+        if ((event.data.object as any).status === 'lost') await this.reportIssue('chargeback_lost', event.data.object);
         break;
       case 'charge.dispute.closed': {
         // 'won', 'lost', or 'warning_closed' for an inquiry that went nowhere
@@ -523,7 +527,11 @@ export class PaymentsService implements OnModuleInit {
   private async reportIssue(kind: PaymentIssue['kind'], object: any) {
     const pi = object.payment_intent;
     const paymentIntentId = typeof pi === 'string' ? pi : pi?.id;
-    const dispute = kind.startsWith('chargeback') && { disputeId: object.id, disputedCents: object.amount };
+    const dispute = kind.startsWith('chargeback') && {
+      disputeId: object.id,
+      disputedCents: object.amount,
+      inquiry: !!object.status?.startsWith('warning_'),
+    };
     if (paymentIntentId) await this.onPaymentIssue?.({ kind, paymentIntentId, ...dispute, refundedCents: object.amount_refunded });
   }
 
