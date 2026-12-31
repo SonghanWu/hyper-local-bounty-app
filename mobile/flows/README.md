@@ -126,3 +126,4 @@ touch areas and native crashes still need a look on a device.
 | `side-roads` | Ways no other test took: alerts switched on where location is refused, a list with nothing near, a gig cancelled while its payment is on the way, a message given up on after its chat was left, an email verified on another phone meanwhile |
 | `out-of-order` | An answer that arrives after a newer one, or after news of a change: chat, map, wallet, stamps and distance alerts keep the newer truth |
 | `news-over-questions` | News landing on what is open over a gig's page: the edit sheet, "Accept this gig?" and the other questions, the reasons for a report |
+| `post-to-paid` | From "Post a gig" to paid: ten rounds of closed sheets, late payments, edits and cancels; killed while the card page loads or on the bank's page; a card page so slow that they pay from the gig page first |

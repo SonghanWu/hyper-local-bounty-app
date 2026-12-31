@@ -353,7 +353,8 @@ export default function HomeScreen({ navigation }: Props) {
             Alert.alert('Gig posted', `Your payment is being confirmed. Helpers nearby can see your gig as soon as it is.${howToHear}`);
           } else if (result === 'gig cancelled') {
             Alert.alert('Gig cancelled', 'It was cancelled while you were paying, so your payment is refunded to your card.');
-          } else {
+          } else if (result !== 'paid meanwhile') {
+            // Paid from the gig's page meanwhile: they have been told there
             Alert.alert(
               'Payment needed',
               `"${createdOrder.title}" is saved but hidden until you pay. Open it from My gigs to finish paying.`,

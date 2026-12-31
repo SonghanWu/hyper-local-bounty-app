@@ -53,8 +53,14 @@ async function ensureStripe(publishableKey: string) {
   stripeReadyFor = publishableKey;
 }
 
-/** 'confirming': the card was charged, but the server hasn't heard so yet. */
-export type PayResult = 'paid' | 'confirming' | 'canceled' | 'failed' | 'gig cancelled';
+/**
+ * 'confirming': the card was charged, but the server hasn't heard so yet.
+ * 'paid meanwhile': another try paid it while this one was still waiting.
+ */
+export type PayResult = 'paid' | 'confirming' | 'canceled' | 'failed' | 'gig cancelled' | 'paid meanwhile';
+
+/** Gigs paid on this phone, so a slower try for the same one has nothing left to say. */
+const paidHere = new Set<string>();
 
 /** Gigs paid on this phone that the server still shows as unpaid. */
 export const confirming = new Map<string, number>();
@@ -103,12 +109,14 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean):
       allowsDelayedPaymentMethods: false,
     });
     await ifStillOn(login, undefined);
+    if (paidHere.has(orderId)) return 'paid meanwhile';
     if (init.error) throw new Error(init.error.message);
 
     // They have gone on to something else: the gig keeps its Pay button
     if ((await formSheet.isInTheWay()) || !isStillThere()) return 'canceled';
     const { error } = await presentPaymentSheet();
     if (!error) {
+      paidHere.add(orderId);
       const result = await waitUntilPaid(orderId);
       if (!result) confirming.set(orderId, Date.now());
       // The wait takes seconds: nothing about it for whoever is here after a log out
@@ -118,6 +126,7 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean):
     Alert.alert('Payment failed', error.message);
     return 'failed';
   } catch (e: any) {
+    if (paidHere.has(orderId)) return 'paid meanwhile';
     // Stripe's own words are meant for people, those of a failed request aren't
     showError('Payment failed', e, e.isAxiosError ? undefined : e.message);
     return 'failed';
