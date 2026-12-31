@@ -168,6 +168,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         await this.safetyService.mailUnsentReports();
       }),
       this.oneAtATime('Delayed mails', () => this.retryOrderMails()),
+      this.oneAtATime('Push receipts', () => this.notificationsService.readReceipts()),
       // By itself, so that a slow model doesn't hold up anyone's money
       this.oneAtATime('Dispute review', async () => {
         await this.settleDisputes();
