@@ -230,9 +230,14 @@ export default function HomeScreen({ navigation }: Props) {
 
   const handleAlertsChange = async (on: boolean) => {
     if (!on) return stopSharing();
+    const choice = sharingChoice.current;
     setWantsAlerts(true);
     await locationService.forgetChoice();
     await locate();
+    // Without location nothing is sent, and no alert would ever come
+    if (!(await locationService.isAllowed()) && choice === sharingChoice.current) {
+      Alert.alert('Location not available', 'Check location access in Settings.');
+    }
   };
 
   const handleTrackingChange = async (on: boolean) => {

@@ -122,3 +122,4 @@ touch areas and native crashes still need a look on a device.
 | `agent-and-owner` | An AI agent drafts gigs through the API; the owner checks, rewords, pays or cancels in the app, a helper does them, the agent withdraws at the worst moment |
 | `open-chat-endings` | A gig cancelled, settled or dropped while someone sits in its chat, also without signal; three gigs both ways ending three ways |
 | `every-button-in-a-hurry` | The main buttons tapped twice, followed at once by leaving the app, or by going back before the answer: one effect, both phones true, nothing popping up out of place |
+| `side-roads` | Ways no other test took: alerts switched on where location is refused, a list with nothing near, a gig cancelled while its payment is on the way, a message given up on after its chat was left, an email verified on another phone meanwhile |
