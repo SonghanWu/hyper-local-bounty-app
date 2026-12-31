@@ -232,6 +232,15 @@ export default function HomeScreen({ navigation }: Props) {
     setIsStarting(false);
   };
 
+  /** For a switch that could not be turned on. An iPhone with location off also reads as refused. */
+  const sayNoLocation = async () => {
+    if (await locationService.isSwitchedOnHere()) {
+      Alert.alert('Location not available', 'Check location access in Settings.');
+    } else {
+      Alert.alert('Location is off', "Turn on your phone's location, then try again.");
+    }
+  };
+
   const handleAlertsChange = async (on: boolean) => {
     if (!on) return stopSharing();
     const choice = sharingChoice.current;
@@ -240,7 +249,7 @@ export default function HomeScreen({ navigation }: Props) {
     await locate();
     // Without location nothing is sent, and no alert would ever come
     if (!(await locationService.isAllowed()) && choice === sharingChoice.current) {
-      Alert.alert('Location not available', 'Check location access in Settings.');
+      await sayNoLocation();
     }
   };
 
@@ -257,7 +266,7 @@ export default function HomeScreen({ navigation }: Props) {
     if (choice !== sharingChoice.current || login !== currentLogin()) return;
     setIsTracking(success);
     if (!success) {
-      Alert.alert('Location not available', 'Check location access in Settings.');
+      await sayNoLocation();
       return;
     }
     setWantsAlerts(true);
