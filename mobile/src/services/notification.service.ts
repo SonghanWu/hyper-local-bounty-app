@@ -31,7 +31,8 @@ Notifications.setNotificationHandler({
 export async function ensureNotificationChannel(): Promise<void> {
   if (Platform.OS !== 'android') return;
   await Notifications.setNotificationChannelAsync('default', {
-    name: 'default',
+    // Shown in the phone's settings
+    name: 'Gigs and messages',
     importance: Notifications.AndroidImportance.MAX,
     vibrationPattern: [0, 250, 250, 250],
     lightColor: '#FF231F7C',

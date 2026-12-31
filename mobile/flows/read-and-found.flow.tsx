@@ -71,7 +71,8 @@ test('tapping the "You are far from this gig" notification opens that gig', asyn
   await rest(ben);
   await ben.answer('You are far from this gig');
   const note = ben.device.notified.find((n) => n.title === 'You are far from this gig') as any;
-  expect(note).toBeDefined();
+  // On Android, in the channel the person can set up; without one it is "Miscellaneous"
+  expect(note.channel).toBe('default');
   ben.device.tapNotification(note.data ?? {});
   await rest(ben);
   expect(ben.reads('Requester')).toBe(true);

@@ -277,7 +277,9 @@ jest.mock('expo-notifications', () => {
       await device.pushTokenHeld;
       return { data: device.pushToken };
     },
-    scheduleNotificationAsync: async ({ content }: any) => (device.notified.push(content), 'id'),
+    scheduleNotificationAsync: async ({ content, trigger }: any) => (
+      device.notified.push({ ...content, channel: trigger?.channelId }), 'id'
+    ),
     AndroidImportance: { MAX: 5 },
     setNotificationChannelAsync: async (id: string) => void device.channels.push(id),
     getLastNotificationResponse: () => (device.startedFrom ? tapOn(device.startedFrom) : null),
