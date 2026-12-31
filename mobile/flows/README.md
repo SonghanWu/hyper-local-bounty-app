@@ -39,7 +39,7 @@ services. It also fails if the backend logged an error that no screen showed.
 | `model-days` | Three people, one of them on two phones, live seeded random days: gigs posted, edited, taken, done and cancelled; long and odd chat messages; blocking and reporting; new names and passwords, logging out, deleted accounts; lost answers, 502s, cut connections and the app killed midway; days and months going by and late, repeated or out-of-order news from Stripe. A small model checks the server, the money, every chat and every screen (`support/model`) |
 | `model-days-found` | What building `model-days` and its model turned up, each as a short fixed story |
 | `android` | Android phones: a whole gig, three-button dialogs, the back button on every screen, sheet and dialog |
-| `notification-taps` | Old notifications (gig cancelled, taken, another account's), and a tap while a sheet is open |
+| `notification-taps` | Old notifications (gig cancelled, taken, another account's), and a tap while a sheet is open, a block answered after the tap |
 | `moving-around` | Location off, refused for good or allowed late, going across town, distance alerts for gigs that ended |
 | `editing-and-reopening` | Odd rewards and titles, rewording a gig before and after paying, testers editing and reopening free gigs |
 | `long-histories` | Seventy messages, 26 finished gigs against the wallet, a crowded list, tabs switched faster than a slow network |

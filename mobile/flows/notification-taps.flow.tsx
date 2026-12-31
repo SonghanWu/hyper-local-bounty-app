@@ -73,3 +73,29 @@ test('tapping news about another gig while editing one does not mix the two up',
   // What was typed for the fence must not land on the other gig
   expect(titles).toContain('Walk the dog');
 });
+
+test('a block answered after tapping news about another gig leaves that gig open', async () => {
+  const location = somewhere();
+  const ann = await newcomer(phoneFor('Ann'), location);
+  const cal = await newcomer(phoneFor('Cal'), location);
+  await postGig(ann, 'Rake the leaves');
+  await postGig(cal, 'Water the plants');
+  const other = (await cal.myGigs()).find((gig) => gig.title === 'Water the plants')!.id;
+  const hal = await newcomer(phoneFor('Hal'), location);
+
+  await openNearbyGig(hal, 'Rake the leaves');
+  await hal.tap('Report or block');
+  await hal.answer('Options', 'Block user');
+  // Cal's news is tapped while the phone still asks about Ann
+  hal.device.tapNotification(other);
+  await hal.rest();
+  await hal.answer('Block Ann?', 'Block');
+  await hal.answer('Blocked');
+
+  await hal.rest();
+  await hal.sees('Water the plants');
+  await hal.sees('Requester');
+  // and Ann is blocked all the same
+  const near = await hal.call('get', `/orders/nearby?latitude=${location.latitude}&longitude=${location.longitude}&radius=2000`);
+  expect(near.orders.map((gig: { title: string }) => gig.title)).toEqual(['Water the plants']);
+});
