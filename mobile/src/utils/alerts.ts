@@ -64,6 +64,9 @@ export function alertsOneAtATime() {
   return () => listener.remove();
 }
 
+/** For tests: what is still to come. */
+export const alertsWaiting = () => waiting.map(([title, message]) => ({ title, message }));
+
 /** For tests, where a closed app keeps its memory. */
 export function forgetAlerts() {
   open = null;

@@ -15,7 +15,7 @@ import api from '../../src/services/api';
 import locationService from '../../src/services/location.service';
 import geofencingService from '../../src/services/geofencing.service';
 import websocketService from '../../src/services/websocket.service';
-import { forgetAlerts } from '../../src/utils/alerts';
+import { alertsWaiting, forgetAlerts } from '../../src/utils/alerts';
 import { dropDraftsAside, forgetDrafts } from '../../src/services/chat-drafts';
 import { loginChanged } from '../../src/services/login';
 import notificationService from '../../src/services/notification.service';
@@ -383,6 +383,17 @@ export class Phone {
     choice.onPress?.();
     await this.settle();
     return dialog!;
+  }
+
+  /** All they get to read: on Android the later ones follow once the first is answered. */
+  news(): Array<{ title: string; message?: string }> {
+    return [...device.dialogs, ...alertsWaiting()];
+  }
+
+  /** They have read it all. */
+  putAway() {
+    device.dialogs.length = 0;
+    forgetAlerts();
   }
 
   /** Wait for the next dialog and check whether it is this one. */

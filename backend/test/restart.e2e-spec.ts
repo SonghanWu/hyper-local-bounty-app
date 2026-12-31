@@ -6,6 +6,9 @@ import { UsersService } from '../src/users/users.service';
 import { secondServer } from './two-servers';
 import { Harness } from './harness';
 
+// Stopping and starting servers takes a while
+jest.setTimeout(30_000);
+
 /** A deploy stops the server between the commit and the telling. */
 const pause = (ms = 300) => new Promise((resolve) => setTimeout(resolve, ms));
 
