@@ -59,6 +59,46 @@ describe('Like the real Stripe', () => {
     });
   });
 
+  // https://docs.stripe.com/disputes/how-disputes-work: "In the API, these disputes can open as `lost`"
+  it.each(['held', 'paid out'])('a dispute that opens as lost ends at once while the reward is %s', async (when) => {
+    const requester = await h.user('Rita', false);
+    const helper = await h.user('Hank');
+    const { id } = await h.acceptedOrder(requester, helper, 20);
+    if (when === 'paid out') await h.orders.completeOrder(id, requester.id);
+    const { paymentIntentId } = await h.order(id);
+    const lost = dispute(paymentIntentId, 2000, 'lost');
+    await h.webhook('charge.dispute.created', lost);
+    await h.webhook('charge.dispute.closed', lost);
+
+    const order = await h.order(id);
+    expect(order.chargebackAt).toBeNull();
+    expect(order.bankReturnedAt).not.toBeNull();
+    expect(order.status).toBe(when === 'held' ? 'CANCELLED' : 'COMPLETED');
+    expect(h.teamMails('chargeback lost').filter((m) => m.text.includes(id))).toHaveLength(1);
+  });
+
+  // "the API: the Dispute object status starts with `warning_` for inquiries", and no money moves for them
+  it('an inquiry freezes the reward, and the team reads that no money was taken yet', async () => {
+    const order = await h.acceptedOrder(await h.user('Rita', false), await h.user('Hank'), 20);
+    const { paymentIntentId } = await h.order(order.id);
+    await h.webhook('charge.dispute.created', dispute(paymentIntentId, 2000, 'warning_needs_response'));
+    expect((await h.order(order.id)).chargebackAt).not.toBeNull();
+    expect(h.teamMails('chargeback opened').at(-1).text).toContain('only a question from the bank');
+    await h.webhook('charge.dispute.closed', dispute(paymentIntentId, 2000, 'warning_closed'));
+    expect(await h.order(order.id)).toMatchObject({ chargebackAt: null, status: 'ACCEPTED' });
+  });
+
+  // "In rare cases, the card issuer changes the outcome from `lost` to `won`"
+  it('the team hears once when the bank changes a lost dispute to won', async () => {
+    const { helper, order } = await completed();
+    const { paymentIntentId } = order;
+    await h.webhook('charge.dispute.created', dispute(paymentIntentId, 2000));
+    await h.webhook('charge.dispute.closed', dispute(paymentIntentId, 2000, 'lost'));
+    for (let i = 0; i < 2; i++) await h.webhook('charge.dispute.closed', dispute(paymentIntentId, 2000, 'won'));
+    expect(h.teamMails('changed its mind').filter((m) => m.text.includes(order.id))).toHaveLength(1);
+    expect(h.stripe.balances.get(helper.stripeAccountId)).toBe(0);
+  });
+
   // https://docs.stripe.com/api/transfer_reversals: possible "only if the destination account has enough
   // balance to cover the reversal"
   it('says that nothing was taken back when the helper’s balance is already paid out', async () => {

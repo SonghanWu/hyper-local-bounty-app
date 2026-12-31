@@ -16,6 +16,7 @@ import { rememberMe } from '../services/me';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import api, { authApi } from '../services/api';
+import { inWords } from '../utils/showError';
 import notificationService from '../services/notification.service';
 import StreetMap from '../components/StreetMap';
 import { Button, Field, FormError } from '../components/ui';
@@ -77,10 +78,7 @@ export default function LoginScreen({ navigation }: Props) {
     } catch (error: any) {
       console.log('✗ Login failed:', error.response?.data?.message || error.message);
       console.log('Error details:', JSON.stringify(error.response?.data, null, 2));
-      setError(
-        error.response?.data?.message ||
-          "Can't reach PinGig. Check your connection and try again.",
-      );
+      setError(inWords(error));
     } finally {
       setLoading(false);
     }

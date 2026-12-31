@@ -131,7 +131,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       if (gone && quietly && !mayBeGone) {
         Alert.alert('No longer available', 'This gig was taken by someone else or cancelled.');
       } else if (!gone || !mayBeGone) {
-        showError("Couldn't load this gig", error, 'Check your connection and try again.');
+        showError("Couldn't load this gig", error);
       }
       if (!isLoginExpired(error)) navigation.goBack();
     }

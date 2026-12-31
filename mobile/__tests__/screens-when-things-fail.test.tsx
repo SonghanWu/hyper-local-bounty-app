@@ -151,6 +151,13 @@ function expectPlainWords(text: string) {
   expect(text).not.toMatch(/undefined|\bnull\b|NaN|\[object|<html|status code|axios|timeout of|Network Error|TypeError/i);
 }
 
+/** The connection is only to blame when PinGig did not answer. */
+function expectRightBlame(text: string, failure: string) {
+  if (/\d{3}\)/.test(failure)) expect(text).not.toMatch(/connection|Can't reach/i);
+  else expect(text).toMatch(/connection/i);
+  if (/429/.test(failure)) expect(text).toContain('Try again in 15 minutes');
+}
+
 const LOADING: Array<[string, () => React.ReactElement, says: RegExp, worksAgain: RegExp]> = [
   ['Nearby', () => <HomeScreen navigation={navigation} />, /Couldn't load gigs/, /Carry boxes/],
   ['Map', () => <MapScreen navigation={navigation} />, /Can't load gigs, trying again/, /1 gig within 2 km/],
@@ -161,13 +168,14 @@ const LOADING: Array<[string, () => React.ReactElement, says: RegExp, worksAgain
   ['Chat', () => <ChatScreen navigation={navigation} route={{ params: { orderId: 'o1', orderTitle: 'Carry boxes' } }} />, /Couldn't open this chat/, /^$/],
 ];
 
-describe.each(LOADING)('%s', (_, element, says, worksAgain) => {
-  it.each(FAILURES)('says so on %s, and loads afterwards', async (__, failure) => {
+describe.each(LOADING)('%s', (page, element, says, worksAgain) => {
+  it.each(FAILURES)('says so on %s, and loads afterwards', async (name, failure) => {
     api.defaults.adapter = failure;
     render(element());
     await waitFor(() => expect(readable()).toMatch(says));
     await settle();
     expectPlainWords(readable());
+    if (page !== 'Map') expectRightBlame(readable(), name); // It only says that it tries again
     // Nothing that sounds like a fact
     expect(readable()).not.toMatch(/\$0|No payments yet|\b0 gigs|No gigs within|haven't posted/);
     screen.unmount();
@@ -226,7 +234,7 @@ const SENDING: Array<[string, () => React.ReactElement, fill: () => void, button
 describe.each(SENDING)('%s', (_, element, fill, button) => {
   const press = () => fireEvent.press(screen.getAllByRole('button', { name: button }).pop()!);
 
-  it.each(FAILURES)('says so on %s, keeps the text and can be repeated', async (__, failure) => {
+  it.each(FAILURES)('says so on %s, keeps the text and can be repeated', async (name, failure) => {
     const calls = jest.fn(failure);
     api.defaults.adapter = calls;
     render(element());
@@ -236,6 +244,7 @@ describe.each(SENDING)('%s', (_, element, fill, button) => {
     await settle();
     expect(readable()).not.toBe(before);
     expectPlainWords(readable());
+    expectRightBlame(readable(), name);
     expect(navigation.reset).not.toHaveBeenCalled();
     press();
     await settle();

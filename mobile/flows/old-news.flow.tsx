@@ -183,6 +183,16 @@ test('writing in a chat left open after dropping out on another phone', async ()
   plain(said);
 });
 
+test('a chat that is opened after dropping out on another phone says why it stays closed', async () => {
+  const { ben, id } = await underWay('Carry the chairs');
+  await ben.call('post', `/orders/${id}/cancel`);
+  await ben.tap('Chat with Ann');
+  await ben.sees("This chat isn't yours any more");
+  // Nothing is wrong with the connection, and trying again would not help
+  expect(ben.reads(/connection/)).toBe(false);
+  expect(ben.hasButton('Try again')).toBe(false);
+});
+
 test('chat left open after the gig was completed: a message nobody can open must not look sent', async () => {
   const { ann, ben, id } = await underWay('Fix the tap');
   await ben.tap('Chat with Ann');

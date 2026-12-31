@@ -6,6 +6,7 @@ import { In, Repository } from 'typeorm';
 import { Expo, ExpoClientOptions, ExpoPushMessage } from 'expo-server-sdk';
 import { User } from '../users/user.entity';
 import { demoGroupOf } from '../orders/review-demo';
+import { PushReceiptsService } from './push-receipts.service';
 
 /** The library itself waits forever, and lets only six requests wait at once. */
 const EXPO_SILENCE_MS = 10_000;
@@ -44,6 +45,7 @@ export class NotificationsService {
   constructor(
     @InjectRepository(User)
     private usersRepository: Repository<User>,
+    private receipts: PushReceiptsService,
   ) {
     this.expo = expoClient();
   }
@@ -174,6 +176,10 @@ export class NotificationsService {
     if (!(await this.deliver([{ to: user.expoPushToken, sound: 'default', channelId: ANDROID_CHANNEL, title, body, data, priority: 'high' }]))) return false;
   }
 
+  readReceipts(): Promise<void> {
+    return this.receipts.read(this.expo);
+  }
+
   private async deliver(messages: ExpoPushMessage[]): Promise<boolean> {
     let all = true;
     for (const chunk of this.expo.chunkPushNotifications(messages)) {
@@ -190,6 +196,7 @@ export class NotificationsService {
   private async deliverTogether(messages: ExpoPushMessage[], isRetry = false): Promise<boolean> {
     try {
       const tickets = await this.expo.sendPushNotificationsAsync(messages);
+      await this.receipts.expect(messages, tickets);
       const gone = messages
         .filter((_, i) => {
           const ticket = tickets?.[i];

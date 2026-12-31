@@ -15,7 +15,7 @@ import {
 import { Button, IconName, Loading, Message } from '../components/ui';
 import { colors, fonts, radius, type } from '../theme';
 import { helperShare } from '../utils/reward';
-import { showError } from '../utils/showError';
+import { showError, inWords } from '../utils/showError';
 import { useReload } from '../utils/useReload';
 
 const PAYOUTS_HELP =
@@ -121,6 +121,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
   const [balance, setBalance] = useState<number>(0);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [isLoading, setIsLoading] = useState(true);
+  const [problem, setProblem] = useState('');
   const [loaded, setLoaded] = useState(false);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
@@ -190,7 +191,8 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
       setLoaded(true);
     } catch (error: any) {
       console.error('Failed to load wallet data:', error);
-      if (!quietly && navigation.isFocused()) showError("Couldn't load your wallet", error, 'Check your connection and try again.');
+      setProblem(inWords(error));
+      if (!quietly && navigation.isFocused()) showError("Couldn't load your wallet", error);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);
@@ -248,7 +250,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
           <Message
             icon="cloud-offline-outline"
             title="Couldn't load your wallet"
-            body="Check your connection and try again."
+            body={problem}
           >
             <Button label="Try again" onPress={handleRefresh} loading={isRefreshing} />
           </Message>

@@ -6,6 +6,7 @@ import { rememberMe } from '../services/me';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import { authApi } from '../services/api';
+import { inWords } from '../utils/showError';
 import notificationService from '../services/notification.service';
 import { openLink, PRIVACY_URL, TERMS_URL } from '../utils/links';
 import { Button, Field, FormError } from '../components/ui';
@@ -77,10 +78,7 @@ export default function RegisterScreen({ navigation }: Props) {
         routes: [{ name: 'VerifyEmail', params: { email: response.user.email || email.trim() } }],
       });
     } catch (error: any) {
-      setError(
-        error.response?.data?.message ||
-          "Can't reach PinGig. Check your connection and try again.",
-      );
+      setError(inWords(error));
     } finally {
       setLoading(false);
     }

@@ -108,6 +108,15 @@ export class Phone {
       if (gig) gigFor.set(response.data.paymentIntentClientSecret, gig);
       return response;
     });
+    // FLOW_LATE_MS=300 finds tests that only pass because the server is on the same machine
+    const late = Number(process.env.FLOW_LATE_MS ?? 0);
+    if (late) {
+      const wait = () => sleep(late * (0.5 + Math.random()));
+      api.interceptors.response.use(
+        (response) => wait().then(() => response),
+        (error) => wait().then(() => Promise.reject(error)),
+      );
+    }
     device.onPaid = (secret) => {
       const orderId = gigFor.get(secret);
       device.lastPayment = secret.replace('_secret_fake', '');

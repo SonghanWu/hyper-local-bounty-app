@@ -168,6 +168,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         await this.safetyService.mailUnsentReports();
       }),
       this.oneAtATime('Delayed mails', () => this.retryOrderMails()),
+      this.oneAtATime('Push receipts', () => this.notificationsService.readReceipts()),
       // By itself, so that a slow model doesn't hold up anyone's money
       this.oneAtATime('Dispute review', async () => {
         await this.settleDisputes();
@@ -1045,10 +1046,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
-  private async applyPaymentIssue({ kind, paymentIntentId, disputeId, disputedCents, refundedCents }: PaymentIssue): Promise<void> {
+  private async applyPaymentIssue({ kind, paymentIntentId, disputeId, disputedCents, inquiry, refundedCents }: PaymentIssue): Promise<void> {
     const updates: OrderUpdate[] = [];
     let mail: string | null = null;
     let found: Order | null = null;
+    let lateWin = false;
     await this.dataSource.transaction(async (manager) => {
       const order = await manager
         .createQueryBuilder(Order, 'o')
@@ -1086,7 +1088,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       };
 
       // Stripe can repeat events and send them out of order
-      if (disputeId && order.closedDisputeIds.includes(disputeId)) return;
+      if (disputeId && order.closedDisputeIds.includes(disputeId)) {
+        // Banks can change a lost one to won, weeks or months later
+        lateWin = kind === 'chargeback_won' && !!order.bankReturnedAt;
+        return;
+      }
       const known = order.openDisputeIds.includes(disputeId) || (!!order.chargebackAt && !order.openDisputeIds.length);
       if (disputeId && kind === 'chargeback_lost' && !known) {
         // Fails the webhook, so Stripe sends it again after the opening
@@ -1145,6 +1151,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             mail = 'The bank opened a chargeback on a payment that is no longer held. If it was refunded, answer it in the Stripe dashboard with the refund as evidence.';
           } else {
             mail = "The bank opened a chargeback after the helper's money had already left Stripe. Answer it in the Stripe dashboard before its deadline.";
+          }
+          if (inquiry) {
+            mail += ' So far this is only a question from the bank (an inquiry): it has not taken any money. Without an answer it can become a chargeback. A full refund also ends it.';
           }
           break;
         case 'chargeback_won':
@@ -1310,6 +1319,13 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     if (!found) {
       this.logger.warn(`Payment issue ${kind} for unknown payment ${paymentIntentId}`);
       return;
+    }
+    if (lateWin) {
+      await this.reportOnce(
+        found.id,
+        'The bank changed its mind about a lost chargeback',
+        `A chargeback for "${found.title}" ($${found.rewardAmount}) that was lost earlier is now marked as won in Stripe, so PinGig may have the money back. The app changes nothing by itself. Look at the payment in the Stripe dashboard and decide whether to pay the helper for work already done.\n\nStripe payment: ${paymentIntentId}`,
+      );
     }
     updates.forEach((update) => this.notifyOrderUpdate(update, { email: true }));
     if (mail) {

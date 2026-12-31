@@ -30,7 +30,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
           cache-dependency-path: backend/package-lock.json
 
@@ -66,7 +66,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
           cache-dependency-path: mobile/package-lock.json
 
@@ -97,7 +97,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
           cache-dependency-path: |
             backend/package-lock.json
@@ -147,7 +147,7 @@ jobs:
       - name: Setup Node.js
         uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          node-version: '24'
           cache: 'npm'
           cache-dependency-path: backend/package-lock.json
 
@@ -155,9 +155,9 @@ jobs:
         working-directory: backend
         run: npm ci --legacy-peer-deps
 
-      - name: Build backend
-        working-directory: backend
-        run: npm run build
+      # The tests below talk to the very image that a deploy would run
+      - name: Build the image
+        run: docker build -t pingig-app ./backend
 
       - name: Start PostgreSQL and Redis
         working-directory: backend
@@ -171,35 +171,37 @@ jobs:
           echo "Waiting for Redis..."
           until docker exec bounty-redis redis-cli ping; do sleep 2; done
 
+      # Existing tests register @test.com users and post orders right away, so they
+      # are verified by themselves. Ignored when NODE_ENV=production.
+      - name: Settings of the server
+        run: |
+          cat > server.env <<EOF
+          PAYMENTS_MODE=$PAYMENTS_MODE
+          STRIPE_FAKE=$STRIPE_FAKE
+          AI_DISPUTES=$AI_DISPUTES
+          CANCEL_SWEEP_SECONDS=$CANCEL_SWEEP_SECONDS
+          DB_HOST=localhost
+          DB_PORT=5432
+          DB_USERNAME=bounty_user
+          DB_PASSWORD=bounty_password
+          DB_DATABASE=bounty_db
+          REDIS_HOST=localhost
+          REDIS_PORT=6379
+          JWT_SECRET=ci-test-secret-do-not-use-in-prod
+          NODE_ENV=development
+          PORT=3000
+          MAIL_DRIVER=log
+          TEST_AUTO_VERIFY_DOMAIN=test.com
+          EOF
+
+      # The command of the migration task in the deploy job
       - name: Run database migrations
-        working-directory: backend
-        env:
-          DB_HOST: localhost
-          DB_PORT: 5432
-          DB_USERNAME: bounty_user
-          DB_PASSWORD: bounty_password
-          DB_DATABASE: bounty_db
-          NODE_ENV: development
-        run: npm run migration:run
+        run: |
+          docker run --rm --network host --env-file server.env pingig-app \
+            node node_modules/.bin/typeorm migration:run -d dist/config/typeorm.config.js
 
       - name: Start backend server
-        working-directory: backend
-        env:
-          DB_HOST: localhost
-          DB_PORT: 5432
-          DB_USERNAME: bounty_user
-          DB_PASSWORD: bounty_password
-          DB_DATABASE: bounty_db
-          REDIS_HOST: localhost
-          REDIS_PORT: 6379
-          JWT_SECRET: ci-test-secret-do-not-use-in-prod
-          NODE_ENV: development
-          PORT: 3000
-          MAIL_DRIVER: log
-          # Existing tests register @test.com users and post orders right away;
-          # auto-verify them. Ignored when NODE_ENV=production.
-          TEST_AUTO_VERIFY_DOMAIN: test.com
-        run: node dist/main.js &
+        run: docker run -d --name pingig --network host --env-file server.env pingig-app
 
       - name: Wait for backend to be ready
         run: |
@@ -212,6 +214,7 @@ jobs:
             sleep 3
           done
           echo "Backend failed to start"
+          docker logs pingig
           exit 1
 
       - name: Install test dependencies
@@ -228,6 +231,12 @@ jobs:
         run: |
           node tests/test-stripe-payments.js
           node tests/test-security-edge-cases.js
+
+      # As a deploy does: it must finish and leave by itself, not be killed
+      - name: Stop the server
+        run: |
+          docker stop --time 30 pingig
+          test "$(docker inspect pingig --format '{{.State.ExitCode}}')" = 0
 
   # ── CD: Build → Migrate → Deploy ─────────────────────────────────────
   deploy:

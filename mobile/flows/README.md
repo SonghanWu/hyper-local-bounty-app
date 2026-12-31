@@ -11,6 +11,7 @@ npx jest -c jest.flows.config.js cancel           # one file, without rebuilding
 SEEDS=7,8,9 STEPS=600 npx jest -c jest.flows.config.js random   # other random walks
 SEEDS=7,8,9 STEPS=40 npx jest -c jest.flows.config.js model-days   # other random days
 SEEDS=7,8,9 STEPS=200 npx jest -c jest.flows.config.js neighbourhood   # five people, SHRINK=1 to cut a failure down
+FLOW_LATE_MS=300 npx jest -c jest.flows.config.js wallet   # every answer 150 to 450 ms late; tests that count requests may fail this way
 ROUNDS=20 npx jest -c jest.flows.config.js lifecycle            # more gigs in a row
 ```
 
