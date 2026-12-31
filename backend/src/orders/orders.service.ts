@@ -37,6 +37,7 @@ import { User } from '../users/user.entity';
 import { DemoGroup, demoGroupOf, demoGroupOfOrder } from './review-demo';
 import { MonthlyPayout } from './monthly-payout.entity';
 import { atMost } from '../common/at-most';
+import { allTold, beforeLeaving } from '../common/before-leaving';
 import { surely } from '../common/surely';
 import { choiceSetting, numberSetting } from '../common/settings';
 import {
@@ -137,7 +138,6 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /** The next sweep goes on after it, so that nobody waits behind addresses that are always refused. */
   private lastMailTried = 0;
   /** Pushes and payout news on their way, waited for before the process leaves. */
-  private readonly telling = new Set<Promise<void>>();
   /** Month (YYYY-MM) whose helper payouts this server finished without errors. */
   private payoutsDoneFor: string | null = null;
   /** Settles disputes automatically when configured (see makeDisputeJudge). */
@@ -159,11 +159,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   ) {
     // A Stripe-paid order becomes visible only once the payment succeeds,
     // so that is when nearby helpers get notified.
-    this.paymentsService.onOrderPaid = (order) => this.notifyNearbyHelpers(order);
+    this.paymentsService.onOrderPaid = (order) => beforeLeaving(this.notifyNearbyHelpers(order));
     this.paymentsService.onPaymentIssue = (issue) => this.handlePaymentIssue(issue);
     // By mail only: whoever still has the app open is told on the screen
     this.paymentsService.onLateRefund = (order) =>
-      void this.mailUpdate({
+      void beforeLeaving(this.mailUpdate({
         to: order.requesterId,
         payload: {
           orderId: order.id,
@@ -171,7 +171,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           status: 'CANCELLED',
           message: `Your card was charged for "${order.title}" just as you cancelled it, so the full $${Number(order.rewardAmount).toFixed(2)} is on its way back to your card. Banks take a few days to show it.`,
         },
-      });
+      }));
     this.paymentsService.onLateRefundRefused = (orderId, error) =>
       this.reportOnce(
         orderId,
@@ -179,18 +179,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         `The requester's card was charged after they had cancelled, and Stripe refuses the refund: ${error.message}\n\nStripe repeats the event for a few days, and PinGig tries again each time. If it is still not refunded after that, refund it in the Stripe dashboard.`,
       );
     this.paymentsService.onPayoutSent = (helper, cents, key) =>
-      this.waitForBeforeLeaving(this.tellOfPayout(helper, cents, key));
+      beforeLeaving(this.tellOfPayout(helper, cents, key));
     this.paymentsService.onPayoutReturned = (account, payout) => this.handlePayoutReturned(account, payout);
-    this.paymentsService.onPayoutsOff = (helper, cents, month) => this.tellOfPayoutsOff(helper, cents, month);
-    this.paymentsService.onAccountGone = (helper, account, found) => this.tellOfGoneAccount(helper, account, found);
-    this.paymentsService.onTransfersOff = (helper, account) => this.tellOfTransfersOff(helper, account);
-  }
-
-  private waitForBeforeLeaving(telling: Promise<void>): Promise<void> {
-    this.telling.add(telling);
-    const done = () => void this.telling.delete(telling);
-    telling.then(done, done);
-    return telling;
+    this.paymentsService.onPayoutsOff = (helper, cents, month) => beforeLeaving(this.tellOfPayoutsOff(helper, cents, month));
+    this.paymentsService.onAccountGone = (helper, account, found) => beforeLeaving(this.tellOfGoneAccount(helper, account, found));
+    this.paymentsService.onTransfersOff = (helper, account) => beforeLeaving(this.tellOfTransfersOff(helper, account));
   }
 
   onApplicationBootstrap() {
@@ -421,10 +414,15 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     this.noPayoutsFrom = Date.now() + PAYOUTS_WHILE_STOPPING_MS;
     await this.running.get('Order deadlines');
     // Nobody tells them again, so their mails leave before the process does
-    await atMost(STOP_WAIT_MS, Promise.allSettled(this.telling));
+    await allTold(STOP_WAIT_MS);
     await atMost(STOP_WAIT_MS, this.running.get('Dispute review') ?? Promise.resolve());
     // The model still hasn't answered: another server may ask it again right away
     if (this.reviewing) await this.ordersRepository.update(this.reviewing, { aiClaimedAt: null });
+  }
+
+  /** Again once the last request is answered, and before the database closes. */
+  async onApplicationShutdown() {
+    await allTold(STOP_WAIT_MS);
   }
 
   private async notifyNearbyHelpers(order: Order, droppedBy?: string): Promise<void> {
@@ -2323,7 +2321,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         orderId: update.payload.orderId,
       })
       .catch((error) => this.logger.error(`Order update push failed: ${error.message}`));
-    await this.waitForBeforeLeaving(Promise.all([push, mail]).then(() => undefined));
+    await beforeLeaving(Promise.all([push, mail]).then(() => undefined));
   }
 
   private async mailUpdate(update: OrderUpdate): Promise<void> {

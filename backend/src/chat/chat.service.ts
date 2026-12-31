@@ -1,3 +1,4 @@
+import { beforeLeaving } from '../common/before-leaving';
 import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Not, Repository } from 'typeorm';
@@ -102,7 +103,7 @@ export class ChatService {
         await tx.insert(ChatMessage, created);
         return created;
       });
-      void this.tellReader(order, senderId, otherUserId);
+      void beforeLeaving(this.tellReader(order, senderId, otherUserId));
       return chatMessage;
     } catch (error) {
       if (error.code !== '23505') throw error;
