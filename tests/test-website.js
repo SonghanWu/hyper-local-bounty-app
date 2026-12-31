@@ -244,11 +244,11 @@ for (const [say, times] of [['', 1], [' with large text', 1.6]]) {
 
 look('the links within the home page bring their heading into view', async ({ browser, base }) => {
   const tab = await open(browser, base, '/', 1100, []);
-  for (const anchor of ['#how', '#features', '#tech', '#roadmap', '#contact']) {
+  for (const anchor of ['#how', '#money', '#stamps', '#questions', '#contact']) {
     await tab.click(`nav a[href="${anchor}"]`);
     await tab.waitForFunction(
       (id) => {
-        const heading = document.querySelector(`${id} h2, ${id} .section-title`);
+        const heading = document.querySelector(`${id} h2`);
         const bar = document.querySelector('nav').getBoundingClientRect().bottom;
         const { top, bottom } = heading.getBoundingClientRect();
         return top >= bar && bottom <= innerHeight;
@@ -257,6 +257,21 @@ look('the links within the home page bring their heading into view', async ({ br
       { timeout: 10_000 },
     );
   }
+  await tab.close();
+});
+
+test('the home page works out the helper\'s share with the fee the server takes', () => {
+  assert.equal(Number(source('index.html').match(/const FEE = ([\d.]+)/)[1]) * 100, FEE);
+  assert.match(source('index.html'), new RegExp(`min="${MIN}" max="${MAX}"`));
+});
+
+look('tapping a coin on the street shows that gig, and the slider the helper\'s share', async ({ browser, base }) => {
+  const tab = await open(browser, base, '/', 1100, []);
+  await tab.click('.pin[data-reward="60"]');
+  assert.equal(await tab.textContent('#gigTitle'), 'Carry a couch up two floors');
+  assert.equal(await tab.textContent('#gigCut'), `$${(60 * (1 - FEE / 100)).toFixed(2)}`);
+  await tab.fill('#reward', '100');
+  assert.equal(await tab.textContent('#helperGets'), `$${(100 - FEE).toFixed(2)}`);
   await tab.close();
 });
 
@@ -276,7 +291,7 @@ function serve() {
     const file = fileFor(new URL(request.url, 'http://site').pathname);
     // Browsers ask for an icon by themselves
     if (!file) return response.writeHead(request.url === '/favicon.ico' ? 204 : 404).end();
-    const type = file.endsWith('.png') ? 'image/png' : 'text/html; charset=utf-8';
+    const type = { '.png': 'image/png', '.css': 'text/css', '.woff2': 'font/woff2' }[path.extname(file)] ?? 'text/html; charset=utf-8';
     response.writeHead(200, { 'Content-Type': type }).end(fs.readFileSync(file));
   });
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
