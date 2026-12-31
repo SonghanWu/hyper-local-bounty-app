@@ -176,7 +176,7 @@ describe('Guessing a password or a code', () => {
     expect(taps).toEqual(Array(15).fill(429));
     for (let i = 0; i < 10; i++) seen.push(await ask());
     expect(seen.map((r) => r.status)).toEqual([...Array(10).fill(200), 429]);
-    expect(seen[10].body.message).toMatch(/newest one, or try again tomorrow/);
+    expect(seen[10].body.message).toMatch(/newest one works for 15 minutes/);
     const code = seen[9].body.devVerificationCode;
     expect((await a.http('POST', '/auth/verify-email', { as: user, body: { code } })).status).toBe(200);
   });

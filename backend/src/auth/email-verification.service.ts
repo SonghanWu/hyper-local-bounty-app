@@ -74,7 +74,7 @@ export class EmailVerificationService {
     const address = user.email.toLowerCase();
     if (!(await this.rateLimit.withinDay('verification-mail', address, MAX_MAILS_A_DAY))) {
       throw new HttpException(
-        'We already sent many codes to this address today. Use the newest one, or try again tomorrow.',
+        'We already sent many codes to this address today. The newest one works for 15 minutes. After that, try again tomorrow.',
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
