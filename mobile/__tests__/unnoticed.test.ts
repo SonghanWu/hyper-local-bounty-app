@@ -199,8 +199,8 @@ describe('Behind the screens', () => {
 
   it('stops distance alerts for a gig that was given up on another phone', () => {
     const stop = jest.spyOn(geofencing(), 'stopMonitoring');
-    require('../src/utils/followGig').followMyGigs([], 'ann', ['gig']);
-    expect(stop).toHaveBeenCalledWith('gig');
+    require('../src/utils/followGig').followMyGigs([], 'ann', ['gig'], 1);
+    expect(stop).toHaveBeenCalledWith('gig', 1);
   });
 
   it('measures east and west as well as north and south', () => {

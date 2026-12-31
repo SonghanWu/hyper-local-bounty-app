@@ -29,7 +29,7 @@ jest.mock('../src/services/websocket.service', () => ({
 }));
 jest.mock('../src/services/geofencing.service', () => ({
   __esModule: true,
-  default: { startMonitoring: jest.fn(), stopMonitoring: jest.fn() },
+  default: { startMonitoring: jest.fn(), stopMonitoring: jest.fn(), now: () => 0 },
 }));
 
 const mockApi = api as unknown as { get: jest.Mock; post: jest.Mock; put: jest.Mock };

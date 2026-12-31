@@ -142,14 +142,20 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
 
     /** The other person in this chat, for the report / block menu. */
     let myId = '';
+    // An answer that took longer must not replace a newer one
+    let asked = 0;
+    let shown = 0;
     const findOther = async () => {
+      const request = ++asked;
       try {
         const orderResponse = await api.get(`/orders/${orderId}`);
         const order = orderResponse.data.order ?? orderResponse.data;
         const other = order.requester?.id === myId ? order.helper : order.requester;
-        if (!closed) setEarlier(order.earlierHelpers ?? []);
-        if (!closed && other?.id) setOtherUser({ id: other.id, name: other.name });
-        if (!closed) setIsOver(order.status === 'CANCELLED');
+        if (closed || request < shown) return;
+        shown = request;
+        setEarlier(order.earlierHelpers ?? []);
+        if (other?.id) setOtherUser({ id: other.id, name: other.name });
+        setIsOver(order.status === 'CANCELLED');
       } catch (e) {
         console.warn('Could not load order for chat menu', e);
       }

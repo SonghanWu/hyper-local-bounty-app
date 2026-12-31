@@ -60,6 +60,7 @@ export default function MyOrdersScreen({ navigation }: Props) {
     const request = ++asked.current;
     try {
       const followed = geofencingService.getMonitoredOrders();
+      const askedAt = geofencingService.now();
       const response = await api.get('/orders/my-orders');
       const { id: userId } = await me();
       if (request < shown.current) return;
@@ -67,7 +68,7 @@ export default function MyOrdersScreen({ navigation }: Props) {
       const orders: Order[] = response.data.orders;
       setCurrentUserId(userId);
       setMyOrders(orders);
-      followMyGigs(orders, userId, followed);
+      followMyGigs(orders, userId, followed, askedAt);
       setFailed(null);
     } catch (error) {
       console.error('Failed to load orders:', error);

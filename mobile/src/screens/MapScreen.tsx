@@ -88,14 +88,17 @@ export default function MapScreen({ navigation }: Props) {
   radiusRef.current = searchRadius;
 
   const unanswered = useRef(0);
+  // An answer that took longer must not replace a newer one
+  const [sent, shown] = [useRef(0), useRef(0)];
   const fetchNearbyOrders = useCallback(async () => {
     const location = searchFrom.current;
     if (!location) return;
     unanswered.current += 1;
+    const request = ++sent.current;
 
     const searched = radiusRef.current;
     // Another distance or place was chosen meanwhile, with its own search
-    const isOutdated = () => searched !== radiusRef.current || location !== searchFrom.current;
+    const isOutdated = () => searched !== radiusRef.current || location !== searchFrom.current || request < shown.current;
     setIsFetchingOrders(true);
     try {
       const response = await api.get('/orders/nearby', {
@@ -106,6 +109,7 @@ export default function MapScreen({ navigation }: Props) {
         },
       });
       if (isOutdated()) return;
+      shown.current = request;
       setFailed(false);
       setHasLoaded(true);
       if (response.data?.success) {

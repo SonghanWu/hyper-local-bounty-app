@@ -11,6 +11,8 @@ interface Fault {
   delayMs?: number;
   /** Answer properly, but not before this: the request is under way until then. */
   until?: Promise<void>;
+  /** The server has worked out its answer. */
+  answered?: () => void;
   times: number;
 }
 
@@ -48,11 +50,19 @@ export class ServerTrouble {
     this.faults.push({ route, times: 1, ...fault });
   }
 
-  /** Do what the next request to this route asks, and keep the answer until release(). */
+  /**
+   * Do what the next request to this route asks, and keep the answer until
+   * release(). Once release.answered(), what it says is settled: whatever
+   * changes from then on isn't in it.
+   */
   hold(route: RegExp) {
-    let release!: () => void;
-    this.on(route, { until: new Promise<void>((resolve) => (release = resolve)) });
-    return () => release();
+    let open!: () => void;
+    let settled = false;
+    this.on(route, {
+      until: new Promise<void>((resolve) => (open = resolve)),
+      answered: () => (settled = true),
+    });
+    return Object.assign(() => open(), { answered: () => settled });
   }
 
   /** A new version is being rolled out: every connection drops, then only 502s for a while. */
@@ -100,6 +110,7 @@ export class ServerTrouble {
         answer.resume();
         return void answer.on('end', () => fail(fault.status!));
       }
+      fault?.answered?.();
       setTimeout(async () => {
         await fault?.until;
         if (response.destroyed) return void answer.resume();

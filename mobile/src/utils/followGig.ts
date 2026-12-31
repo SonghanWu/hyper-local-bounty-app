@@ -12,25 +12,29 @@ interface Gig {
 }
 
 /** Warn about walking away from a gig only while this person still has to be there. */
-export function followGig(gig: Gig, userId: string) {
+export function followGig(gig: Gig, userId: string, askedAt: number) {
   const isRequester = gig.requester?.id === userId;
   const isHelper = gig.helper?.id === userId;
   // Before someone accepts there is nobody to meet
   const isOpen = gig.status === 'ACCEPTED' && (isRequester || isHelper) && !gig.doneAt;
-  if (!isOpen) return geofencingService.stopMonitoring(gig.id);
+  if (!isOpen) return geofencingService.stopMonitoring(gig.id, askedAt);
   geofencingService.startMonitoring(
     gig.id,
     { latitude: Number(gig.latitude), longitude: Number(gig.longitude) },
     gig.title,
     500,
+    askedAt,
   );
 }
 
-/** `followed`: the gigs followed when this list of all their gigs was asked for. */
-export function followMyGigs(gigs: Gig[], userId: string, followed: string[]) {
-  gigs.forEach((gig) => followGig(gig, userId));
+/**
+ * `askedAt`: geofencingService.now() when this list of all their gigs was asked
+ * for. `followed`: the gigs followed then.
+ */
+export function followMyGigs(gigs: Gig[], userId: string, followed: string[], askedAt: number) {
+  gigs.forEach((gig) => followGig(gig, userId, askedAt));
   // Some may have gone to someone else while the phone was offline
   for (const id of followed) {
-    if (!gigs.some((gig) => gig.id === id)) geofencingService.stopMonitoring(id);
+    if (!gigs.some((gig) => gig.id === id)) geofencingService.stopMonitoring(id, askedAt);
   }
 }

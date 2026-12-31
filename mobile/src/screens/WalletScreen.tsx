@@ -156,22 +156,19 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
         api.get('/wallet/transactions?limit=50'),
       ]);
 
-      if (balanceResponse.data.success) {
-        setBalance(balanceResponse.data.balance);
-      }
-
       // Not knowing is no reason to show the practice balance
       const config = await getPaymentsConfig();
       setRealMoney(config.enabled);
       if (config.enabled) {
         const status = await getPayoutStatus().catch(() => null);
-        if (status) setPayouts(status);
         const [orders, { id }] = await Promise.all([
           api.get('/orders/my-orders'),
           me(),
         ]);
         if (isOld()) return;
         shown.current = request;
+        // All at once: what is shown is never newer than `shown` says
+        if (status) setPayouts(status);
         setTransactions(
           paymentsFromOrders(orders.data.orders, id, config.platformFeePercentage),
         );
@@ -181,6 +178,9 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
 
       if (isOld()) return;
       shown.current = request;
+      if (balanceResponse.data.success) {
+        setBalance(balanceResponse.data.balance);
+      }
       if (transactionsResponse.data.success) {
         // Filter out any invalid transactions and platform fees (internal records)
         const validTransactions = (transactionsResponse.data.transactions || []).filter(

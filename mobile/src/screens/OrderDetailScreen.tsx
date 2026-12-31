@@ -103,6 +103,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     clearTimeout(retry.current);
     const request = ++asked.current;
     setIsLoading(true);
+    const askedAt = geofencingService.now();
     try {
       const response = await api.get(`/orders/${orderId}`);
       const { id: userId } = await me();
@@ -114,7 +115,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         setOrder(response.data.order);
         loadedId.current = orderId;
         // It may have been ended by the other person, or by the 48-hour timeout
-        followGig(response.data.order, userId);
+        followGig(response.data.order, userId, askedAt);
         // Paid on this phone, and the server will hear of it any moment
         if (response.data.order.paymentStatus === 'REQUIRES_PAYMENT' && isConfirming(orderId) && onScreen.current) {
           retry.current = setTimeout(() => loadOrderDetail({ quietly: true }), RETRY_MS);
