@@ -271,7 +271,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
           onPress: async () => {
             setProcessingId(orderId);
             try {
-              const response = await api.post(`/orders/${orderId}/complete`);
+              // Who they are saying yes to
+              const response = await api.post(`/orders/${orderId}/complete`, { helperId: order.helper?.id });
               if (response.data.success) {
                 // Stop geofencing monitoring
                 geofencingService.stopMonitoring(orderId);
@@ -769,7 +770,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         gigId={order.id}
         initial={order}
         rewardLocked={isPaidOrder}
-        note={order.status === 'CANCELLED' ? 'Saving opens this gig again for helpers.' : undefined}
+        // It may have ended for good while the sheet was open
+        note={order.status === 'CANCELLED' && canEdit ? 'Saving opens this gig again for helpers.' : undefined}
         onSubmit={handleEditOrder}
         onClose={() => setShowEditForm(false)}
       />

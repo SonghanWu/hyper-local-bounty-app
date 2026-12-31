@@ -812,8 +812,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return updatedOrder;
   }
 
-  async completeOrder(orderId: string, userId: string): Promise<Order> {
-    const order = await this.confirmAndPay(orderId, userId);
+  async completeOrder(orderId: string, userId: string, seenHelperId?: string): Promise<Order> {
+    const order = await this.confirmAndPay(orderId, userId, seenHelperId);
     this.notifyOrderUpdate({
       to: order.helperId,
       payload: {
@@ -826,7 +826,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return order;
   }
 
-  private async confirmAndPay(orderId: string, userId: string): Promise<Order> {
+  private async confirmAndPay(orderId: string, userId: string, seenHelperId?: string): Promise<Order> {
     // Lock the order row so two concurrent "complete" requests cannot both
     // pay the helper, and do the payment and the status change in ONE DB
     // transaction so money never moves without the order being COMPLETED.
@@ -847,6 +847,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
               ? 'This gig was cancelled.'
               : 'Nobody has accepted this gig yet.',
         );
+      }
+
+      // The helper dropped out and another took it while the question was up. Older apps don't say
+      if (seenHelperId !== undefined && seenHelperId !== order.helperId) {
+        throw new BadRequestException('Someone else is helping with this gig now. See who it is before you confirm.');
       }
 
       await this.payHelper(manager, order);

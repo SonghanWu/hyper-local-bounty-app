@@ -143,7 +143,7 @@ describe('Actions', () => {
     fireEvent.press(screen.getByText("Confirm it's done"));
     expect(mockApi.post).not.toHaveBeenCalled();
     await answerAlert('Complete');
-    expect(mockApi.post).toHaveBeenCalledWith('/orders/o1/complete');
+    expect(mockApi.post).toHaveBeenCalledWith('/orders/o1/complete', { helperId: 'ben' });
   });
 
   it('offers payout setup when a helper has none', async () => {
