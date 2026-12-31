@@ -11,10 +11,13 @@ import { Repository } from 'typeorm';
 import { createHash, randomInt, timingSafeEqual } from 'crypto';
 import { User } from '../users/user.entity';
 import { MailService } from '../mail/mail.service';
+import { RateLimitService } from '../redis/rate-limit.service';
 
 const CODE_TTL_MS = 15 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 60 * 1000;
 const MAX_ATTEMPTS = 5;
+/** Codes one address is mailed in a day: anyone can sign up with somebody else's */
+const MAX_MAILS_A_DAY = 10;
 
 /**
  * 6-digit email verification codes. Only a hash of the code is stored; a code
@@ -29,6 +32,7 @@ export class EmailVerificationService {
   constructor(
     @InjectRepository(User) private usersRepository: Repository<User>,
     private mailService: MailService,
+    private rateLimit: RateLimitService,
     config: ConfigService,
   ) {
     const isProd = config.get<string>('NODE_ENV') === 'production';
@@ -66,6 +70,14 @@ export class EmailVerificationService {
     if (!user.email) {
       throw new BadRequestException('No email address on this account');
     }
+    // Before the new code replaces the one they were mailed last
+    const address = user.email.toLowerCase();
+    if (!(await this.rateLimit.withinDay('verification-mail', address, MAX_MAILS_A_DAY))) {
+      throw new HttpException(
+        'We already sent many codes to this address today. Use the newest one, or try again tomorrow.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
     const now = Date.now();
     const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
     // The cooldown check and the write are one statement, so parallel
@@ -87,6 +99,7 @@ export class EmailVerificationService {
       );
     }
     if (!(await claim.execute()).affected) {
+      await this.rateLimit.giveBack('verification-mail', address);
       throw new HttpException(
         'Please wait a minute before requesting another code',
         HttpStatus.TOO_MANY_REQUESTS,
@@ -101,7 +114,8 @@ export class EmailVerificationService {
           `It expires in 15 minutes.\n\nIf you didn't sign up for PinGig, you can ignore this email.`,
       );
     } catch (error) {
-      // Nothing was sent, so there is nothing to wait for
+      // Nothing was sent, so there is nothing to wait for or to count
+      await this.rateLimit.giveBack('verification-mail', address);
       await this.usersRepository.update(user.id, { emailVerificationSentAt: null });
       throw error;
     }

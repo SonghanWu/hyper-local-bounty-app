@@ -144,6 +144,43 @@ describe('Guessing a password or a code', () => {
     expect((await verify(sent)).status).toBe(400);
   });
 
+  it('stops guesses at one account from many addresses, but not its owner at home', async () => {
+    const [{ email }, home] = [await signUp(), address()];
+    expect((await login(home, email)).status).toBe(201);
+    const seen: number[] = [];
+    for (let i = 0; i < 11; i++) seen.push(...(await wrongTries(address(), email)));
+    expect([count(seen, 401), count(seen, 429)]).toEqual([100, 10]);
+    // Even the right password doesn't tell a stranger anything now
+    expect((await login(address(), email)).status).toBe(429);
+    expect((await login(home, email, 'Wrong123pass')).status).toBe(401);
+    expect((await login(home, email)).status).toBe(201);
+
+    // The owner somewhere new gets in with a mailed code
+    const away = address();
+    expect((await login(away, email)).status).toBe(429);
+    const { body } = await a.http('POST', '/auth/forgot-password', { ip: away, body: { email } });
+    const newPassword = 'Rainy456day';
+    await a.http('POST', '/auth/reset-password', { ip: away, body: { email, code: body.devResetCode, newPassword } });
+    expect((await login(away, email, newPassword)).status).toBe(201);
+  });
+
+  it('mails one address ten codes a day at most, and the newest one keeps working', async () => {
+    const user = await a.user('New', false, { emailVerified: false });
+    const ask = async () => {
+      await a.db.getRepository(User).update(user.id, { emailVerificationSentAt: null });
+      return a.http('POST', '/auth/resend-verification', { as: user, body: {} });
+    };
+    const seen = [await ask()];
+    // Impatient taps are refused for a minute, and don't use the day up
+    const taps = await statuses(15, () => a.http('POST', '/auth/resend-verification', { as: user, body: {} }));
+    expect(taps).toEqual(Array(15).fill(429));
+    for (let i = 0; i < 10; i++) seen.push(await ask());
+    expect(seen.map((r) => r.status)).toEqual([...Array(10).fill(200), 429]);
+    expect(seen[10].body.message).toMatch(/newest one, or try again tomorrow/);
+    const code = seen[9].body.devVerificationCode;
+    expect((await a.http('POST', '/auth/verify-email', { as: user, body: { code } })).status).toBe(200);
+  });
+
   it('lets the owner in right after they reset the password', async () => {
     const [{ email }, ip] = [await signUp(), address()];
     // They forgot it, tried until told to stop, then asked for a code
