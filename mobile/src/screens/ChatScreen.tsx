@@ -13,7 +13,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { openChat } from '../services/open-chat';
 import { ChatOutbox } from '../services/chat-outbox';
 import { currentLogin } from '../services/login';
-import { isLoginExpired } from '../utils/showError';
+import { isLoginExpired, inWords } from '../utils/showError';
 import { Person, showSafetyMenu } from '../utils/safety';
 import { Button, Loading, Message } from '../components/ui';
 import { colors, fonts, radius, type } from '../theme';
@@ -48,7 +48,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
   const [userName, setUserName] = useState<string>('');
   const outbox = useRef<ChatOutbox | null>(null);
   const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState<false | 'unreachable' | 'refused'>(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
   const [draft, setDraft] = useState(chatDrafts.get(orderId) ?? '');
   /** The chat component empties its field once, when it first appears. */
@@ -172,7 +172,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
 
     const initialize = async () => {
       setLoading(true);
-      setFailed(false);
+      setFailed(null);
       appearing.current = true;
       setDraft(chatDrafts.get(orderId) ?? '');
       try {
@@ -251,7 +251,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         console.error('Failed to initialize chat:', error);
         // They dropped out on another phone, or came from an old notification
         const refused = [403, 404].includes(error.response?.status);
-        if (!closed) setFailed(refused ? 'refused' : 'unreachable');
+        if (!closed) setFailed(refused ? 'refused' : inWords(error));
         broken = !refused;
       } finally {
         if (!closed) setLoading(false);
@@ -338,7 +338,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         <Message
           icon="cloud-offline-outline"
           title="Couldn't open this chat"
-          body="Check your connection and try again."
+          body={failed}
         >
           <Button label="Try again" onPress={() => setAttempt((n) => n + 1)} />
         </Message>

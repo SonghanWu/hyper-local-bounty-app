@@ -26,7 +26,7 @@ async function annAndBo(title: string) {
 async function answerOffline(phone: Phone, dialog: string, button: string) {
   link.cut();
   await phone.answer(dialog, button);
-  await phone.sees('Please try again.');
+  await phone.sees(/Can't reach PinGig/);
   // Long enough for whatever the app does next
   for (let i = 0; i < 10; i++) await phone.rest();
   link.restore();

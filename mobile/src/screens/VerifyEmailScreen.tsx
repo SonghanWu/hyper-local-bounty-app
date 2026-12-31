@@ -9,7 +9,7 @@ import { RootStackParamList } from '../navigation/types';
 import api from '../services/api';
 import { Button, Field, FormError } from '../components/ui';
 import { colors, fonts, type } from '../theme';
-import { showError } from '../utils/showError';
+import { inWords, showError } from '../utils/showError';
 import { plainDigits } from '../utils/digits';
 
 interface Props {
@@ -51,7 +51,7 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
       Alert.alert('Email verified', "You're all set.");
       leave();
     } catch (error: any) {
-      setError(error.response?.data?.message || 'Could not verify the code. Please try again.');
+      setError(inWords(error));
     } finally {
       setVerifying(false);
     }

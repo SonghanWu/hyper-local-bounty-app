@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { me } from '../services/me';
 import { TabNavigation } from '../navigation/types';
 import api from '../services/api';
+import { inWords } from '../utils/showError';
 import { formatTimestamp } from '../utils/dateFormatter';
 import { useReload } from '../utils/useReload';
 import { followMyGigs } from '../utils/followGig';
@@ -47,7 +48,7 @@ type TabType = 'posted' | 'helping';
 
 export default function MyOrdersScreen({ navigation }: Props) {
   const [myOrders, setMyOrders] = useState<Order[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [activeTab, setActiveTab] = useState<TabType>('posted');
@@ -67,10 +68,10 @@ export default function MyOrdersScreen({ navigation }: Props) {
       setCurrentUserId(userId);
       setMyOrders(orders);
       followMyGigs(orders, userId, followed);
-      setFailed(false);
+      setFailed(null);
     } catch (error) {
       console.error('Failed to load orders:', error);
-      if (request > shown.current) setFailed(true);
+      if (request > shown.current) setFailed(inWords(error));
     }
     setRefreshing(false);
   }, []);
@@ -87,7 +88,7 @@ export default function MyOrdersScreen({ navigation }: Props) {
         <Message
           icon="cloud-offline-outline"
           title="Couldn't load your gigs"
-          body="Check your connection and try again."
+          body={failed}
         >
           <Button label="Try again" onPress={loadMyOrders} />
         </Message>

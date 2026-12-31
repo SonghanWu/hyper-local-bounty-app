@@ -103,7 +103,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
       }
     } catch (error: any) {
       console.error('Failed to load profile:', error);
-      if (!isLoaded.current && !quietly) Alert.alert("Couldn't load your profile", 'Check your connection and try again.');
+      if (!isLoaded.current && !quietly) showError("Couldn't load your profile", error);
     }
     setIsLoading(false);
   };
@@ -195,7 +195,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
       }
     } catch (error: any) {
       console.error('Failed to update profile:', error);
-      showError('Could not save your changes', error, 'Check your connection and try again.');
+      showError('Could not save your changes', error);
     }
     setIsSaving(false);
   };
@@ -213,7 +213,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
       });
     } catch (error: any) {
       setIsDeleting(false);
-      showError('Could not delete account', error, 'Please try again later.');
+      showError('Could not delete account', error);
       return;
     }
 

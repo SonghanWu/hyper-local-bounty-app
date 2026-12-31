@@ -6,7 +6,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../navigation/types';
 import api from '../services/api';
-import { isAnswerLost } from '../utils/showError';
+import { isAnswerLost, inWords } from '../utils/showError';
 import { Button, Field, FormError } from '../components/ui';
 import { colors, type } from '../theme';
 import { plainDigits } from '../utils/digits';
@@ -34,11 +34,7 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
     try {
       await request();
     } catch (error: any) {
-      const message = error.response?.data?.message;
-      setError(
-        (Array.isArray(message) ? message[0] : message) ||
-          "Can't reach PinGig. Check your connection and try again.",
-      );
+      setError(inWords(error));
     } finally {
       setBusy(false);
     }

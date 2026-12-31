@@ -22,7 +22,7 @@ import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
 import { StreetScene } from '../components/loading/LoadingScene';
 import { Button, Choices, GigRow, Message } from '../components/ui';
 import { colors, fonts, type } from '../theme';
-import { inWords, isAnswerLost, isLoginExpired, showError } from '../utils/showError';
+import { isAnswerLost, isLoginExpired, showError, inWords } from '../utils/showError';
 import { useReload } from '../utils/useReload';
 import { uuid } from '../utils/uuid';
 
@@ -187,7 +187,7 @@ export default function HomeScreen({ navigation }: Props) {
       // They asked for nothing, and the list they are looking at is still of use
       if (search !== latestSearch.current || (quietly && hasList.current)) return;
       hasList.current = false;
-      setLoadError(inWords(error, 'Check your connection and try again.'));
+      setLoadError(inWords(error));
     }
   }, []);
 
@@ -362,7 +362,6 @@ export default function HomeScreen({ navigation }: Props) {
       showError(
         lacksBalance ? 'Insufficient Balance' : 'Could not post your gig',
         error,
-        'Check your connection and try again.',
       );
     }
     setIsPosting(false);
