@@ -161,9 +161,30 @@ export class UsersService {
       where: { id: userId },
       lock: { mode: 'pessimistic_write' },
     });
-    if (!user || user.deletedAt) {
+    if (!user || user.deletedAt || user.suspendedAt) {
       throw new UnauthorizedException();
     }
+  }
+
+  /** No login works any more, and no alerts go to their phone. The team lifts it (scripts/moderate). */
+  async suspend(userId: string): Promise<void> {
+    await this.dataSource.transaction(async (manager) => {
+      const user = await manager.findOneOrFail(User, { where: { id: userId }, lock: { mode: 'pessimistic_write' } });
+      if (user.suspendedAt) return;
+      await manager.update(User, userId, {
+        suspendedAt: new Date(),
+        sessionsValidFrom: User.nextSession(user.sessionsValidFrom),
+        expoPushToken: null,
+        lastLatitude: null,
+        lastLongitude: null,
+        lastLocationUpdatedAt: null,
+      });
+    });
+    this.sessionsEnded.next(userId);
+  }
+
+  async unsuspend(userId: string): Promise<void> {
+    await this.usersRepository.update(userId, { suspendedAt: null });
   }
 
   /**

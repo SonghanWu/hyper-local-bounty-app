@@ -1,0 +1,67 @@
+/**
+ * Act on a report, or on someone who asks by email to be deleted:
+ *
+ *   node dist/scripts/moderate.js remove-gig <orderId>        # cancel, refund, tell those involved
+ *   node dist/scripts/moderate.js suspend <userId|email>      # log out, no way back in, open gigs cancelled
+ *   node dist/scripts/moderate.js unsuspend <userId|email>
+ *   node dist/scripts/moderate.js delete-account <userId|email>
+ *
+ * Refunds real money when Stripe is live. In production, run it as a one-off ECS
+ * task with this command, like the migration task in deploy.yml.
+ */
+import { NestFactory } from '@nestjs/core';
+import { isUUID } from 'class-validator';
+import { AppModule } from '../app.module';
+import { OrdersService } from '../orders/orders.service';
+import { UsersService } from '../users/users.service';
+
+const ACTIONS = ['remove-gig', 'suspend', 'unsuspend', 'delete-account'];
+
+async function main() {
+  const [action, target] = process.argv.slice(2);
+  if (!ACTIONS.includes(action) || !target || (action === 'remove-gig' && !isUUID(target))) {
+    throw new Error('Usage: moderate remove-gig <orderId> | suspend|unsuspend|delete-account <userId|email>');
+  }
+  const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
+  try {
+    const orders = app.get(OrdersService);
+    const users = app.get(UsersService);
+    if (action === 'remove-gig') {
+      const order = await orders.removeGig(target);
+      console.log(`Gig ${order.id}: ${order.status}, payment ${order.paymentStatus}`);
+      return;
+    }
+    const matches = isUUID(target) ? [await users.findById(target)] : await users.findAllByEmail(target);
+    if (matches.length > 1) {
+      throw new Error(`Several accounts have this address, name one by its id: ${matches.map((u) => u.id).join(', ')}`);
+    }
+    const [user] = matches;
+    if (!user || user.deletedAt) throw new Error('No such account');
+    if (action === 'unsuspend') {
+      await users.unsuspend(user.id);
+      console.log(`Account ${user.id} can log in again`);
+    } else if (action === 'delete-account') {
+      await users.deleteAccount(user.id);
+      console.log(`Account ${user.id} deleted`);
+    } else {
+      await users.suspend(user.id);
+      console.log(`Account ${user.id} suspended`);
+      const { removed, failed, taken } = await orders.closeGigsOfSuspended(user.id);
+      for (const id of removed) console.log(`Gig ${id}: cancelled`);
+      for (const { id, title } of taken) {
+        console.log(`Gig ${id} ("${title}") is under way with someone else and goes on. To end it: remove-gig ${id}`);
+      }
+      if (failed.length) throw new Error(`Not cancelled, run the same command again:\n${failed.join('\n')}`);
+    }
+  } finally {
+    await app.close();
+  }
+}
+
+main().then(
+  () => process.exit(0),
+  (error) => {
+    console.error(error.message);
+    process.exit(1);
+  },
+);

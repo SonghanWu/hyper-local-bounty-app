@@ -11,7 +11,7 @@ import { Report } from './report.entity';
 import { UserBlock } from './user-block.entity';
 import { CreateReportDto } from './dto/create-report.dto';
 import { User } from '../users/user.entity';
-import { Order } from '../orders/order.entity';
+import { Order, OrderStatus } from '../orders/order.entity';
 import { ChatMessage } from '../chat/chat-message.entity';
 
 /** How long an identical report counts as the same one */
@@ -107,13 +107,17 @@ export class SafetyService {
         };
         // The gig's poster, unless a message or a person was named
         const about = report.reportedUserId ?? (message ? message.senderId : gig ? gig.requesterId : null);
+        const act = [
+          gig && [OrderStatus.PENDING, OrderStatus.ACCEPTED].includes(gig.status) && `Remove the gig: node dist/scripts/moderate.js remove-gig ${gig.id}`,
+          about && `Suspend the user: node dist/scripts/moderate.js suspend ${about}`,
+        ].filter(Boolean);
         await this.mailService.send(
           process.env.SUPPORT_EMAIL ?? 'team@pin-gig.com',
           `[PinGig] New report: ${report.reason}`,
           `Someone reported content. Review it within 24 hours.\n\n` +
             `Report: ${report.id}\nReason: ${report.reason}\nReported by: ${await who(report.reporterId)}\n` +
             `User: ${await who(about)}\nGig: ${gig ? `${gig.id} ("${gig.title}", ${gig.status.toLowerCase()})` : (report.orderId ?? '-')}\n` +
-            `Message: ${report.messageId ?? '-'}\n\nDetails:\n${report.details ?? '-'}\n\nWhat was reported:\n${report.content ?? '-'}`,
+            `Message: ${report.messageId ?? '-'}\n\nDetails:\n${report.details ?? '-'}\n\nWhat was reported:\n${report.content ?? '-'}\n\n${act.join('\n')}`,
         );
         await manager.update(Report, id, { mailedAt: new Date() });
       });

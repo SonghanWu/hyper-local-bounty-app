@@ -80,6 +80,22 @@ describe('A mail that an outage kept back', () => {
     expect(mailed(ann).join()).not.toContain('within 72 hours');
   });
 
+  it('does not ask to approve an AI agent\'s gig that was paid meanwhile', async () => {
+    const keyId = '3f1a4a52-6c55-4a3e-9a37-0d0a6c1b2f11';
+    const dto = { title: 'Carry boxes', rewardAmount: 20, latitude: 40.8, longitude: -73.9 };
+    mailServer = down;
+    const { id } = await h.orders.createOrder(ann.id, dto, { keyId, name: 'Helper bot', assertAllowed: async () => undefined } as any);
+    await settle();
+    expect((h.orders as any).unsentOrderMails).toHaveLength(1);
+    await h.payments.preparePayment(await h.order(id), ann);
+    const { paymentIntentId } = await h.order(id);
+    await h.webhook('payment_intent.succeeded', { id: paymentIntentId, latest_charge: `ch_${id}`, metadata: { orderId: id } });
+    mailServer = async () => undefined;
+    h.mails.length = 0;
+    await (h.orders as any).retryOrderMails();
+    expect(mailed(ann).join()).not.toContain('pay to approve');
+  });
+
   it('says that it is late, and that less than the 48 hours are left, when it goes out 23 hours later', async () => {
     const order = await h.acceptedOrder(ann, ben);
     await settle();
