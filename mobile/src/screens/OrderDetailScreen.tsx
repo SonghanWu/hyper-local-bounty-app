@@ -439,7 +439,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   if (!order) {
     return (
       <View style={styles.screen}>
-        <Message icon="help-circle-outline" title="Gig not found" body="It may have been removed.">
+        <Message icon="help-circle-outline" title="Gig not found" body="It may have been removed." problem>
           <Button label="Go back" onPress={() => navigation.goBack()} />
         </Message>
       </View>
@@ -669,8 +669,11 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
                   <View style={styles.stepDot} />
                   {i < timeline.length - 1 && <View style={styles.stepLine} />}
                 </View>
-                <Text style={[type.body, styles.fill]}>{step.label}</Text>
-                <Text style={type.small}>{formatTimestamp(step.at!)}</Text>
+                {/* With large text the date goes below, instead of squeezing the words */}
+                <View style={styles.stepText}>
+                  <Text style={type.body}>{step.label}</Text>
+                  <Text style={type.small}>{formatTimestamp(step.at!)}</Text>
+                </View>
               </View>
             ))}
           </View>
@@ -792,8 +795,9 @@ function initialOf(name: string): string {
 function Person({ role, name }: { role: string; name: string }) {
   return (
     <View style={styles.person}>
-      <View style={styles.avatar}>
-        <Text style={styles.initial}>{initialOf(name)}</Text>
+      {/* The name is beside it, and large text must stay inside the circle */}
+      <View style={styles.avatar} accessibilityElementsHidden importantForAccessibility="no-hide-descendants">
+        <Text style={styles.initial} maxFontSizeMultiplier={1.4}>{initialOf(name)}</Text>
       </View>
       <View style={styles.fill}>
         <Text style={type.strong} numberOfLines={1}>
@@ -843,6 +847,14 @@ const styles = StyleSheet.create({
   },
   initial: { fontFamily: fonts.bold, fontSize: 18, lineHeight: 24, color: colors.navy },
   step: { flexDirection: 'row', gap: 12 },
+  stepText: {
+    flex: 1,
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    columnGap: 12,
+  },
   stepTrack: { width: 12, alignItems: 'center' },
   stepDot: { width: 10, height: 10, borderRadius: 5, marginTop: 7, backgroundColor: colors.navy },
   stepLine: {

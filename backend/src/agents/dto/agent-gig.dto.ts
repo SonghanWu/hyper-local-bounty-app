@@ -1,3 +1,4 @@
+import { IsOptional, IsUUID } from 'class-validator';
 import { CreateOrderDto, DESCRIPTION_MAX } from '../../orders/dto/create-order.dto';
 import { CleanText } from '../../common/clean-text.decorator';
 import { AGENT_NOTE } from '../agent-policy';
@@ -14,4 +15,9 @@ export class CreateAgentGigDto extends CreateOrderDto {
 export class AgentMessageDto {
   @CleanText({ min: 1, max: AGENT_MESSAGE_MAX })
   message: string;
+
+  /** Sent again with the same id, it is written once. */
+  @IsOptional()
+  @IsUUID()
+  id?: string;
 }

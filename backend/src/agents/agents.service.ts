@@ -197,9 +197,13 @@ export class AgentsService {
     };
   }
 
-  async sendMessage(agent: AgentKey, id: string, message: string) {
+  async sendMessage(agent: AgentKey, id: string, message: string, messageId?: string) {
     assertAgentMayAsk(message);
     const order = await this.findOwn(agent, id);
+    // Sent again after a lost answer: it is in the chat, whatever happened since
+    if (messageId && (await this.chat.getMessages(id, agent.userId)).some((m) => m.id === messageId)) {
+      return this.getGig(agent, id);
+    }
     if (order.status !== OrderStatus.ACCEPTED) {
       throw new BadRequestException('You can only write to the helper while they work on the gig.');
     }
@@ -227,13 +231,15 @@ export class AgentsService {
           `You sent ${MAX_UNANSWERED_MESSAGES} messages without an answer. The helper is busy: wait until they reply.`,
         );
       }
-      await this.chatGateway.post(id, agent.userId, AGENT_PREFIX + message);
+      await this.chatGateway.post(id, agent.userId, AGENT_PREFIX + message, messageId);
     }));
     return this.getGig(agent, id);
   }
 
   async withdrawGig(agent: AgentKey, id: string) {
     const order = await this.findOwn(agent, id);
+    // Sent again after a lost answer, or the owner was quicker
+    if (order.status === OrderStatus.CANCELLED) return this.describe(order);
     if (gigState(order) !== 'waiting_for_owner_approval') {
       throw new BadRequestException('Only a gig the owner has not paid for can be withdrawn. After that, only they can cancel it.');
     }

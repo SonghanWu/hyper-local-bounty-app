@@ -160,7 +160,10 @@ async function loginExpires(phone: Phone, email: string) {
   await phone.goHome();
   database(`UPDATE users SET "sessionsValidFrom" = now() + interval '2 seconds' WHERE email = $1`, [email]);
   await wait(3_000);
-  await phone.tap('My gigs');
+  // On a slow machine the app may have asked for something, and found out, by itself
+  await phone.tap('My gigs').catch((error) => {
+    if (!phone.lines().includes('New to PinGig?')) throw error;
+  });
   await phone.answer('Please log in again');
   phone.device.dialogs.length = 0;
   await phone.sees('New to PinGig?');

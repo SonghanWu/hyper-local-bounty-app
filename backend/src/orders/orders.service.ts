@@ -201,6 +201,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       this.oneAtATime('Order deadlines', async () => {
         await this.expireCancelRequests();
         await this.payUnansweredOrders();
+        await this.repayOwedHelpers();
         await this.monthlyHelperPayouts();
         await this.retryTeamMails();
         await this.safetyService.mailUnsentReports();
@@ -312,7 +313,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         text: m.message,
       })),
     };
-    const ruling: DisputeRuling = await this.disputeJudge.judge(input);
+    // Asked once: if paying fails, only the payment is tried again
+    const ruling: DisputeRuling = order.aiRuling ?? (await this.disputeJudge.judge(input));
+    if (!order.aiRuling) await this.ordersRepository.update({ id: order.id, chargebackAt: IsNull() }, { aiRuling: ruling });
     if (await this.isSettled(order.id)) return;
     const [winner, loser] =
       ruling.decision === 'refund' ? [order.requesterId, order.helperId] : [order.helperId, order.requesterId];
@@ -1122,6 +1125,56 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /**
+   * A chargeback was won, but the helper could not be paid again then. Tried
+   * until they can; the order lock and Stripe's transfers keep it to once.
+   */
+  async repayOwedHelpers(): Promise<void> {
+    const owed = await this.ordersRepository
+      .createQueryBuilder('o')
+      .where('o."stripeTransferReversalId" IS NOT NULL AND o."chargebackAt" IS NULL')
+      .andWhere(`EXISTS (SELECT 1 FROM team_notices n WHERE n.key = 'repay ' || o.id)`)
+      .getMany();
+    for (const { id } of owed) {
+      if (this.isStopping) return;
+      try {
+        const updates: OrderUpdate[] = [];
+        await this.moneySurely(async (manager) => {
+          updates.length = 0;
+          const order = await this.lockOrder(manager, id);
+          if (order.chargebackAt || !order.stripeTransferReversalId) return;
+          await this.forgetRepayment(manager, id);
+          // Lost after all, on a second look by the bank: they have heard
+          if (order.bankReturnedAt) return;
+          const tell = (status: string, message: string) =>
+            updates.push({ to: order.helperId, payload: { orderId: id, title: order.title, status, message } });
+          let news: string;
+          if (
+            !(await this.paymentsService.helperWasRepaid(order)) &&
+            (order.returnedAt || (await this.paymentsService.isRefunded(order)))
+          ) {
+            tell('PAYMENT_LOST', `The requester got the money back, so your payment for "${order.title}" was not returned to your balance. Questions: team@pin-gig.com.`);
+            news = 'The requester has the money back by now, so the helper was not paid again. Decide whether to pay the helper for work already done.';
+          } else {
+            await this.paymentsService.repayHelperAfterReversal(manager, order);
+            await manager.save(Order, order);
+            tell('COMPLETED', `The bank decided for us: your payment for "${order.title}" is back in your balance.`);
+            news = 'The helper can be paid again, and was.';
+          }
+          await this.queueTeamMail(manager, id, `${news}\n\nOrder: ${id} ("${order.title}")\n${await this.people(order, manager)}`);
+        }).catch((error) => this.tellIfHelperCannotBePaid(error));
+        updates.forEach((update) => this.notifyOrderUpdate(update, { email: true }));
+        await this.sendUnsentTeamMail(id);
+      } catch (error) {
+        this.logger.error(`Paying the helper of order ${id} again failed, will retry: ${error.message}`);
+      }
+    }
+  }
+
+  private async forgetRepayment(manager: EntityManager, orderId: string): Promise<void> {
+    await manager.query('DELETE FROM team_notices WHERE key = $1', [`repay ${orderId}`]);
+  }
+
+  /**
    * Chargebacks and refunds made outside the app. A chargeback freezes the
    * money (PaymentsService refuses to move it) until the bank decides.
    */
@@ -1150,6 +1203,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     let mail: string | null = null;
     let found: Order | null = null;
     let lateWin = false;
+    let cannotRepay: HelperCannotBePaid | null = null;
     await surely(this.dataSource, async (manager) => {
       const order = await manager
         .createQueryBuilder(Order, 'o')
@@ -1174,6 +1228,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       const tell = (to: string | null, status: string, message: string) => {
         if (to) updates.push({ to, payload: { orderId: order.id, title: order.title, status, message } });
       };
+      if (lostAnswer) {
+        // Neither has heard: their try ended in an error
+        tell(order.helperId, 'COMPLETED', `"${order.title}" was confirmed and you were paid.`);
+        tell(order.requesterId, 'COMPLETED', `"${order.title}" is completed and your helper was paid. Your bank is now reviewing the payment. Questions: team@pin-gig.com.`);
+      }
       const close = (message: string) => {
         order.paymentStatus = OrderPaymentStatus.REFUNDED;
         if (!open) {
@@ -1212,6 +1271,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             break;
           }
           order.chargebackAt = new Date();
+          // A dispute is looked at afresh once the bank is done
+          order.aiRuling = null;
           if (order.status === OrderStatus.PENDING) {
             order.status = OrderStatus.CANCELLED;
             tell(
@@ -1318,8 +1379,18 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             break;
           }
           if (order.stripeTransferReversalId) {
-            // An error here fails the webhook, so Stripe retries it.
-            await this.paymentsService.repayHelperAfterReversal(manager, order);
+            try {
+              // Any other error fails the webhook, so Stripe retries it.
+              await this.paymentsService.repayHelperAfterReversal(manager, order);
+            } catch (error) {
+              if (!(error instanceof HelperCannotBePaid)) throw error;
+              // Stripe gives up after a few days, so the sweep takes it from here
+              cannotRepay = error;
+              await this.claimNotice(manager, `repay ${order.id}`);
+              mail = "The chargeback was closed in our favor, but the helper's Stripe account can't be sent money, so they are not paid again yet. PinGig keeps trying and pays them as soon as it can: don't pay them by hand.";
+              break;
+            }
+            await this.forgetRepayment(manager, order.id);
             tell(order.helperId, 'COMPLETED', `The bank decided for us: your payment for "${order.title}" is back in your balance.`);
             mail = 'The chargeback was closed in our favor and the helper was paid again.';
             break;
@@ -1434,6 +1505,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       );
     }
     updates.forEach((update) => this.notifyOrderUpdate(update, { email: true }));
+    if (cannotRepay) await this.paymentsService.tellCannotBePaid(cannotRepay);
     if (mail) {
       this.logger.warn(`PAYMENT_ISSUE ${kind} order=${found.id}`);
       const { id } = found;
@@ -2048,7 +2120,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       throw new BadRequestException('This gig has no open dispute');
     }
     if (outcome === 'payout') {
-      await this.confirmAndPay(orderId, order.requesterId);
+      // Whoever is on it now: there is no screen here that could show an earlier helper
+      await this.confirmAndPay(orderId, order.requesterId, order.helperId);
     } else {
       await surely(this.dataSource, async (manager) => {
         const locked = await this.lockOrder(manager, orderId);

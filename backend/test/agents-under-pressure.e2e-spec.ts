@@ -209,6 +209,32 @@ describe('after payment', () => {
     expect(JSON.stringify(await look(key, id))).not.toContain(helper.id);
   });
 
+  it('writes once when the agent sends again after a lost answer', async () => {
+    const { key, helper, id } = await taken();
+    const again = (messageId: string) =>
+      h.http('POST', `/agent/gigs/${id}/messages`, { token: key, body: { message: 'Hello?', id: messageId } });
+    const first = randomUUID();
+    for (let i = 0; i < 4; i++) expect((await again(first)).status).toBe(200);
+    expect((await look(key, id)).messages).toHaveLength(1);
+    // Also when it was the last one allowed, and after the gig moved on
+    const third = randomUUID();
+    for (const next of [randomUUID(), third]) expect((await again(next)).status).toBe(200);
+    expect((await again(third)).status).toBe(200);
+    await h.orders.markDone(id, helper.id);
+    await h.orders.completeOrder(id, (await h.order(id)).requesterId);
+    expect((await again(third)).status).toBe(200);
+    expect((await look(key, id)).messages).toHaveLength(3);
+  });
+
+  it('answers a withdrawal sent again as done, not as a gig that was paid', async () => {
+    const { key } = await setUp();
+    const id = await drafted(key);
+    expect((await withdraw(key, id)).status).toBe(200);
+    const again = await withdraw(key, id);
+    expect(again.status).toBe(200);
+    expect(again.body.gig.state).toBe('cancelled');
+  });
+
   it('counts the prefix only as who wrote it: a helper typing it stays the helper', async () => {
     const { owner, key, helper, id } = await taken();
     for (let i = 0; i < 3; i++) await write(key, id);
@@ -455,6 +481,15 @@ describe('MCP under pressure', () => {
       expect(status).toBeGreaterThanOrEqual(200);
       expect(status).toBeLessThan(500);
     }
+  });
+
+  it('writes once when message_helper is sent again with its request_id', async () => {
+    const { key, id } = await taken();
+    const { client, call } = await mcp(key);
+    const args = { gig_id: id, message: 'Hello?', request_id: randomUUID() };
+    for (let i = 0; i < 2; i++) expect((await call('message_helper', args)).isError).toBe(false);
+    expect((await look(key, id)).messages).toHaveLength(1);
+    await client.close();
   });
 
   it('refuses a reward the REST API would refuse', async () => {

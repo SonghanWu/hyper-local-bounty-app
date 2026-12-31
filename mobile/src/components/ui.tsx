@@ -131,12 +131,16 @@ export function Field({
   );
 }
 
-/** What went wrong, shown right above the button that caused it. */
-export function FormError({ message }: { message: string | null }) {
-  // VoiceOver doesn't read what appears by itself
+/** VoiceOver doesn't read what appears by itself. Android has accessibilityLiveRegion for that. */
+export function useAnnounce(message: string | false | null | undefined) {
   useEffect(() => {
     if (message && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
   }, [message]);
+}
+
+/** What went wrong, shown right above the button that caused it. */
+export function FormError({ message }: { message: string | null }) {
+  useAnnounce(message);
   if (!message) return null;
   return (
     <View style={styles.formError} accessibilityRole="alert" accessibilityLiveRegion="polite">
@@ -223,6 +227,8 @@ export function Choices<T extends string | number>({
             accessibilityRole="radio"
             accessibilityState={{ checked: selected }}
             onPress={() => onChange(option.value)}
+            // 40 points high, in a frame with 3 to spare
+            hitSlop={{ top: 2, bottom: 2 }}
             style={[styles.choice, selected && styles.choiceSelected]}
           >
             <Text
@@ -246,15 +252,19 @@ export function Message({
   icon,
   title,
   body,
+  problem = false,
   children,
 }: {
   icon: IconName;
   title: string;
   body: string;
+  /** Something went wrong, so it is read out when it appears. */
+  problem?: boolean;
   children?: React.ReactNode;
 }) {
+  useAnnounce(problem && `${title}. ${body}`);
   return (
-    <View style={styles.message}>
+    <View style={styles.message} accessibilityLiveRegion={problem ? 'polite' : 'none'}>
       <View style={styles.messageIcon}>
         <Ionicons name={icon} size={30} color={colors.navy} />
       </View>

@@ -59,9 +59,9 @@ export class AgentGigsController {
   async message(
     @CurrentAgent() agent: AgentKey,
     @Param('id', ParseUUIDPipe) id: string,
-    @Body() { message }: AgentMessageDto,
+    @Body() { message, id: messageId }: AgentMessageDto,
   ) {
-    return { success: true, gig: await this.agents.sendMessage(agent, id, message) };
+    return { success: true, gig: await this.agents.sendMessage(agent, id, message, messageId) };
   }
 
   @Delete(':id')

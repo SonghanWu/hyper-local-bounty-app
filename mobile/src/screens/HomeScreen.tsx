@@ -412,6 +412,7 @@ export default function HomeScreen({ navigation }: Props) {
         <Message
           icon="cloud-offline-outline"
           title="Can't reach PinGig"
+          problem
           body="Check your internet connection and try again."
         >
           <Button label="Try again" onPress={start} />
@@ -424,6 +425,7 @@ export default function HomeScreen({ navigation }: Props) {
         <Message
           icon="location-outline"
           title="Can't find your location"
+          problem
           body="Your phone didn't say where it is. Move near a window or outside, then try again."
         >
           <Button label="Try again" onPress={handleRetryLocation} />
@@ -435,6 +437,7 @@ export default function HomeScreen({ navigation }: Props) {
         <Message
           icon="location-outline"
           title="Turn on location"
+          problem
           body="PinGig needs your location to show gigs near you and to place the ones you post."
         >
           {locationDenied && <Button label="Open Settings" onPress={() => Linking.openSettings()} />}
@@ -444,7 +447,7 @@ export default function HomeScreen({ navigation }: Props) {
     }
     if (loadError) {
       return (
-        <Message icon="cloud-offline-outline" title="Couldn't load gigs" body={loadError}>
+        <Message icon="cloud-offline-outline" title="Couldn't load gigs" problem body={loadError}>
           <Button label="Try again" onPress={() => loadGigs(currentLocation, searchRadius)} />
         </Message>
       );
