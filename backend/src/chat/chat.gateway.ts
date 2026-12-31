@@ -130,7 +130,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
         message: 'Joined chat successfully',
       };
     } catch (error) {
-      console.error('Failed to join chat:', error);
+      console.error('Failed to join chat:', error.message);
       return { error: 'Failed to join chat' };
     }
   }
@@ -160,7 +160,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
         message: 'Left chat successfully',
       };
     } catch (error) {
-      console.error('Failed to leave chat:', error);
+      console.error('Failed to leave chat:', error.message);
       return { error: 'Failed to leave chat' };
     }
   }
@@ -212,7 +212,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
         data: savedMessage,
       };
     } catch (error) {
-      console.error('Failed to send message:', error);
+      console.error('Failed to send message:', error.message);
       return { error: error.message || 'Failed to send message' };
     }
   }
@@ -265,7 +265,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
 
       return { success: true };
     } catch (error) {
-      console.error('Failed to handle typing:', error);
+      console.error('Failed to handle typing:', error.message);
       return { error: 'Failed to handle typing' };
     }
   }

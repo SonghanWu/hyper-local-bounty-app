@@ -43,6 +43,7 @@ const wantsToCancel = (gig: string) =>
   `The requester wants to cancel "${gig}". If you don't respond within 48 hours, it will be cancelled and refunded.`;
 const refunded = (gig: string) => `"${gig}" has been cancelled and the reward refunded`;
 const autoPaid = (gig: string) => `"${gig}" was completed automatically and the helper was paid`;
+const youWerePaid = (gig: string) => `"${gig}" was completed automatically and you were paid`;
 const confirmed = (gig: string) => `"${gig}" was confirmed and you were paid.`;
 const finished = (gig: string) =>
   `Your helper finished "${gig}". Confirm it or report a problem within 72 hours, or the helper is paid automatically.`;
@@ -185,7 +186,8 @@ test('72 hours pass with "Confirm" open on one phone and "Drop out" on the other
   await ben.tap('Cancel gig');
 
   happenedAt(id, 'doneAt', ago(72 * HOUR + 1000));
-  for (const phone of [ann, ben]) expect((await phone.answer('Gig updated')).message).toBe(autoPaid('Rake the leaves'));
+  expect((await ann.answer('Gig updated')).message).toBe(autoPaid('Rake the leaves'));
+  expect((await ben.answer('Gig updated')).message).toBe(youWerePaid('Rake the leaves'));
   await ann.answer('Is the work done?', 'Complete');
   expect((await ann.answer('Could not complete this gig')).message).toBe('This gig is already completed.');
   await ben.answer('Drop out of this gig?', 'Drop out');
@@ -196,7 +198,7 @@ test('72 hours pass with "Confirm" open on one phone and "Drop out" on the other
   expect(moneyOf(id)).toEqual(TO_HELPER);
   await told([
     [ann, [accepted('Rake the leaves'), finished('Rake the leaves'), autoPaid('Rake the leaves')]],
-    [ben, [autoPaid('Rake the leaves')]],
+    [ben, [youWerePaid('Rake the leaves')]],
   ]);
   await wallet(ann, ['Paid: Rake the leaves | −$20.00']);
   await wallet(ben, ['Earned: Rake the leaves | +$17.00']);
@@ -235,7 +237,7 @@ test('asking to cancel and marking it done cross each other, both ways round', a
   happenedAt(first, 'doneAt', ago(72 * HOUR + 1000));
   await told([
     [ann, [accepted('Hang a picture'), finished('Hang a picture'), accepted('Move a sofa'), refunded('Move a sofa'), autoPaid('Hang a picture')]],
-    [ben, [wantsToCancel('Move a sofa'), autoPaid('Hang a picture')]],
+    [ben, [wantsToCancel('Move a sofa'), youWerePaid('Hang a picture')]],
   ]);
   expect(moneyOf(first)).toEqual(TO_HELPER);
   expect(moneyOf(second)).toEqual(TO_REQUESTER);
@@ -429,7 +431,7 @@ test('phones without signal across both deadlines come back to the truth', async
     annsNetwork.cut();
     await ann.goTo('background');
     happenedAt(bike, 'doneAt', ago(72 * HOUR + 1000));
-    expect((await ben.answer('Gig updated')).message).toBe(autoPaid('Oil the bike'));
+    expect((await ben.answer('Gig updated')).message).toBe(youWerePaid('Oil the bike'));
     await shows(ben, 'Completed');
     annsNetwork.restore();
     await ann.goTo('active');
@@ -442,7 +444,7 @@ test('phones without signal across both deadlines come back to the truth', async
     expect(moneyOf(bike)).toEqual(TO_HELPER);
     await told([
       [ann, [accepted('Walk the dog'), refunded('Walk the dog'), accepted('Oil the bike'), finished('Oil the bike'), autoPaid('Oil the bike')]],
-      [ben, [wantsToCancel('Walk the dog'), refunded('Walk the dog'), autoPaid('Oil the bike')]],
+      [ben, [wantsToCancel('Walk the dog'), refunded('Walk the dog'), youWerePaid('Oil the bike')]],
     ]);
     await wallet(ann, ['Paid: Walk the dog | −$20.00', 'Refunded: Walk the dog | +$20.00', 'Paid: Oil the bike | −$20.00']);
     await wallet(ben, ['Earned: Oil the bike | +$17.00']);
@@ -493,7 +495,7 @@ test('two deadlines pass while one looks at the wallet and the other at their gi
   expect(moneyOf(open)).toEqual(STILL_HELD);
   await told([
     [ann, [accepted('Water the plants'), finished('Water the plants'), accepted('Feed the cat'), accepted('Sort the bins'), autoPaid('Water the plants'), refunded('Feed the cat')]],
-    [ben, [wantsToCancel('Feed the cat'), autoPaid('Water the plants'), refunded('Feed the cat')]],
+    [ben, [wantsToCancel('Feed the cat'), youWerePaid('Water the plants'), refunded('Feed the cat')]],
   ]);
   await openMyGig(ben, 'Sort the bins', 'Helping');
   expect(notices(ben)).toEqual([]);

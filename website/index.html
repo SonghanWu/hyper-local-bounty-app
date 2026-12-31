@@ -29,7 +29,7 @@
     .button.quiet:hover { background: #d3e1ed; }
 
     nav { position: sticky; top: 0; z-index: 10; background: #fff; border-bottom: 1px solid var(--line); }
-    nav .wrap { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 68px; }
+    nav .wrap { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 16px; min-height: 68px; }
     nav ul { display: flex; align-items: center; gap: 28px; list-style: none; }
     nav li a { font-weight: 600; font-size: 16px; text-decoration: none; }
     nav li a:not(.button):hover { text-decoration: underline; text-underline-offset: 5px; }
@@ -42,7 +42,7 @@
     .hero p.lead { font-size: clamp(18px, 2vw, 21px); line-height: 1.5; margin: 20px 0 26px; max-width: 520px; }
     .soon { font-size: 15px; margin-top: 14px; }
     .gig { background: #fff; border-radius: 24px; padding: 24px; box-shadow: 0 18px 40px rgba(1, 45, 80, 0.16); }
-    .gig .top { display: flex; justify-content: space-between; align-items: flex-start; gap: 16px; }
+    .gig .top { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: flex-start; gap: 16px; }
     .tag { display: inline-block; background: #fdf3cf; border-radius: 99px; padding: 3px 12px; font-size: 14px; font-weight: 600; margin-bottom: 10px; }
     .gig h2 { font-size: 26px; }
     .gig .detail { margin-top: 6px; }
@@ -52,7 +52,9 @@
       background: var(--gold); color: var(--navy); font-weight: 800; font-size: 19px; line-height: 1;
       box-shadow: inset 0 0 0 4px var(--gold), inset 0 0 0 6px var(--navy);
     }
-    .gig .coin { width: 76px; height: 76px; font-size: 25px; }
+    .pin .coin { letter-spacing: -0.06em; font-size: 17px; }
+    .gig .top > div { flex: 1 1 170px; min-width: 0; }
+    .gig .coin { width: 3.04em; height: 3.04em; font-size: 25px; }
     .street { position: relative; width: 100%; left: 50%; transform: translateX(-50%); aspect-ratio: 1440 / 440; margin-top: 44px; }
     .town { display: block; width: 100%; height: 100%; overflow: visible; }
     .pin {
@@ -129,15 +131,15 @@
 
     @media (max-width: 860px) {
       nav li:not(:last-child) { display: none; }
-      .hero .wrap { grid-template-columns: 1fr; gap: 32px; padding-top: 40px; }
+      .hero .wrap { grid-template-columns: minmax(0, 1fr); gap: 32px; padding-top: 40px; }
       .gig { padding: 20px; }
       .street { margin-top: 84px; }
       section { padding: 72px 0; }
-      .steps, .sum, .ask { grid-template-columns: 1fr; }
+      .steps, .sum, .ask { grid-template-columns: minmax(0, 1fr); }
       .steps { gap: 52px; }
       .sum { gap: 40px; }
       .ask { gap: 24px; }
-      .stamps { grid-template-columns: 1fr 1fr; }
+      .stamps { grid-template-columns: repeat(2, minmax(0, 1fr)); }
     }
     /* Only the middle of the street fits: its three coins, centered */
     @media (max-width: 700px) {
@@ -258,7 +260,7 @@
         <h3>3. Confirm, and it’s paid</h3>
         <dl>
           <dt>You need a hand</dt><dd>Confirm it’s done. If something is wrong, report a problem and the payment stays on hold.</dd>
-          <dt>You have a minute</dt><dd>The reward is yours. No answer from the requester? You’re paid after 72 hours.</dd>
+          <dt>You have a minute</dt><dd>Your share is yours. No answer from the requester? You’re paid after 72 hours.</dd>
         </dl>
       </li>
     </ol>

@@ -150,7 +150,7 @@ export class NotificationsService {
 
       await this.deliver(messages);
     } catch (error) {
-      console.error('Error in sendNewOrderNotification:', error);
+      console.error('Error in sendNewOrderNotification:', error.message);
     }
   }
 
@@ -170,7 +170,7 @@ export class NotificationsService {
     let all = true;
     for (const chunk of this.expo.chunkPushNotifications(messages)) {
       const sent = await this.deliverTogether(chunk).catch((error) => {
-        console.error('Error sending push notifications:', error);
+        console.error('Error sending push notifications:', error.message);
         return false;
       });
       all &&= sent;
@@ -199,7 +199,7 @@ export class NotificationsService {
       // Expo takes all of a request or nothing, so one phone must not cost the others their news
       if (error.statusCode !== 400 || messages.length < 2) throw error;
       for (const part of this.takeApart(messages, error)) {
-        await this.deliverTogether(part).catch((e) => console.error('Error sending push notifications:', e));
+        await this.deliverTogether(part).catch((e) => console.error('Error sending push notifications:', e.message));
       }
       return false;
     }

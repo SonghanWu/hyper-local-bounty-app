@@ -49,6 +49,7 @@ main.page p { margin-bottom: 12px; }
 main.page ul, main.page ol { margin: 8px 0 12px 22px; }
 main.page li { margin-bottom: 8px; }
 main.page a { text-underline-offset: 3px; }
+main.page a.open { display: inline-block; margin-top: 12px; padding: 14px 28px; border-radius: 999px; background: var(--navy); color: #fff; font-weight: 700; text-decoration: none; }
 .pages { color: var(--muted); font-size: 15px; }
 .updated { color: var(--muted); font-size: 15px; }
 footer.page { text-align: center; font-size: 14px; color: var(--muted); padding: 32px 24px; border-top: 1px solid var(--line); }

@@ -34,7 +34,7 @@ describe('Monthly helper payouts', () => {
     gateway.balances.set('acct_big', 6300);
     gateway.balances.set('acct_small', 2499);
 
-    expect(await service.payOutHelpers(new Date('2027-01-01T05:00:00Z'))).toEqual({ paid: 1, failed: 0 });
+    expect(await service.payOutHelpers(new Date('2027-01-01T05:00:00Z'))).toEqual({ paid: 1, failed: 0, errors: [] });
     expect(gateway.payouts).toMatchObject([{ accountId: 'acct_big', amount: 6300 }]);
     expect(gateway.balances.get('acct_small')).toBe(2499);
   });

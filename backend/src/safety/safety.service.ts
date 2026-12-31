@@ -96,12 +96,23 @@ export class SafetyService {
           lock: { mode: 'pessimistic_write', onLocked: 'skip_locked' },
         });
         if (!report) return;
+        const message = report.messageId && (await manager.findOneBy(ChatMessage, { id: report.messageId }));
+        const gig =
+          (report.orderId || message) &&
+          (await manager.findOneBy(Order, { id: report.orderId ?? (message as ChatMessage).orderId }));
+        const who = async (id?: string | null) => {
+          const user = id && (await manager.findOneBy(User, { id }));
+          if (!user) return '-';
+          return user.deletedAt ? `deleted account (${id})` : `${user.name} <${user.email}> (${id})`;
+        };
+        // The gig's poster, unless a message or a person was named
+        const about = report.reportedUserId ?? (message ? message.senderId : gig ? gig.requesterId : null);
         await this.mailService.send(
           process.env.SUPPORT_EMAIL ?? 'team@pin-gig.com',
-          '[PinGig] New report',
+          `[PinGig] New report: ${report.reason}`,
           `Someone reported content. Review it within 24 hours.\n\n` +
-            `Report: ${report.id}\nReason: ${report.reason}\nReported by: ${report.reporterId}\n` +
-            `User: ${report.reportedUserId ?? '-'}\nGig: ${report.orderId ?? '-'}\n` +
+            `Report: ${report.id}\nReason: ${report.reason}\nReported by: ${await who(report.reporterId)}\n` +
+            `User: ${await who(about)}\nGig: ${gig ? `${gig.id} ("${gig.title}", ${gig.status.toLowerCase()})` : (report.orderId ?? '-')}\n` +
             `Message: ${report.messageId ?? '-'}\n\nDetails:\n${report.details ?? '-'}\n\nWhat was reported:\n${report.content ?? '-'}`,
         );
         await manager.update(Report, id, { mailedAt: new Date() });

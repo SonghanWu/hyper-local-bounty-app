@@ -103,6 +103,7 @@ touch areas and native crashes still need a look on a device.
 | `android-days` | Whole gigs on Android: the Back button at every moment, walking away before the answer, leaving the app and coming back |
 | `a-day-later` | New-gig alerts for a day after the app was opened, and none after switching them off, logging out or losing permission |
 | `held-answers` | The load balancer answers 502, 503 or 504, at once or late, whether or not the server did the work: nothing twice, nothing untrue |
+| `unnoticed` | Mistakes in the app's code that no other test noticed: stale answers, a deadline shown while the bank holds the money, the next person on the phone |
 | `regulars` | The same few people doing many gigs for each other over weeks: lists, chats, wallets and money keep agreeing |
 | `map-days` | People who use the map as their main screen: pins, cards, distances, Back, walking with the map open, gigs that go while a card shows them |
 | `every-label` | A walker over every screen in long stories: labels for screen readers, amounts, dates, plurals, long names, large text |
