@@ -1,4 +1,4 @@
-import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
+import { Injectable, OnApplicationShutdown, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { atMost } from '../common/at-most';
 import { createClient, RedisClientOptions, RedisClientType } from 'redis';
@@ -12,7 +12,7 @@ export const redisOptions = (config: ConfigService): RedisClientOptions => ({
 });
 
 @Injectable()
-export class RedisService implements OnModuleInit, OnModuleDestroy {
+export class RedisService implements OnModuleInit, OnApplicationShutdown {
   private client: RedisClientType;
 
   constructor(private configService: ConfigService) {}
@@ -31,7 +31,8 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
     console.log('✅ Redis connected');
   }
 
-  async onModuleDestroy() {
+  // Not before: requests still being answered and last messages need it
+  async onApplicationShutdown() {
     // It waits for an answer, which a dead connection never gives
     await atMost(2000, this.client.quit());
   }
