@@ -52,6 +52,8 @@ export interface PaymentGateway {
   hasPayout(accountId: string, keyStart: string): Promise<boolean>;
   createExpressAccount(email: string | null, userId: string): Promise<string>;
   createAccountLink(accountId: string, refreshUrl: string, returnUrl: string): Promise<string>;
+  /** The helper's own page at Stripe. Only there can they change their bank once their details are in. */
+  createDashboardLink(accountId: string): Promise<string>;
   getAccountStatus(accountId: string): Promise<{ payoutsEnabled: boolean; detailsSubmitted: boolean }>;
   constructWebhookEvent(rawBody: Buffer, signature: string | undefined): Stripe.Event;
 }
@@ -237,6 +239,10 @@ export class StripeGateway implements PaymentGateway {
     return link.url;
   }
 
+  async createDashboardLink(accountId: string) {
+    return (await this.stripe.accounts.createLoginLink(accountId)).url;
+  }
+
   async getAccountStatus(accountId: string) {
     const a = await this.stripe.accounts.retrieve(accountId);
     return { payoutsEnabled: !!a.payouts_enabled, detailsSubmitted: !!a.details_submitted };
@@ -381,6 +387,9 @@ export class FakeStripeGateway implements PaymentGateway {
   }
   async createAccountLink(accountId: string) {
     return `https://connect.stripe.com/setup/fake/${accountId}`;
+  }
+  async createDashboardLink(accountId: string) {
+    return `https://connect.stripe.com/express/fake/${accountId}`;
   }
   async getAccountStatus(accountId: string) {
     const a = this.accounts.get(accountId);

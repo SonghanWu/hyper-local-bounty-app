@@ -58,7 +58,7 @@ describe('A dispute between two, one of whom blocked the other', () => {
 describe('A mail that an outage kept back', () => {
   beforeEach(async () => {
     // Nothing left over from the test before
-    (h.orders as any).unsentOrderMails.length = 0;
+    await h.db.query('DELETE FROM unsent_mails');
   });
 
   it('is not sent if the gig moved on while the mail server was still failing to answer', async () => {
@@ -76,7 +76,7 @@ describe('A mail that an outage kept back', () => {
     await settle();
     mailServer = async () => undefined;
     h.mails.length = 0;
-    await (h.orders as any).retryOrderMails();
+    await (h.orders as any).retryMails();
     expect(mailed(ann).join()).not.toContain('within 72 hours');
   });
 
@@ -86,13 +86,13 @@ describe('A mail that an outage kept back', () => {
     mailServer = down;
     const { id } = await h.orders.createOrder(ann.id, dto, { keyId, name: 'Helper bot', assertAllowed: async () => undefined } as any);
     await settle();
-    expect((h.orders as any).unsentOrderMails).toHaveLength(1);
+    expect(await h.db.query('SELECT id FROM unsent_mails')).toHaveLength(1);
     await h.payments.preparePayment(await h.order(id), ann);
     const { paymentIntentId } = await h.order(id);
     await h.webhook('payment_intent.succeeded', { id: paymentIntentId, latest_charge: `ch_${id}`, metadata: { orderId: id } });
     mailServer = async () => undefined;
     h.mails.length = 0;
-    await (h.orders as any).retryOrderMails();
+    await (h.orders as any).retryMails();
     expect(mailed(ann).join()).not.toContain('pay to approve');
   });
 
@@ -107,7 +107,7 @@ describe('A mail that an outage kept back', () => {
     const now = Date.now();
     const later = jest.spyOn(Date, 'now').mockReturnValue(now + 23 * HOUR);
     try {
-      await (h.orders as any).retryOrderMails();
+      await (h.orders as any).retryMails();
     } finally {
       later.mockRestore();
     }

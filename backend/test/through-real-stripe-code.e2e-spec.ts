@@ -106,6 +106,20 @@ describe('Through the real Stripe code', () => {
     expect(who.account.pending.usd).toBe(1700);
   });
 
+  it('leads to the setup form until it is filled in, and from then on to their page at Stripe, where the bank can be changed', async () => {
+    const person = await h.user('Hank', false);
+    const setUp = async () => (await h.http('POST', '/payments/connect/onboard', { as: await user(person.id) })).body.url;
+    expect(await setUp()).toContain('/setup/');
+    // Left halfway
+    expect(await setUp()).toContain('/setup/');
+    const account = stripe.accounts.get((await user(person.id)).stripeAccountId);
+    account.details_submitted = true;
+    // Also while Stripe still wants something, which that page asks for
+    expect(await setUp()).toContain(`/express/${account.id}`);
+    account.payouts_enabled = true;
+    expect(await setUp()).toContain(`/express/${account.id}`);
+  });
+
   it('refuses a webhook with no signature, a wrong one or a stale one, and takes a repeated event once', async () => {
     const gig = await posted();
     const succeeded = stripe.pay(gig.intent);

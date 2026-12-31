@@ -9,7 +9,8 @@ import {
   OnModuleDestroy,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, EntityManager, FindOptionsWhere, In, IsNull, LessThanOrEqual, Not } from 'typeorm';
+import { Repository, DataSource, EntityManager, FindOptionsWhere, In, IsNull, LessThanOrEqual, MoreThan, Not } from 'typeorm';
+import { UnsentMail } from './unsent-mail.entity';
 import { Order, OrderPaymentStatus, OrderStatus } from './order.entity';
 import { withAgentNote } from '../agents/agent-policy';
 import { CreateOrderDto, DESCRIPTION_MAX } from './dto/create-order.dto';
@@ -121,10 +122,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /** The dispute this server is asking the model about. */
   private reviewing: { id: string; aiClaimedAt: Date } | null = null;
   private isStopping = false;
-  /** News that a mail outage kept from someone, with the state of the gig that it is about. */
-  private unsentOrderMails: Array<{ update: OrderUpdate; state: string | null; since: number }> = [];
-  /** "Payout sent" mails that an outage kept from a helper. */
-  private unsentPayoutMails: Array<{ to: string; subject: string; text: string; since: number }> = [];
+  /** Mails that an outage kept back while the database could not take them either. */
+  private unsaved: Array<Omit<UnsentMail, 'id'>> = [];
   /** Helpers being told of a payout right now. */
   private readonly telling = new Set<Promise<void>>();
   /** Month (YYYY-MM) whose helper payouts this server finished without errors. */
@@ -190,8 +189,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         await this.safetyService.mailUnsentReports();
       }),
       this.oneAtATime('Delayed mails', async () => {
-        await this.retryOrderMails();
-        await this.retryPayoutMails();
+        await this.retryMails();
       }),
       this.oneAtATime('Push receipts', () => this.notificationsService.readReceipts()),
       // By itself, so that a slow model doesn't hold up anyone's money
@@ -1480,31 +1478,18 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     const message =
       `PinGig sent $${(cents / 100).toFixed(2)} to your bank. It usually arrives within a few business days, ` +
       'and we tell you if your bank returns it.';
-    const mail = { to: helper.email, subject: 'Your PinGig payout is on its way', text: `Hi ${helper.name},\n\n${message}`, since: Date.now() };
     await Promise.all([
       this.notificationsService.sendToUser(helper.id, 'Payout sent', message, { type: 'PAYOUT_SENT' }),
-      mail.to &&
-        this.mailService.send(mail.to, mail.subject, mail.text).catch((error) => {
+      helper.email &&
+        this.mailPayout(helper, message).catch(async (error) => {
           this.logger.error(`Payout email failed for user ${helper.id}: ${error.message}`);
-          this.unsentPayoutMails.push(mail);
+          await this.keepForLater({ userId: helper.id, orderId: null, state: null, message, since: new Date() });
         }),
     ]);
   }
 
-  /** Tried again after an outage, like the news about gigs. */
-  private async retryPayoutMails(): Promise<void> {
-    const waiting = this.unsentPayoutMails.splice(0).filter((m) => Date.now() - m.since <= MAIL_AGAIN_MS);
-    while (waiting.length) {
-      const { to, subject, text } = waiting[0];
-      try {
-        await this.mailService.send(to, subject, text);
-        waiting.shift();
-      } catch (error) {
-        this.logger.error(`Payout email failed again: ${error.message}`);
-        this.unsentPayoutMails.push(...waiting);
-        return;
-      }
-    }
+  private mailPayout({ email, name }: User, message: string): Promise<void> {
+    return this.mailService.send(email, 'Your PinGig payout is on its way', `Hi ${name},\n\n${message}`);
   }
 
   private async tellOfReturnedPayout(helper: User, amount: string, payoutId: string): Promise<void> {
@@ -2038,19 +2023,20 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
   private async mailUpdate(update: OrderUpdate): Promise<void> {
     const state = this.stateOf(update.payload.orderId).catch(() => null);
-    await this.mailOrderUpdate(update).catch(async (error) => {
-      this.logger.error(`Order update email failed for user ${update.to}: ${error.message}`);
-      this.unsentOrderMails.push({ update, state: await state, since: Date.now() });
+    const { to: userId, payload: { orderId, message } } = update;
+    await this.mailOrderUpdate(userId, message).catch(async (error) => {
+      this.logger.error(`Order update email failed for user ${userId}: ${error.message}`);
+      await this.keepForLater({ userId, orderId, state: await state, message, since: new Date() });
     });
   }
 
-  private async mailOrderUpdate({ to, payload }: OrderUpdate, note = ''): Promise<void> {
+  private async mailOrderUpdate(to: string, message: string, note = ''): Promise<void> {
     const user = await this.usersService.findById(to);
     if (!user?.email || !user.emailVerified) return;
     await this.mailService.send(
       user.email,
       'News about your PinGig gig',
-      `Hi ${user.name},\n\n${payload.message}\n\n${note}${user.suspendedAt ? 'Questions: team@pin-gig.com.' : 'Open the PinGig app and go to My gigs to see it.'}`,
+      `Hi ${user.name},\n\n${message}\n\n${note}${user.suspendedAt ? 'Questions: team@pin-gig.com.' : 'Open the PinGig app and go to My gigs to see it.'}`,
     );
   }
 
@@ -2061,29 +2047,67 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return JSON.stringify([o.status, unpaid, o.helperId, o.doneAt, o.disputedAt, o.cancelRequestedAt, o.cancelDeclinedAt, o.chargebackAt, o.refundFailedAt]);
   }
 
-  /** Tried again after an outage, unless the gig has moved on or it is too late to matter. */
-  private async retryOrderMails(): Promise<void> {
-    const waiting = this.unsentOrderMails.splice(0);
-    while (waiting.length) {
-      const { update, state, since } = waiting[0];
-      const late = Date.now() - since;
-      const hours = Math.round(late / 3_600_000);
-      try {
-        // Without a state (the database was out too) a mail that may be old news beats none
-        if (late <= MAIL_AGAIN_MS && (state === null || (await this.stateOf(update.payload.orderId)) === state)) {
-          await this.mailOrderUpdate(
-            update,
-            !hours ? '' : `This mail is ${hours === 1 ? 'an hour' : `${hours} hours`} late, so you have less time than it says. The gig's page in the app shows until when.\n\n`,
-          );
-        }
-        waiting.shift();
-      } catch (error) {
-        // Mail is still down, so the others would only wait for the same
-        this.logger.error(`Order update email failed again for user ${update.to}: ${error.message}`);
-        this.unsentOrderMails.push(...waiting);
-        return;
-      }
+  private async keepForLater(mail: Omit<UnsentMail, 'id'>): Promise<void> {
+    try {
+      await this.dataSource.getRepository(UnsentMail).insert(mail);
+    } catch (error) {
+      this.logger.error(`Could not save a mail for user ${mail.userId}: ${error.message}`);
+      this.unsaved.push(mail);
     }
+  }
+
+  /** Tried again after an outage, by whichever server gets there, also one started since. */
+  private async retryMails(): Promise<void> {
+    for (const mail of this.unsaved.splice(0)) await this.keepForLater(mail);
+    // Too late to matter, also while mail is still down
+    await this.dataSource.query(
+      `DELETE FROM unsent_mails WHERE id IN (SELECT id FROM unsent_mails WHERE since < $1 FOR UPDATE SKIP LOCKED)`,
+      [new Date(Date.now() - MAIL_AGAIN_MS)],
+    );
+    let last = 0;
+    // One address that is always refused must not hold up the others, but if mail is down they all fail
+    for (let failures = 0; failures < 3; ) {
+      const next = await this.sendNextUnsentMail(last);
+      if (!next) return;
+      last = next.id;
+      failures = next.sent ? 0 : failures + 1;
+    }
+  }
+
+  /** The first one after this id that no other server is sending. */
+  private sendNextUnsentMail(after: number): Promise<{ id: number; sent: boolean } | null> {
+    return this.dataSource.transaction(async (manager) => {
+      // Locked until it is sent, so the other server takes another one. No gig is locked
+      const mail = await manager.findOne(UnsentMail, {
+        where: { id: MoreThan(after) },
+        order: { id: 'ASC' },
+        lock: { mode: 'pessimistic_write', onLocked: 'skip_locked' },
+      });
+      if (!mail) return null;
+      try {
+        await this.sendUnsentMail(mail);
+      } catch (error) {
+        this.logger.error(`Email failed again for user ${mail.userId}: ${error.message}`);
+        return { id: mail.id, sent: false };
+      }
+      await manager.delete(UnsentMail, mail.id);
+      return { id: mail.id, sent: true };
+    });
+  }
+
+  /** Sends nothing if nobody is there to read it, or the gig has moved on. */
+  private async sendUnsentMail({ userId, orderId, state, message, since }: UnsentMail): Promise<void> {
+    const user = await this.usersService.findById(userId);
+    if (!user?.email) return;
+    if (!orderId) return this.mailPayout(user, message);
+    // Without a state (the database was out too) a mail that may be old news beats none
+    if (state !== null && (await this.stateOf(orderId)) !== state) return;
+    const hours = Math.round((Date.now() - since.getTime()) / 3_600_000);
+    await this.mailOrderUpdate(
+      userId,
+      message,
+      !hours ? '' : `This mail is ${hours === 1 ? 'an hour' : `${hours} hours`} late, so you have less time than it says. The gig's page in the app shows until when.\n\n`,
+    );
   }
 
   /**

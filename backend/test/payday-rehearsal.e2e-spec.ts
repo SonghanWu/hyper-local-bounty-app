@@ -156,10 +156,10 @@ describe('A rehearsal of payday', () => {
     });
     await sweep(a, '2027-04-01T00:00:00Z');
     await settle();
-    await (a.orders as any).retryPayoutMails(); // still down
+    await (a.orders as any).retryMails(); // still down
     send.mockImplementation(works);
-    await (a.orders as any).retryPayoutMails();
-    await (a.orders as any).retryPayoutMails();
+    await (a.orders as any).retryMails();
+    await (a.orders as any).retryMails();
     expect(payoutMails(who)).toEqual([expect.objectContaining({ text: expect.stringContaining('$34.00') })]);
   });
 

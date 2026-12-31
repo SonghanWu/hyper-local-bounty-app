@@ -235,6 +235,11 @@ export class UsersService {
       user.passwordResetCodeHash = null;
       user.deletedAt = new Date();
       await manager.save(User, user);
+      // One that is being sent this moment is left to the sweep, so nobody waits for the mail server
+      await manager.query(
+        `DELETE FROM unsent_mails WHERE id IN (SELECT id FROM unsent_mails WHERE "userId" = $1 FOR UPDATE SKIP LOCKED)`,
+        [userId],
+      );
       // The store's next reviewer logs in with the same address and password
       if (isReviewDemoEmail(email)) {
         await manager.save(User, manager.create(User, { email, name, password, emailVerified: true }));
