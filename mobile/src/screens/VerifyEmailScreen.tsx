@@ -6,10 +6,11 @@ import { me, rememberMe } from '../services/me';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../navigation/types';
-import api from '../services/api';
+import api, { authApi, whileLoginChanges } from '../services/api';
+import { clearSession } from '../services/session';
 import { Button, Field, FormError } from '../components/ui';
 import { colors, fonts, type } from '../theme';
-import { inWords, showError } from '../utils/showError';
+import { inWords, isAnswerLost, showError } from '../utils/showError';
 import { plainDigits } from '../utils/digits';
 
 /** A mail can fail after the server has answered: it gives up after 20 seconds. */
@@ -100,6 +101,29 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
     }
   };
 
+  // A mistyped address never gets the code and can't be edited: the account goes, and they sign up again
+  const startAgain = async () => {
+    try {
+      await whileLoginChanges(async () => {
+        await api.delete('/users/me', { changesLogin: true }).catch(async (error) => {
+          // It may be gone although the answer never came
+          if (!isAnswerLost(error) || !(await authApi.hasEnded())) throw error;
+        });
+        await clearSession();
+      });
+    } catch (error: any) {
+      showError('Could not start again', error);
+      return;
+    }
+    navigation.reset({ index: 1, routes: [{ name: 'Login' }, { name: 'Register' }] });
+  };
+
+  const askToStartAgain = () =>
+    Alert.alert('Start again?', `This deletes the account for ${email}, so you can create it with the right address.`, [
+      { text: 'Cancel', style: 'cancel' },
+      { text: 'Start again', style: 'destructive', onPress: startAgain },
+    ]);
+
   return (
     <KeyboardAvoidingView
       style={styles.screen}
@@ -138,6 +162,7 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
           loading={resending}
         />
         <Button kind="link" label="I'll do this later" style={styles.next} onPress={leave} />
+        <Button kind="link" label="Wrong email address?" style={styles.next} onPress={askToStartAgain} />
       </ScrollView>
     </KeyboardAvoidingView>
   );
