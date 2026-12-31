@@ -1,0 +1,59 @@
+/* PinGig's look, as in the app (mobile/src/theme.ts): navy to tap, gold only for money. */
+@font-face {
+  font-family: Figtree;
+  src: url(/figtree.woff2) format('woff2');
+  font-weight: 300 900;
+  font-display: swap;
+}
+:root {
+  --navy: #012d50;
+  --navy-light: #0d4270;
+  --navy-tint: #e3ecf4;
+  --gold: #f6c111;
+  --paper: #f4f7fa;
+  --line: #d8e1e9;
+  --text: #0b2840;
+  --muted: #51677b;
+}
+* { box-sizing: border-box; margin: 0; padding: 0; }
+html { scroll-behavior: smooth; scroll-padding-top: 68px; -webkit-text-size-adjust: 100%; }
+body {
+  font-family: Figtree, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  color: var(--text);
+  background: #fff;
+  line-height: 1.6;
+  overflow-wrap: break-word;
+}
+a { color: var(--navy); }
+:focus-visible { outline: 3px solid #2f7de1; outline-offset: 3px; border-radius: 6px; }
+.logo {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  font-weight: 800;
+  font-size: 21px;
+  letter-spacing: -0.02em;
+  color: var(--navy);
+  text-decoration: none;
+}
+.logo img { width: 40px; height: 40px; border-radius: 10px; background: #fff; }
+
+/* Support, Terms, Privacy and the other pages of text */
+header.page { background: var(--navy); color: #fff; padding: 24px max(24px, calc(50% - 356px)) 40px; }
+header.page .logo { color: #fff; margin-bottom: 36px; }
+header.page h1 { font-size: clamp(30px, 6vw, 42px); font-weight: 800; line-height: 1.15; letter-spacing: -0.02em; }
+header.page p { color: #c5d6e4; margin-top: 6px; }
+main.page { max-width: 760px; margin: 0 auto; padding: 28px 24px 80px; }
+main.page h2 { font-size: 20px; font-weight: 800; line-height: 1.3; margin: 40px 0 10px; }
+main.page p { margin-bottom: 12px; }
+main.page ul, main.page ol { margin: 8px 0 12px 22px; }
+main.page li { margin-bottom: 8px; }
+main.page a { text-underline-offset: 3px; }
+.pages { color: var(--muted); font-size: 15px; }
+.updated { color: var(--muted); font-size: 15px; }
+footer.page { text-align: center; font-size: 14px; color: var(--muted); padding: 32px 24px; border-top: 1px solid var(--line); }
+
+@media (prefers-reduced-motion: reduce) {
+  html { scroll-behavior: auto; }
+  *, *::before, *::after { animation: none !important; transition: none !important; }
+}
