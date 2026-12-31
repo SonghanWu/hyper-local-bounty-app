@@ -163,6 +163,26 @@ test('it did arrive: once the chat shows it, it no longer waits in the field', a
   await ann.until(() => field(ann) === '', 'an empty field');
 });
 
+test('it did arrive, and sending it again found no connection: still kept once', async () => {
+  const { ann, stored } = await setUp();
+  await openChat(ann, 'Ben');
+  network.swallows = 'down';
+  await chat(ann, 'Bring a hose');
+  await eventually(() => titles(ann).includes('Slow connection'));
+  await ann.answer('Slow connection');
+
+  network.swallows = null;
+  network.cut();
+  await ann.tap('send');
+  await eventually(() => titles(ann).includes('Message not sent'));
+  await ann.answer('Message not sent');
+  expect(field(ann)).toBe('Bring a hose');
+  network.restore();
+  await ann.until(() => field(ann) === '', 'an empty field');
+  await ann.sees('Bring a hose');
+  expect(stored('Bring a hose')).toBe(1);
+});
+
 test('two that did arrive both leave the field, and what was written since stays', async () => {
   const { ann } = await setUp();
   await openChat(ann, 'Ben');

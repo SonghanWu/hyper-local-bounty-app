@@ -376,8 +376,12 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         );
         return;
       }
-      // Put the text back in the field, after anything that is there already
-      if (!loggedOut) returnToDraft(key, text);
+      // Put the text back in the field, after anything that is there already. A try before
+      // this one may have arrived, so only what was refused gets a new id
+      if (!loggedOut) {
+        if (result.status === 'offline') returnUnconfirmed(key, id, text);
+        else returnToDraft(key, text);
+      }
       // Refused, e.g. by a block or the content filter: say so, or it looks sent
       let why = result.status === 'refused' ? result.reason : 'No connection. Please try again in a moment.';
       if (result.status === 'refused' && result.gone) {
