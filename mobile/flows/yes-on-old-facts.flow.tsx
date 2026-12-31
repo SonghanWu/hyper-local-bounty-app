@@ -37,7 +37,8 @@ test('"Start again" after the email was verified on another phone deletes nothin
 });
 
 test('saving changes to a free gig cancelled meanwhile does not quietly open it again', async () => {
-  const vic = await opened('Vic', 'team+tester931@pin-gig.com');
+  const email = 'team+tester931@pin-gig.com';
+  const vic = await opened('Vic', email);
   await vic.sees('Gigs near you');
   await vic.tap('Post a gig');
   await vic.type('What do you need done?', 'Move a sofa');
@@ -47,8 +48,10 @@ test('saving changes to a free gig cancelled meanwhile does not quietly open it 
   await openMyGig(vic, 'Move a sofa');
   await vic.tap('Edit gig');
   await vic.type('What do you need done?', 'Move two sofas');
-  const status = () => database('SELECT status FROM orders WHERE title IN ($1, $2)', ['Move a sofa', 'Move two sofas'])[0].status;
-  database('UPDATE orders SET status = $1 WHERE title = $2', ['CANCELLED', 'Move a sofa']);
+  // By its owner: other files post gigs with the same title
+  const mine = '"requesterId" = (SELECT id FROM users WHERE email = $1)';
+  const status = () => database(`SELECT status FROM orders WHERE ${mine}`, [email])[0].status;
+  database(`UPDATE orders SET status = 'CANCELLED' WHERE ${mine}`, [email]);
 
   await vic.tap('Save changes');
   await vic.answer('Could not save your changes');
