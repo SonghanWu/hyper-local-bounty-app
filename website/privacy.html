@@ -18,12 +18,12 @@
 
 <main class="page">
 <p class="pages"><a href="/">Home</a> · <a href="/privacy">Privacy</a> · <a href="/terms">Terms</a> · <a href="/support">Support</a> · <a href="/delete-account">Delete account</a></p>
-<p class="updated">Last updated: December 30, 2026</p>
+<p class="updated">Last updated: December 31, 2026</p>
 <p>PinGig ("we", "our", or "us") operates the PinGig mobile application (the "App"), a marketplace where people post small local tasks ("gigs") and nearby helpers complete them. This Privacy Policy explains what information we collect, how we use it, who we share it with, and the choices you have.</p>
 
 <h2>1. Information We Collect</h2>
 <ul>
-  <li><strong>Account information:</strong> your name, email address (which we verify), and password (stored only in hashed form). You may optionally add a phone number and profile photo.</li>
+  <li><strong>Account information:</strong> your name, email address (which we verify), and password (stored only in hashed form). You may optionally add a phone number.</li>
   <li><strong>Location data:</strong> your precise location while the App is open and in use, to show nearby gigs and to notify you about new gigs near where you last used the App. We do not collect location in the background.</li>
   <li><strong>Gig content:</strong> titles, descriptions, rewards, locations and status of gigs you post or accept.</li>
   <li><strong>Messages:</strong> chat messages you exchange with other users about a gig.</li>
@@ -38,7 +38,7 @@
   <li>To operate PinGig: matching gigs with nearby helpers, showing gigs on the map, and enabling chat.</li>
   <li>To process payments, hold rewards until a gig is completed, pay helpers, and issue refunds.</li>
   <li>To send account emails (such as verification codes) and push notifications about gigs, chat messages and payments. A notification about a message says who sent it, not what it says.</li>
-  <li>To keep the community safe: filtering objectionable content, reviewing reports, enforcing blocks, and preventing fraud and abuse.</li>
+  <li>To keep the community safe: filtering objectionable content, reviewing reports (including the messages or gigs reported), enforcing blocks, and preventing fraud and abuse.</li>
   <li>To settle disputes about a paid gig. If a requester reports a problem or a helper declines a cancellation, and the two sides have not settled it after 24 hours, the gig details (title, description, reward, and the times it was accepted, marked done, disputed or cancelled) and the chat messages between the requester and helper for that gig are reviewed by an AI model, which decides whether to refund the requester or pay the helper. Unclear cases are reviewed by a person. You can ask a person to review any automatic decision by emailing us within 7 days. Only the data of the disputed gig is used.</li>
   <li>To debug and improve the App.</li>
 </ul>
@@ -46,15 +46,16 @@
 <h2>3. Information Sharing</h2>
 <p>We do not sell your personal information, and we do not use it for third-party advertising. We share data only as follows:</p>
 <ul>
-  <li><strong>Other users:</strong> your display name, profile photo, ratings, the gigs you post and their approximate location are visible to other users. Chat messages are visible to the other participant in that gig.</li>
+  <li><strong>Other users:</strong> your display name, the gigs you post and their approximate location are visible to other users. The helper who accepts your gig sees its exact location. Chat messages are visible to the other participant in that gig.</li>
   <li><strong>Stripe:</strong> to process payments and payouts (<a href="https://stripe.com/privacy">Stripe Privacy Policy</a>).</li>
   <li><strong>Amazon Web Services:</strong> hosting, data storage, sending email, and the AI model used to settle disputes (Amazon Bedrock). This data stays within AWS, and AI model providers do not have access to it (<a href="https://docs.aws.amazon.com/bedrock/latest/userguide/data-protection.html">Amazon Bedrock data protection</a>).</li>
+  <li><strong>Google Maps and Apple Maps:</strong> to draw the maps in the App. If you tap "Open in Maps" on a gig, its location is passed to the maps app you use.</li>
   <li><strong>Push notification services:</strong> Expo, Apple Push Notification service and Firebase Cloud Messaging, to deliver notifications to your device.</li>
   <li><strong>Legal requirements:</strong> when required by law, or to protect the rights and safety of our users and the public.</li>
 </ul>
 
 <h2>4. Location Data</h2>
-<p>Location access is needed for PinGig's core features. We collect your location only while the App is in use (foreground access). Your real-time position is kept temporarily in a cache and removed when you disconnect. When you open the App, your location is stored as your last known location, and for 24 hours after that we use it to notify you about new gigs nearby. You can stop this at any time by turning off "Alerts for new gigs" on the Nearby screen, which erases your last known location; it is also erased when you delete your account. You can revoke location permission at any time in your device settings, though this limits what the App can do.</p>
+<p>Location access is needed for PinGig's core features. We collect your location only while the App is in use (foreground access). While it is open, we store your latest position as your last known location, replacing the one before, and for 24 hours after that we use it to notify you about new gigs nearby. You can stop this at any time by turning off "Alerts for new gigs" on the Nearby screen, which erases your last known location; it is also erased when you delete your account. You can revoke location permission at any time in your device settings, though this limits what the App can do.</p>
 
 <h2>5. Data Retention</h2>
 <ul>
@@ -64,7 +65,7 @@
 </ul>
 
 <h2>6. Deleting Your Account</h2>
-<p>You can delete your account in the App under <strong>Profile → Delete Account</strong>, or by following the steps on our <a href="/delete-account">account deletion page</a>. When you delete your account we erase your name, email, phone number, profile photo, saved location and push token, and you can no longer sign in. Records of completed gigs and payments are kept, without your personal details, so the other party's history and our financial records stay accurate. Open gigs must be completed or cancelled first.</p>
+<p>You can delete your account in the App under <strong>Profile → Delete Account</strong>, or by following the steps on our <a href="/delete-account">account deletion page</a>. When you delete your account we erase your name, email, phone number, saved location and push token, and you can no longer sign in. Records of completed gigs and payments are kept, without your personal details, so the other party's history and our financial records stay accurate. Stripe keeps the payment records it has under its own policy, which can include your name and email. Open gigs must be completed or cancelled first.</p>
 
 <h2>7. Data Security</h2>
 <p>We use TLS encryption for data in transit, encrypted storage at rest and access controls. No method of transmission or storage is 100% secure, so we cannot guarantee absolute security.</p>

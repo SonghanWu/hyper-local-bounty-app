@@ -156,6 +156,26 @@ else
   FAILED=$((FAILED + 1))
 fi
 
+# Test 14: Website (every claim true of the code, every visitor served)
+echo -e "${YELLOW}Test 14: Website (every claim true of the code, every visitor served)${NC}"
+node tests/test-website-truth.js
+if [ $? -eq 0 ]; then
+  echo -e "${GREEN}✅ Test 14 PASSED${NC}\n"
+else
+  echo -e "${RED}❌ Test 14 FAILED${NC}\n"
+  FAILED=$((FAILED + 1))
+fi
+
+# Test 15: What is shipped (production image, start and stop, logs, deploy steps)
+echo -e "${YELLOW}Test 15: What is shipped (production image, start and stop, logs, deploy steps)${NC}"
+node tests/test-production-shape.js
+if [ $? -eq 0 ]; then
+  echo -e "${GREEN}✅ Test 15 PASSED${NC}\n"
+else
+  echo -e "${RED}❌ Test 15 FAILED${NC}\n"
+  FAILED=$((FAILED + 1))
+fi
+
 # Summary
 echo "=================================="
 if [ $FAILED -eq 0 ]; then

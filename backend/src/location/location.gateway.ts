@@ -84,7 +84,7 @@ export class LocationGateway
         message: 'Logged out successfully',
       };
     } catch (error) {
-      console.error('Failed to handle logout:', error);
+      console.error('Failed to handle logout:', error.message);
       return { error: 'Failed to logout' };
     }
   }
@@ -132,7 +132,7 @@ export class LocationGateway
         message: 'Location updated successfully',
       };
     } catch (error) {
-      console.error('Failed to update location:', error);
+      console.error('Failed to update location:', error.message);
       return { error: 'Failed to update location' };
     }
   }
@@ -154,7 +154,7 @@ export class LocationGateway
       });
       return { success: true };
     } catch (error) {
-      console.error('Failed to forget a location:', error);
+      console.error('Failed to forget a location:', error.message);
       return { error: 'Failed to forget location' };
     }
   }

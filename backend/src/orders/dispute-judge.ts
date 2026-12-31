@@ -102,7 +102,7 @@ export function parseRuling(text: string): DisputeRuling {
     return {
       decision,
       confidence: confidence >= 0 && confidence <= 1 ? confidence : 0,
-      reason: typeof raw.reason === 'string' ? raw.reason.slice(0, 400) : '',
+      reason: typeof raw.reason === 'string' ? raw.reason.replace(/\s+/g, ' ').trim().slice(0, 400) : '',
     };
   } catch {
     return fallback('The automatic review gave an unreadable answer.');

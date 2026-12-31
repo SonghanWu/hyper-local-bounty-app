@@ -243,6 +243,8 @@ jobs:
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
 
       - name: Configure AWS credentials
         uses: aws-actions/configure-aws-credentials@v4
@@ -251,11 +253,31 @@ jobs:
           aws-secret-access-key: ${{ secrets.AWS_SECRET_ACCESS_KEY }}
           aws-region:            ${{ env.AWS_REGION }}
 
+      # Deploys queue in the order their tests finish, which can be the wrong one.
+      # Running an old deploy again by hand still works, for going back.
+      - name: Stop if something newer is already live
+        id: newer
+        if: github.run_attempt == 1
+        run: |
+          LIVE_DEF=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
+            --query 'services[0].taskDefinition' --output text || true)
+          LIVE=$(aws ecs describe-task-definition --task-definition "$LIVE_DEF" \
+            --query 'taskDefinition.containerDefinitions[0].image' --output text || true)
+          LIVE_SHA="${LIVE##*:}"
+          echo "Live: ${LIVE_SHA:-unknown}"
+          if [ -n "$LIVE_SHA" ] && [ "$LIVE_SHA" != "$GITHUB_SHA" ] &&
+             git merge-base --is-ancestor "$GITHUB_SHA" "$LIVE_SHA" 2>/dev/null; then
+            echo "::notice::$LIVE_SHA is live and already contains this commit. Nothing to deploy."
+            echo "live=yes" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Login to Amazon ECR
+        if: steps.newer.outputs.live != 'yes'
         id: login-ecr
         uses: aws-actions/amazon-ecr-login@v2
 
       - name: Build, tag, and push image to ECR
+        if: steps.newer.outputs.live != 'yes'
         id: build-image
         env:
           ECR_REGISTRY: ${{ steps.login-ecr.outputs.registry }}
@@ -275,6 +297,7 @@ jobs:
       # was not present in that container and was silently skipped (migration:run
       # found nothing pending and exited 0).
       - name: Render task definition with new image
+        if: steps.newer.outputs.live != 'yes'
         id: task-def
         uses: aws-actions/amazon-ecs-render-task-definition@v1
         with:
@@ -283,6 +306,7 @@ jobs:
           image:           ${{ steps.build-image.outputs.image }}
 
       - name: Register new task definition revision
+        if: steps.newer.outputs.live != 'yes'
         id: register
         run: |
           set -euo pipefail
@@ -293,6 +317,7 @@ jobs:
           echo "arn=$ARN" >> "$GITHUB_OUTPUT"
 
       - name: Run database migrations on Aurora
+        if: steps.newer.outputs.live != 'yes'
         run: |
           set -euo pipefail
 
@@ -358,6 +383,7 @@ jobs:
           done
 
       - name: Deploy to ECS service
+        if: steps.newer.outputs.live != 'yes'
         run: |
           set -euo pipefail
           aws ecs update-service \
@@ -367,4 +393,11 @@ jobs:
             --force-new-deployment >/dev/null
           echo "Waiting for service to stabilize..."
           aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"
+          # Also stable: a service that went back to the old version by itself
+          LIVE=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
+            --query "services[0].deployments[?status=='PRIMARY'].taskDefinition | [0]" --output text)
+          if [ "$LIVE" != "${{ steps.register.outputs.arn }}" ]; then
+            echo "::error::The new version did not stay up: $LIVE is live instead."
+            exit 1
+          fi
           echo "Deployment stable."

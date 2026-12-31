@@ -117,7 +117,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private reviewing: { id: string; aiClaimedAt: Date } | null = null;
   private isStopping = false;
   /** News that a mail outage kept from someone, with the state of the gig that it is about. */
-  private unsentOrderMails: Array<{ update: OrderUpdate; state: string; since: number }> = [];
+  private unsentOrderMails: Array<{ update: OrderUpdate; state: string | null; since: number }> = [];
   /** Month (YYYY-MM) whose helper payouts this server finished without errors. */
   private payoutsDoneFor: string | null = null;
   /** Settles disputes automatically when configured (see makeDisputeJudge). */
@@ -160,9 +160,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         await this.payUnansweredOrders();
         await this.monthlyHelperPayouts();
         await this.retryTeamMails();
-        await this.retryOrderMails();
         await this.safetyService.mailUnsentReports();
       }),
+      this.oneAtATime('Delayed mails', () => this.retryOrderMails()),
       // By itself, so that a slow model doesn't hold up anyone's money
       this.oneAtATime('Dispute review', async () => {
         await this.settleDisputes();
@@ -270,14 +270,14 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     if (await this.isSettled(order.id)) return;
     const [winner, loser] =
       ruling.decision === 'refund' ? [order.requesterId, order.helperId] : [order.helperId, order.requesterId];
-    // Whoever is blocked can't explain themselves in the chat
-    const silenced = await this.safetyService.hasBlocked(winner, loser);
+    // The chat is closed to both then, and the judge doesn't see what they emailed instead
+    const silenced = await this.safetyService.isBlockedEitherWay(winner, loser);
     const confident =
       ruling.decision !== 'needs_human' && ruling.confidence >= AI_DISPUTE_MIN_CONFIDENCE && !silenced;
     this.logger.warn(
       `AI_DISPUTE order=${order.id} decision=${ruling.decision} confidence=${ruling.confidence} applied=${confident}`,
     );
-    const summary = `Order: ${order.id} ("${order.title}", $${order.rewardAmount})\n${await this.people(order)}\n\nDecision: ${ruling.decision} (confidence ${ruling.confidence})\nReason: ${ruling.reason}${silenced ? '\nNot applied: the winner blocked the other person, who could not explain in the chat.' : ''}`;
+    const summary = `Order: ${order.id} ("${order.title}", $${order.rewardAmount})\n${await this.people(order)}\n\nDecision: ${ruling.decision} (confidence ${ruling.confidence})\nReason: ${ruling.reason}${silenced ? '\nNot applied: one blocked the other, so they were asked to email their side to the team. Read that first.' : ''}`;
     if (!confident) {
       // Nobody else hears of it: if this fails, the next sweep tries again
       await this.tellTeam(
@@ -502,7 +502,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     // Send push notifications to nearby users (async, non-blocking)
     this.notifyNearbyHelpers(savedOrder)
       .catch((error) => {
-        console.error('Failed to send new order notifications:', error);
+        console.error('Failed to send new order notifications:', error.message);
         // Don't throw error - notification failure shouldn't block order creation
       });
 
@@ -1183,7 +1183,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           }
           mail = open
             ? order.disputedAt || (order.cancelDeclinedAt && !order.doneAt)
-              ? `The chargeback was closed in our favor, but the two still have a dispute that ${order.aiReviewedAt ? 'waits for you' : 'the automatic review looks at next'}. To settle it: ${settleCommand(order.id)}`
+              ? `The chargeback was closed in our favor, but the two still have a dispute that ${order.aiReviewedAt || !this.disputeJudge ? 'waits for you' : 'the automatic review looks at next'}. To settle it: ${settleCommand(order.id)}`
               : 'The chargeback was closed in our favor. The order continues as normal.'
             : held
               ? 'The chargeback was closed in our favor, but the order is cancelled. Refund the requester in the Stripe dashboard.'
@@ -1786,6 +1786,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
    */
   private async notifyOrderUpdate(update: OrderUpdate | null, { email = false } = {}): Promise<void> {
     if (!update) return;
+    const state = email ? this.stateOf(update.payload.orderId).catch(() => null) : null;
     this.locationGateway.sendOrderAcceptedNotification(update.to, update.payload);
     const push = this.notificationsService
       .sendToUser(update.to, 'Gig update', update.push ?? update.payload.message, {
@@ -1797,18 +1798,18 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       email &&
       this.mailOrderUpdate(update).catch(async (error) => {
         this.logger.error(`Order update email failed for user ${update.to}: ${error.message}`);
-        await this.mailLater(update).catch(() => undefined);
+        this.unsentOrderMails.push({ update, state: await state, since: Date.now() });
       });
     await Promise.all([push, mail]);
   }
 
-  private async mailOrderUpdate({ to, payload }: OrderUpdate): Promise<void> {
+  private async mailOrderUpdate({ to, payload }: OrderUpdate, note = ''): Promise<void> {
     const user = await this.usersService.findById(to);
     if (!user?.email || !user.emailVerified) return;
     await this.mailService.send(
       user.email,
       'News about your PinGig gig',
-      `Hi ${user.name},\n\n${payload.message}\n\nOpen the PinGig app and go to My gigs to see it.`,
+      `Hi ${user.name},\n\n${payload.message}\n\n${note}Open the PinGig app and go to My gigs to see it.`,
     );
   }
 
@@ -1818,19 +1819,26 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return JSON.stringify([o.status, o.helperId, o.doneAt, o.disputedAt, o.cancelRequestedAt, o.cancelDeclinedAt, o.chargebackAt, o.refundFailedAt]);
   }
 
-  private async mailLater(update: OrderUpdate): Promise<void> {
-    this.unsentOrderMails.push({ update, state: await this.stateOf(update.payload.orderId), since: Date.now() });
-  }
-
   /** Tried again after an outage, unless the gig has moved on or it is too late to matter. */
   private async retryOrderMails(): Promise<void> {
-    for (const { update, state, since } of this.unsentOrderMails.splice(0)) {
-      if (Date.now() - since > MAIL_AGAIN_MS) continue;
+    const waiting = this.unsentOrderMails.splice(0);
+    while (waiting.length) {
+      const { update, state, since } = waiting[0];
+      const late = Date.now() - since;
+      const hours = Math.round(late / 3_600_000);
       try {
-        if ((await this.stateOf(update.payload.orderId)) === state) await this.mailOrderUpdate(update);
+        if (late <= MAIL_AGAIN_MS && (await this.stateOf(update.payload.orderId)) === state) {
+          await this.mailOrderUpdate(
+            update,
+            !hours ? '' : `This mail is ${hours === 1 ? 'an hour' : `${hours} hours`} late, so you have less time than it says. The gig's page in the app shows until when.\n\n`,
+          );
+        }
+        waiting.shift();
       } catch (error) {
+        // Mail is still down, so the others would only wait for the same
         this.logger.error(`Order update email failed again for user ${update.to}: ${error.message}`);
-        this.unsentOrderMails.push({ update, state, since });
+        this.unsentOrderMails.push(...waiting);
+        return;
       }
     }
   }

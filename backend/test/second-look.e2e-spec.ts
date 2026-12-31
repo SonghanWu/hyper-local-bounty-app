@@ -1,0 +1,144 @@
+import { ChatService } from '../src/chat/chat.service';
+import { MailService } from '../src/mail/mail.service';
+import { OrderStatus } from '../src/orders/order.entity';
+import { User } from '../src/users/user.entity';
+import { Harness, HOUR } from './harness';
+
+/** What the server tells people and the team, in the states that are easy to miss. */
+jest.setTimeout(60000);
+
+let h: Harness;
+let ann: User; // posts gigs
+let ben: User; // helps
+/** What the mail server does with the next mails. */
+let mailServer: () => Promise<void> = async () => undefined;
+
+beforeAll(async () => {
+  h = await Harness.start();
+  jest.spyOn(h.get(MailService), 'send').mockImplementation(async (to, subject, text) => {
+    await mailServer();
+    h.mails.push({ to, subject, text });
+  });
+});
+afterAll(() => h.stop());
+beforeEach(async () => {
+  mailServer = async () => undefined;
+  [ann, ben] = [await h.user('Ann', false), await h.user('Ben')];
+});
+
+const settle = () => new Promise((r) => setTimeout(r, 300));
+const mailed = (user: User) => h.mails.filter((m) => m.to === user.email).map((m) => m.text);
+const teamAbout = (order: { id: string }) =>
+  h.mails.filter((m) => m.to === 'team@example.com' && m.text.includes(order.id));
+const down = async () => {
+  throw new Error('mail server is down');
+};
+
+describe('A dispute between two, one of whom blocked the other', () => {
+  it('the automatic review does not decide against someone who was told to email their side', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    await h.orders.markDone(order.id, ben.id);
+    await h.say(await h.order(order.id), ann, 'Nothing was carried [fake:refund]');
+    // The helper blocks the requester, so the chat is closed to the helper too
+    expect((await h.http('POST', `/users/${ann.id}/block`, { as: ben })).status).toBeLessThan(300);
+    await settle();
+    h.mails.length = 0;
+    await h.orders.disputeOrder(order.id, ann.id);
+    await settle();
+    await expect(h.get(ChatService).saveMessage(order.id, ben.id, 'I did it')).rejects.toThrow('cannot message');
+    expect(mailed(ben)[0]).toContain('Email team@pin-gig.com what happened');
+    await h.set(order.id, { disputedAt: new Date(Date.now() - 25 * HOUR) });
+    await h.db.query('UPDATE orders SET "aiReviewedAt" = now() WHERE "aiReviewedAt" IS NULL AND id <> $1', [order.id]);
+    // The judge sees the chat only, never the email
+    await h.orders.settleDisputes();
+    expect((await h.order(order.id)).status).toBe(OrderStatus.ACCEPTED);
+  });
+});
+
+describe('A mail that an outage kept back', () => {
+  beforeEach(async () => {
+    // Nothing left over from the test before
+    (h.orders as any).unsentOrderMails.length = 0;
+  });
+
+  it('is not sent if the gig moved on while the mail server was still failing to answer', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    await settle();
+    // SES gives up after 20 seconds; the requester confirms in the app meanwhile
+    let fail!: () => void;
+    const hanging = new Promise<void>((_, reject) => (fail = () => reject(new Error('timeout'))));
+    mailServer = () => hanging;
+    await h.orders.markDone(order.id, ben.id);
+    await settle();
+    await h.orders.completeOrder(order.id, ann.id);
+    await settle();
+    fail();
+    await settle();
+    mailServer = async () => undefined;
+    h.mails.length = 0;
+    await (h.orders as any).retryOrderMails();
+    expect(mailed(ann).join()).not.toContain('within 72 hours');
+  });
+
+  it('says that it is late, and that less than the 48 hours are left, when it goes out 23 hours later', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    await settle();
+    h.mails.length = 0;
+    mailServer = down;
+    await h.orders.cancelOrder(order.id, ann.id);
+    await settle();
+    mailServer = async () => undefined;
+    const now = Date.now();
+    const later = jest.spyOn(Date, 'now').mockReturnValue(now + 23 * HOUR);
+    try {
+      await (h.orders as any).retryOrderMails();
+    } finally {
+      later.mockRestore();
+    }
+    expect(mailed(ben)).toEqual([expect.stringMatching(/within 48 hours.*This mail is 23 hours late, so you have less time/s)]);
+  });
+});
+
+describe('A chargeback won on a disputed gig', () => {
+  it('does not say that the automatic review looks next when there is none', async () => {
+    const judge = h.orders.disputeJudge;
+    h.orders.disputeJudge = null; // AI_DISPUTES unset: disputes are settled by hand
+    try {
+      const order = await h.disputedOrder(ann, ben);
+      const event = { id: `dp_second_${order.id}`, payment_intent: order.paymentIntentId };
+      await h.webhook('charge.dispute.created', event);
+      await h.webhook('charge.dispute.closed', { ...event, status: 'won' });
+      await settle();
+      const won = teamAbout(order).find((m) => m.subject.includes('chargeback won'))!;
+      expect(won.text).not.toContain('the automatic review looks at next');
+    } finally {
+      h.orders.disputeJudge = judge;
+    }
+  });
+});
+
+describe('Guards', () => {
+  it('the reminder stays quiet while the bank holds the money, and comes once it is decided for us', async () => {
+    const order = await h.disputedOrder(ann, ben, 100);
+    const event = { id: `dp_guard_${order.id}`, payment_intent: order.paymentIntentId };
+    await h.webhook('charge.dispute.created', event);
+    await (h.orders as any).remindOfDisputes();
+    await settle();
+    expect(teamAbout(order).filter((m) => m.subject.includes('still waits'))).toHaveLength(0);
+    await h.webhook('charge.dispute.closed', { ...event, status: 'won' });
+    await (h.orders as any).remindOfDisputes();
+    await settle();
+    expect(teamAbout(order).filter((m) => m.subject.includes('still waits'))).toHaveLength(1);
+  });
+
+  it('a second, larger partial refund is mailed again, a repeat of either is not', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    for (const amount_refunded of [500, 500, 900, 900, 500]) {
+      expect(
+        await h.webhook('charge.refunded', { payment_intent: order.paymentIntentId, refunded: false, amount_refunded }),
+      ).toBe(200);
+    }
+    await settle();
+    expect(teamAbout(order).filter((m) => m.subject.includes('partly refunded'))).toHaveLength(2);
+  });
+});

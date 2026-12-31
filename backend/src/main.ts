@@ -52,6 +52,11 @@ async function bootstrap() {
   });
 
   await app.listen(port);
+  // Longer than the load balancer keeps an idle connection (60 s), or it sends a
+  // request into one that is just being closed here, and the phone gets a 502
+  const server = app.getHttpServer();
+  server.keepAliveTimeout = 65_000;
+  server.headersTimeout = 66_000;
   console.log(`🚀 Server is running on: http://localhost:${port}`);
   console.log(`📊 Environment: ${configService.get<string>('NODE_ENV')}`);
 }
