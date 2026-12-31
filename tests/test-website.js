@@ -140,7 +140,12 @@ test('the waiting times on the pages match the server', () => {
 });
 
 const APP = ['screens', 'utils', 'services', 'components', 'navigation']
-  .flatMap((dir) => fs.readdirSync(path.join(ROOT, 'mobile/src', dir)).map((f) => read(`mobile/src/${dir}/${f}`)))
+  .flatMap((dir) =>
+    fs
+      .readdirSync(path.join(ROOT, 'mobile/src', dir), { recursive: true })
+      .filter((f) => /\.tsx?$/.test(f))
+      .map((f) => read(`mobile/src/${dir}/${f}`)),
+  )
   .join('\n')
   .toLowerCase();
 /** A button, tab or title the app really has, whatever its capitals. */

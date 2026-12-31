@@ -19,7 +19,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { Figtree_400Regular } from '@expo-google-fonts/figtree/400Regular';
 import { Figtree_600SemiBold } from '@expo-google-fonts/figtree/600SemiBold';
 import { Figtree_800ExtraBold } from '@expo-google-fonts/figtree/800ExtraBold';
-import { Loading } from './src/components/ui';
+import { StartScene } from './src/components/loading/LoadingScene';
 import { colors, fonts } from './src/theme';
 import { authApi, setSessionExpiredHandler } from './src/services/api';
 import { clearSession, forgetPreviousInstall } from './src/services/session';
@@ -161,40 +161,39 @@ export default function App() {
   }, []);
 
   // A font that fails to load falls back to the system font
-  if (!initialRoute || (!fontsLoaded && !fontError)) {
-    return (
-      <View style={{ flex: 1, backgroundColor: colors.white }}>
-        <Loading />
-      </View>
-    );
-  }
+  const isReady = !!initialRoute && (fontsLoaded || !!fontError);
 
   return (
-    <NavigationContainer ref={navigationRef} onReady={handleReady}>
-      <StatusBar style="dark" />
-      <Stack.Navigator
-        initialRouteName={initialRoute}
-        screenOptions={{
-          headerStyle: { backgroundColor: colors.paper },
-          headerShadowVisible: false,
-          headerTintColor: colors.navy,
-          headerTitleStyle: { fontFamily: fonts.bold, fontSize: 17 },
-          headerBackTitle: 'Back',
-          contentStyle: { backgroundColor: colors.paper },
-        }}
-      >
-        <Stack.Screen name="Login" component={LoginScreen} options={{ headerShown: false }} />
-        <Stack.Screen name="Register" component={RegisterScreen} options={{ title: '' }} />
-        <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} options={{ title: '' }} />
-        <Stack.Screen
-          name="VerifyEmail"
-          component={VerifyEmailScreen}
-          options={{ title: '', headerBackVisible: false }}
-        />
-        <Stack.Screen name="Home" component={MainTabs} options={{ headerShown: false }} />
-        <Stack.Screen name="OrderDetail" component={OrderDetailScreen} options={{ title: 'Gig' }} />
-        <Stack.Screen name="Chat" component={ChatScreen} options={{ title: 'Chat' }} />
-      </Stack.Navigator>
-    </NavigationContainer>
+    <View style={{ flex: 1, backgroundColor: colors.white }}>
+      {isReady && (
+        <NavigationContainer ref={navigationRef} onReady={handleReady}>
+          <StatusBar style="dark" />
+          <Stack.Navigator
+            initialRouteName={initialRoute}
+            screenOptions={{
+              headerStyle: { backgroundColor: colors.paper },
+              headerShadowVisible: false,
+              headerTintColor: colors.navy,
+              headerTitleStyle: { fontFamily: fonts.bold, fontSize: 17 },
+              headerBackTitle: 'Back',
+              contentStyle: { backgroundColor: colors.paper },
+            }}
+          >
+            <Stack.Screen name="Login" component={LoginScreen} options={{ headerShown: false }} />
+            <Stack.Screen name="Register" component={RegisterScreen} options={{ title: '' }} />
+            <Stack.Screen name="ForgotPassword" component={ForgotPasswordScreen} options={{ title: '' }} />
+            <Stack.Screen
+              name="VerifyEmail"
+              component={VerifyEmailScreen}
+              options={{ title: '', headerBackVisible: false }}
+            />
+            <Stack.Screen name="Home" component={MainTabs} options={{ headerShown: false }} />
+            <Stack.Screen name="OrderDetail" component={OrderDetailScreen} options={{ title: 'Gig' }} />
+            <Stack.Screen name="Chat" component={ChatScreen} options={{ title: 'Chat' }} />
+          </Stack.Navigator>
+        </NavigationContainer>
+      )}
+      <StartScene ready={isReady} />
+    </View>
   );
 }
