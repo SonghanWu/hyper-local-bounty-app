@@ -77,7 +77,7 @@ test('log in that takes 20 seconds, then a 502: nothing sticks and the next try 
   await lou.sees(/Can't reach PinGig/);
   server.on(/\/auth\/login$/, { status: 502 });
   await lou.tap('Log in');
-  await lou.sees(/Can't reach PinGig/);
+  await lou.sees(/PinGig has a problem right now/);
   await lou.tap('Log in');
   await lou.sees('Gigs near you');
 });
@@ -124,7 +124,7 @@ test('new code and verify, answers lost: the newest code works and the account e
   await vic.type('6-digit code', await mailedCode(email));
   link.next = 'lost';
   await vic.tap('Verify email');
-  await vic.sees(/Could not verify/);
+  await vic.sees(/Can't reach PinGig/);
   await vic.tap('Verify email');
   await vic.answer('Email verified');
   await vic.sees('Gigs near you');
