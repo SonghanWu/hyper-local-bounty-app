@@ -9,7 +9,7 @@ import {
   OnModuleDestroy,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, EntityManager, FindOptionsWhere, In, IsNull, LessThanOrEqual, Not } from 'typeorm';
+import { Repository, DataSource, EntityManager, FindOptionsWhere, In, IsNull, LessThanOrEqual, MoreThan, Not } from 'typeorm';
 import { UnsentMail } from './unsent-mail.entity';
 import { Order, OrderPaymentStatus, OrderStatus } from './order.entity';
 import { withAgentNote } from '../agents/agent-policy';
@@ -2064,28 +2064,34 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       `DELETE FROM unsent_mails WHERE id IN (SELECT id FROM unsent_mails WHERE since < $1 FOR UPDATE SKIP LOCKED)`,
       [new Date(Date.now() - MAIL_AGAIN_MS)],
     );
-    while (await this.sendNextUnsentMail());
+    let last = 0;
+    // One address that is always refused must not hold up the others, but if mail is down they all fail
+    for (let failures = 0; failures < 3; ) {
+      const next = await this.sendNextUnsentMail(last);
+      if (!next) return;
+      last = next.id;
+      failures = next.sent ? 0 : failures + 1;
+    }
   }
 
-  /** False once there is nothing left to send, or mail is still down. */
-  private sendNextUnsentMail(): Promise<boolean> {
+  /** The first one after this id that no other server is sending. */
+  private sendNextUnsentMail(after: number): Promise<{ id: number; sent: boolean } | null> {
     return this.dataSource.transaction(async (manager) => {
       // Locked until it is sent, so the other server takes another one. No gig is locked
       const mail = await manager.findOne(UnsentMail, {
-        where: {},
+        where: { id: MoreThan(after) },
         order: { id: 'ASC' },
         lock: { mode: 'pessimistic_write', onLocked: 'skip_locked' },
       });
-      if (!mail) return false;
+      if (!mail) return null;
       try {
         await this.sendUnsentMail(mail);
       } catch (error) {
-        // Mail is still down, so the others would only wait for the same
         this.logger.error(`Email failed again for user ${mail.userId}: ${error.message}`);
-        return false;
+        return { id: mail.id, sent: false };
       }
       await manager.delete(UnsentMail, mail.id);
-      return true;
+      return { id: mail.id, sent: true };
     });
   }
 

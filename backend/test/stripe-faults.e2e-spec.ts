@@ -32,6 +32,7 @@ beforeAll(async () => {
   jest.spyOn(h.get(NotificationsService), 'sendToUser').mockImplementation(async (to, _title, text) => {
     pushes.push({ to, text });
   });
+  await leaveNothingDue();
   likeStripe();
   breakable();
 });
@@ -287,6 +288,13 @@ const SCENARIOS: Record<string, Scenario> = {
   },
 };
 
+/** The next case's sweeps must not find this one, nor what other files left. */
+async function leaveNothingDue() {
+  await h.db.query(`UPDATE orders SET status = 'CANCELLED', "unsentTeamMail" = NULL WHERE status IN ('PENDING', 'ACCEPTED')`);
+  await h.db.query(`UPDATE users SET "stripePayoutsEnabled" = false`);
+  await h.db.query(`DELETE FROM monthly_payouts`);
+}
+
 const settle = () => new Promise((r) => setTimeout(r, 40));
 
 /** Runs the scenario with one fault; returns what is wrong afterwards. */
@@ -345,10 +353,7 @@ async function play(s: Scenario, fault: { method: string; fault: Fault } | null)
   }
   if (!net && /you were paid/.test(heard(ben))) wrong.push('the helper was told of pay that is not there');
   if (s.end === PAID && /refunded the requester|has been cancelled/.test(heard(ann) + heard(ben))) wrong.push('told of a refund');
-  // The next case's sweeps must not find this one
-  await h.db.query(`UPDATE orders SET status = 'CANCELLED', "unsentTeamMail" = NULL WHERE status IN ('PENDING', 'ACCEPTED')`);
-  await h.db.query(`UPDATE users SET "stripePayoutsEnabled" = false`);
-  await h.db.query(`DELETE FROM monthly_payouts`);
+  await leaveNothingDue();
   return wrong;
 }
 
