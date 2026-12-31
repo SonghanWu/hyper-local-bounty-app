@@ -105,7 +105,7 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
   const startAgain = async () => {
     try {
       await whileLoginChanges(async () => {
-        await api.delete('/users/me', { changesLogin: true }).catch(async (error) => {
+        await api.delete('/users/me?unverifiedOnly=true', { changesLogin: true }).catch(async (error) => {
           // It may be gone although the answer never came
           if (!isAnswerLost(error) || !(await authApi.hasEnded())) throw error;
         });
@@ -113,6 +113,11 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
       });
     } catch (error: any) {
       showError('Could not start again', error);
+      // Verified on another phone: nothing left to wait for here
+      if (error.response?.status === 409) {
+        await me().then(rememberMe, () => undefined);
+        leave();
+      }
       return;
     }
     navigation.reset({ index: 1, routes: [{ name: 'Login' }, { name: 'Register' }] });

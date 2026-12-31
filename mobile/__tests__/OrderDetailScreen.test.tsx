@@ -175,6 +175,6 @@ describe('Actions', () => {
     fireEvent.changeText(screen.getByLabelText('What do you need done?'), 'Carry crates');
     await act(async () => fireEvent.press(screen.getByText('Save changes')));
     // Only what changed: the rest may be newer on another phone
-    expect(mockApi.put).toHaveBeenCalledWith('/orders/o1', { title: 'Carry crates' });
+    expect(mockApi.put).toHaveBeenCalledWith('/orders/o1', { title: 'Carry crates', reopens: false });
   });
 });

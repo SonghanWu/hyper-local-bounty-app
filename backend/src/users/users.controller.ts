@@ -7,6 +7,7 @@ import {
   Body,
   UseGuards,
   Request,
+  Query,
   BadRequestException,
   ForbiddenException,
 } from '@nestjs/common';
@@ -114,9 +115,9 @@ export class UsersController {
    * DELETE /users/me
    */
   @Delete('me')
-  async deleteCurrentUser(@Request() req) {
+  async deleteCurrentUser(@Request() req, @Query('unverifiedOnly') unverifiedOnly?: string) {
     if (isTesterDemoEmail(req.user.email)) throw new ForbiddenException(SHARED_ACCOUNT);
-    await this.usersService.deleteAccount(req.user.id);
+    await this.usersService.deleteAccount(req.user.id, unverifiedOnly === 'true');
     return { success: true, message: 'Your account has been deleted' };
   }
 

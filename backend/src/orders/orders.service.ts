@@ -1845,6 +1845,13 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         throw new BadRequestException("PinGig took this gig down, so it can't be opened again. Questions: team@pin-gig.com.");
       }
 
+      // Cancelled on another phone while the form was open. Older apps don't say
+      if (wasCancelled && updateOrderDto.reopens === false && order.paymentStatus === OrderPaymentStatus.NOT_REQUIRED) {
+        throw new ConflictException(
+          'This gig was cancelled meanwhile, so nothing was saved. Save again to open it for helpers.',
+        );
+      }
+
       if (order.paymentStatus !== OrderPaymentStatus.NOT_REQUIRED) {
         // A card payment is fixed: the reward can't change and a cancelled
         // (refunded) order can't be reopened. Post a new order instead.
