@@ -178,6 +178,10 @@ export class Order {
   @Column({ nullable: true })
   completedAt: Date;
 
+  // PinGig took it down because it breaks the rules (scripts/moderate)
+  @Column({ type: 'timestamp', nullable: true })
+  removedAt: Date | null;
+
   // Runs whenever an order is sent to the app
   toJSON() {
     const { closedDisputeIds, openDisputeIds, bankReturnedAt, unsentTeamMail, aiClaimedAt, agentKeyId, ...rest } = this;

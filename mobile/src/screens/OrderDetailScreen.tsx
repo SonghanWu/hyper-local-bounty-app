@@ -51,6 +51,8 @@ interface OrderDetail {
   cancelDeclinedAt?: string | null;
   doneAt?: string | null;
   disputedAt?: string | null;
+  /** PinGig took it down */
+  removedAt?: string | null;
   chargebackAt?: string | null;
   isDemo?: boolean;
   completedAt?: string;
@@ -467,7 +469,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const canPay = isRequester && order.status === 'PENDING' && unpaid && !confirming;
   const canEdit =
     isRequester &&
-    (order.status === 'PENDING' || (order.status === 'CANCELLED' && !isPaidOrder));
+    (order.status === 'PENDING' || (order.status === 'CANCELLED' && !isPaidOrder && !order.removedAt));
   // Also afterwards: someone may have left something behind, or wants to object to a decision
   const wasDisputed = !!order.disputedAt || !!order.cancelDeclinedAt;
   const canChat =
@@ -539,7 +541,12 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     });
   }
   const isOver = order.status === 'COMPLETED' || order.status === 'CANCELLED';
-  if (isOver && wasDisputed) {
+  if (order.removedAt) {
+    notices.push({
+      title: 'Taken down by PinGig',
+      body: `This gig breaks our rules${order.paymentStatus === 'REFUNDED' ? ', so it was cancelled and the reward refunded' : ', so it was cancelled'}. Questions: team@pin-gig.com.`,
+    });
+  } else if (isOver && wasDisputed) {
     notices.push({
       title: 'The dispute is settled',
       body:
