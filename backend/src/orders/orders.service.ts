@@ -814,6 +814,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         throw new BadRequestException('This gig was just changed. Read it again before you accept.');
       }
 
+      await this.safetyService.holdBlocks(manager, order.requesterId, helperId);
       if (await this.safetyService.isBlockedEitherWay(order.requesterId, helperId, manager)) {
         throw new BadRequestException('You cannot accept this gig');
       }
@@ -1843,6 +1844,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       if (order.removedAt) {
         throw new BadRequestException("PinGig took this gig down, so it can't be opened again. Questions: team@pin-gig.com.");
       }
+
+      // Deleting and suspending don't see a cancelled gig, so they must not run while it opens again
+      if (wasCancelled) await this.usersService.lockActiveUser(manager, userId);
 
       // Cancelled on another phone while the form was open. Older apps don't say
       if (wasCancelled && updateOrderDto.reopens === false && order.paymentStatus === OrderPaymentStatus.NOT_REQUIRED) {
