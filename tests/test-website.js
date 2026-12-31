@@ -312,7 +312,7 @@ function serve() {
     const file = fileFor(new URL(request.url, 'http://site').pathname);
     // Browsers ask for an icon by themselves
     if (!file) return response.writeHead(request.url === '/favicon.ico' ? 204 : 404).end();
-    const type = { '.png': 'image/png', '.css': 'text/css', '.woff2': 'font/woff2' }[path.extname(file)] ?? 'text/html; charset=utf-8';
+    const type = { '.png': 'image/png', '.svg': 'image/svg+xml', '.css': 'text/css', '.woff2': 'font/woff2' }[path.extname(file)] ?? 'text/html; charset=utf-8';
     response.writeHead(200, { 'Content-Type': type }).end(fs.readFileSync(file));
   });
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));
