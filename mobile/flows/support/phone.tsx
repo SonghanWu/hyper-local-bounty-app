@@ -93,6 +93,14 @@ export class Phone {
       if (type === 'change') this.appStateListeners.add(listener as any);
       return { remove: () => this.appStateListeners.delete(listener as any) } as any;
     });
+    device.appState = (state) => this.appStateListeners.forEach((listener) => listener(state));
+    // React Native's own Jest setup makes this one deaf
+    const linkListeners = new Set<(event: { url: string }) => void>();
+    jest.spyOn(Linking, 'addEventListener').mockImplementation((_, listener) => {
+      linkListeners.add(listener as any);
+      return { remove: () => linkListeners.delete(listener as any) } as any;
+    });
+    device.openedWith = (url) => linkListeners.forEach((listener) => listener({ url }));
     // Stripe's webhook names the gig, but its sheet only gets a client secret
     const gigFor = new Map<string, string>();
     api.interceptors.response.use((response) => {

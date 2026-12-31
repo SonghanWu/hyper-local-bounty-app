@@ -54,7 +54,14 @@ export interface DeviceState {
   lastKnown: { latitude: number; longitude: number } | null;
   /** What the person does on Stripe's sheet. */
   /** 'wait': the sheet stays open, untouched. */
-  card: 'pay' | 'cancel' | 'decline' | 'wait';
+  /** 'redirect': pays on a web page that comes back to the app by its returnURL. */
+  card: 'pay' | 'cancel' | 'decline' | 'wait' | 'redirect';
+  /** Send the app to the background or back. Set by phone.tsx. */
+  appState: (state: 'background' | 'active') => void;
+  /** A link that opens the app, as from a web page. Set by phone.tsx. */
+  openedWith: (url: string) => void;
+  /** Times the app asked Android for the location permission. */
+  locationRequests: number;
   /** Dialogs on screen, newest last. */
   dialogs: Dialog[];
   openedLinks: string[];
@@ -103,6 +110,9 @@ jest.mock('./device-state', () => ({
     roughMs: null,
     lastKnown: null,
     card: 'pay',
+    appState: () => undefined,
+    openedWith: () => undefined,
+    locationRequests: 0,
     dialogs: [],
     openedLinks: [],
     sheetsShown: 0,
@@ -152,21 +162,73 @@ jest.mock('@react-native-async-storage/async-storage', () => {
 jest.mock('expo-location', () => {
   const { device } = require('./device-state');
   const position = () => ({ coords: { ...device.location, accuracy: device.accuracy }, timestamp: Date.now() });
-  const fix = async ({ accuracy }: { accuracy?: number } = {}) => {
-    if (!device.locationOn) throw new Error('Location services are turned off');
+  const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
+
+  /**
+   * Android with location switched off: Google Play services asks to switch it on,
+   * in an activity over the app, unless mayShowUserSettingsDialog is false
+   * (LocationModule.kt getCurrentPositionAsync and watchPositionImplAsync).
+   * The answer reaches the app before it is resumed.
+   */
+  let waiting: Array<(on: boolean) => void> = [];
+  let shown: unknown;
+  const answer = (on: boolean) => {
+    if (on) device.locationOn = true;
+    waiting.splice(0).forEach((done) => done(on));
+    setTimeout(() => device.appState('active'), 10);
+  };
+  const askToSwitchOn = () =>
+    new Promise<void>((resolve, reject) => {
+      if (!device.dialogs.includes(shown)) {
+        waiting = [];
+        shown = {
+          title: 'Turn on device location?',
+          buttons: [
+            { text: 'No thanks', onPress: () => answer(false) },
+            { text: 'Turn on', onPress: () => answer(true) },
+          ],
+        };
+        device.dialogs.push(shown);
+        setTimeout(() => device.appState('background'), 0);
+      }
+      waiting.push((on) =>
+        on ? resolve() : reject(new Error('Location request failed due to unsatisfied device settings')),
+      );
+    });
+  const switchedOn = async (options: { mayShowUserSettingsDialog?: boolean }) => {
+    if (device.locationOn) return;
+    if (device.os === 'android' && options.mayShowUserSettingsDialog !== false) return askToSwitchOn();
+    throw new Error('Location services are turned off');
+  };
+
+  const fix = async (options: { accuracy?: number; mayShowUserSettingsDialog?: boolean } = {}) => {
+    const { accuracy } = options;
     // As iOS: without permission there is no position to be had
     if (!device.locationAllowed) throw new Error('Location permission is not granted');
+    await switchedOn(options);
     const ms = accuracy === 3 ? (device.roughMs ?? device.gpsMs) : device.gpsMs;
     if (ms) await new Promise((resolve) => setTimeout(resolve, ms));
     return position();
   };
   return {
     Accuracy: { Balanced: 3, High: 4 },
-    requestForegroundPermissionsAsync: async () => ({
-      status: device.locationAllowed ? 'granted' : 'denied',
-      granted: device.locationAllowed,
-      canAskAgain: device.locationAllowed || device.locationCanAskAgain,
-    }),
+    requestForegroundPermissionsAsync: async () => {
+      // Android starts its permission activity on every request, granted or not
+      // (PermissionsService.kt delegateRequestToActivity has no shortcut). The app is
+      // paused and resumed, and hears the answer after 'active'
+      // (ReactActivityDelegate.onResume). Capped, so a loop can't hang a test
+      if (device.os === 'android' && ++device.locationRequests <= 40) {
+        await tick();
+        device.appState('background');
+        await tick();
+        device.appState('active');
+      }
+      return {
+        status: device.locationAllowed ? 'granted' : 'denied',
+        granted: device.locationAllowed,
+        canAskAgain: device.locationAllowed || device.locationCanAskAgain,
+      };
+    },
     getForegroundPermissionsAsync: async () => ({
       status: device.locationAllowed ? 'granted' : 'denied',
     }),
@@ -177,7 +239,11 @@ jest.mock('expo-location', () => {
       // The app asks for nothing vaguer than 500 m
       device.accuracy <= 500 &&
       device.lastKnown && { coords: { ...device.lastKnown, accuracy: 20 }, timestamp: Date.now() - 60_000 },
-    watchPositionAsync: async (_: unknown, onLocation: (p: unknown) => void) => {
+    watchPositionAsync: async (
+      options: { mayShowUserSettingsDialog?: boolean },
+      onLocation: (p: unknown) => void,
+    ) => {
+      if (device.os === 'android' && device.locationAllowed) await switchedOn(options);
       if (device.locationOn && device.locationAllowed) onLocation(position());
       device.watchers.add(onLocation);
       return { remove: () => void device.watchers.delete(onLocation) };
@@ -325,9 +391,14 @@ jest.mock('react-native/Libraries/Modal/Modal', () => {
 jest.mock('@stripe/stripe-react-native', () => {
   const { device } = require('./device-state');
   let clientSecret = '';
+  let returnURL: string | undefined;
+  let comeBack: (url: string) => boolean = () => false;
   return {
+    // iOS only; on Android the library always answers false (functions.ts)
+    handleURLCallback: async (url: string) => device.os === 'ios' && comeBack(url),
     initStripe: async () => undefined,
-    initPaymentSheet: async (options: { paymentIntentClientSecret: string }) => {
+    initPaymentSheet: async (options: { paymentIntentClientSecret: string; returnURL?: string }) => {
+      returnURL = options.returnURL;
       clientSecret = options.paymentIntentClientSecret;
       return {};
     },
@@ -338,6 +409,18 @@ jest.mock('@stripe/stripe-react-native', () => {
       if (device.card === 'cancel') return { error: { code: 'Canceled', message: 'Canceled' } };
       if (device.card === 'decline') {
         return { error: { code: 'Failed', message: 'Your card was declined.' } };
+      }
+      if (device.card === 'redirect' && device.os === 'ios') {
+        // The library closes its web page once the app hands it the returnURL
+        return new Promise((resolve) => {
+          comeBack = (url) => {
+            if (url !== returnURL) return false;
+            device.onPaid(clientSecret);
+            resolve({});
+            return true;
+          };
+          setTimeout(() => device.openedWith(returnURL!), 50);
+        });
       }
       device.onPaid(clientSecret);
       return {};

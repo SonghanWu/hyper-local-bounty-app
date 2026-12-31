@@ -17,9 +17,10 @@ test('location switched off, then refused for good: the app says so and recovers
   ann.device.location = somewhere();
   ann.device.locationOn = false;
   await newcomer(ann, ann.device.location);
+  await ann.answer('Turn on device location?', 'No thanks');
   await ann.sees('Turn on location');
-  ann.device.locationOn = true;
   await ann.tap('Try again');
+  await ann.answer('Turn on device location?', 'Turn on');
   await ann.sees(/^No gigs within/);
 
   await ann.closeApp();

@@ -54,6 +54,8 @@ class LocationService {
    * Request location permissions from user
    */
   async requestPermissions(): Promise<boolean> {
+    // Android pauses and resumes the app for every request, also when it is allowed already
+    if (await this.isAllowed()) return true;
     try {
       const { status: foregroundStatus } = await Location.requestForegroundPermissionsAsync();
 
@@ -83,11 +85,13 @@ class LocationService {
    * Find the phone without making anyone wait for GPS: an iPhone takes up to ten
    * seconds for an exact position. Calls back with the last known position, if
    * there is one, with a quick rough one unless that was recent, and again with
-   * the exact one. Resolves with the first of them.
+   * the exact one. Resolves with the first of them. With location switched off,
+   * Android shows its own dialog, unless `mayAsk` is false: closing that brings
+   * the app back, which must not open it again.
    */
-  async locate(onLocation: (location: UserLocation) => void): Promise<UserLocation | null> {
+  async locate(onLocation: (location: UserLocation) => void, mayAsk = true): Promise<UserLocation | null> {
     let fixed = false;
-    const fix = this.getCurrentLocation().then((location) => {
+    const fix = this.getCurrentLocation(mayAsk).then((location) => {
       fixed = !!location;
       if (location) onLocation(location);
       return location;
@@ -127,24 +131,28 @@ class LocationService {
   /**
    * Get a fresh location. Screens asking at the same time share one GPS request.
    */
-  getCurrentLocation(): Promise<UserLocation | null> {
-    this.pendingFix ??= this.requestFix().finally(() => (this.pendingFix = null));
+  getCurrentLocation(mayAsk = true): Promise<UserLocation | null> {
+    this.pendingFix ??= this.requestFix(mayAsk).finally(() => (this.pendingFix = null));
     return this.pendingFix;
   }
 
   /** From Wi-Fi and cell towers, good to about 100 meters: enough for a list, not for posting. */
   private getRoughLocation(): Promise<UserLocation | null> {
-    this.pendingRoughFix ??= Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced })
+    this.pendingRoughFix ??= Location.getCurrentPositionAsync({
+      accuracy: Location.Accuracy.Balanced,
+      mayShowUserSettingsDialog: false,
+    })
       .then((location) => ({ ...toUserLocation(location), approximate: true }))
       .catch(() => null)
       .finally(() => (this.pendingRoughFix = null));
     return this.pendingRoughFix;
   }
 
-  private async requestFix(): Promise<UserLocation | null> {
+  private async requestFix(mayAsk: boolean): Promise<UserLocation | null> {
     try {
       const location = await Location.getCurrentPositionAsync({
         accuracy: Location.Accuracy.High,
+        mayShowUserSettingsDialog: mayAsk,
       });
       this.latest = toUserLocation(location);
       geofencingService.seenAt(this.latest);
@@ -287,7 +295,7 @@ class LocationService {
   async follow(onLocation: (location: UserLocation) => void): Promise<() => void> {
     try {
       const watch = await Location.watchPositionAsync(
-        { accuracy: Location.Accuracy.Balanced, distanceInterval: 50 },
+        { accuracy: Location.Accuracy.Balanced, distanceInterval: 50, mayShowUserSettingsDialog: false },
         (location) => onLocation(toUserLocation(location)),
       );
       return () => watch.remove();
