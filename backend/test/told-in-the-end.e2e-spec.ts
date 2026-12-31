@@ -74,6 +74,7 @@ const sweeps = async (later = 0) => {
   await h.orders.payUnansweredOrders();
   await h.orders.settleDisputes(new Date(Date.now() + later));
   await h.orders.retryTeamMails();
+  await (h.orders as any).retryMails();
 };
 
 type Stage = 'open' | 'accepted' | 'cancel asked' | 'done' | 'disputed' | 'completed' | 'frozen' | 'taken back' | 'refunded';
@@ -344,6 +345,22 @@ describe("The bank returns a helper's payout: only a message says so, and only t
       pushTwice: false,
       mailTwice: false,
     });
+  });
+});
+
+describe('A returned payout whose push arrived, with the server gone while the mail is under way', () => {
+  it('the helper still gets the mail, once', async () => {
+    await gig('completed');
+    await forget();
+    const run = await tell(payoutBack, { mail: 'gone' });
+    // The process dies with its mail: what it had not committed goes with it
+    await h.db.query(
+      `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND state = 'idle in transaction'`,
+    );
+    await recovers(payoutBack, run);
+    expect(await payoutBack()).toBe(200);
+    await settle();
+    expect(mailsTo('ben').filter((m) => m.text.includes('returned your payout'))).toHaveLength(1);
   });
 });
 

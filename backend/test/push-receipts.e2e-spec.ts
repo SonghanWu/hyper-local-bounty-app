@@ -5,6 +5,7 @@ import { gunzipSync } from 'zlib';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { PushReceiptsService } from '../src/notifications/push-receipts.service';
 import { RedisService } from '../src/redis/redis.service';
+import { MailService } from '../src/mail/mail.service';
 import { User } from '../src/users/user.entity';
 import { Harness } from './harness';
 
@@ -84,6 +85,23 @@ beforeEach(async () => {
   down = false;
   await h.get(RedisService).getClient().del('push:receipts');
   await h.db.query(`DELETE FROM team_notices WHERE key LIKE 'push %'`);
+});
+
+it('a server dying while it mails the team leaves the warning to the next one', async () => {
+  const ann = await person('Ann');
+  outcome.set(ann.token, 'InvalidCredentials');
+  (h.get(MailService).send as jest.Mock).mockImplementationOnce(() => new Promise(() => undefined));
+  await push(ann);
+  void read(20).catch(() => undefined);
+  await new Promise((r) => setTimeout(r, 500));
+  // The process dies with its mail: what it had not committed goes with it
+  await h.db.query(
+    `SELECT pg_terminate_backend(pid) FROM pg_stat_activity WHERE datname = current_database() AND state = 'idle in transaction'`,
+  );
+  await push(ann);
+  await read(20);
+  expect(notDelivered()).toHaveLength(1);
+  h.mails.length = 0;
 });
 
 it('a phone without the app is forgotten a quarter of an hour later, and only that one', async () => {
