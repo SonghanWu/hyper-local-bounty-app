@@ -7,11 +7,11 @@ export interface Elsewhere {
 }
 
 /** Instead of acting from wherever they are: say which gig, and lead back to it. */
-export const leadBack = ({ title, open }: Elsewhere, message: string) => ({
+export const leadBack = ({ title, open }: Elsewhere, message: string, label = 'Open gig') => ({
   message: `About "${title}": ${message}`,
   buttons: [
     { text: 'Not now', style: 'cancel' as const },
     // Not underneath a form they are filling in
-    { text: 'Open gig', onPress: async () => void ((await formSheet.isInTheWay()) || open()) },
+    { text: label, onPress: async () => void ((await formSheet.isInTheWay()) || open()) },
   ],
 });
