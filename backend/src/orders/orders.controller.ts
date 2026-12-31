@@ -16,6 +16,7 @@ import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
 import { AcceptOrderDto } from './dto/accept-order.dto';
 import { CompleteOrderDto } from './dto/complete-order.dto';
+import { CancelOrderDto } from './dto/cancel-order.dto';
 import { NearbyOrdersDto } from './dto/nearby-orders.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { EmailVerifiedGuard } from '../auth/guards/email-verified.guard';
@@ -110,8 +111,12 @@ export class OrdersController {
   }
 
   @Post(':id/cancel')
-  async cancelOrder(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User) {
-    const order = await this.ordersService.cancelOrder(id, user.id);
+  async cancelOrder(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: User,
+    @Body() seen: CancelOrderDto,
+  ) {
+    const order = await this.ordersService.cancelOrder(id, user.id, { expected: seen.outcome });
     return {
       success: true,
       message:

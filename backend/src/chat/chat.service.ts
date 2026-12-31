@@ -151,6 +151,21 @@ export class ChatService {
     return (await query.getMany()).reverse();
   }
 
+  /** Why the two can't write to each other any more, or null if they can. */
+  async whyClosed(orderId: string, userId: string): Promise<string | null> {
+    const order = await this.ordersRepository.findOneByOrFail({ id: orderId });
+    const otherUserId = userId === order.requesterId ? order.helperId : order.requesterId;
+    if (!otherUserId) return null;
+    if (await this.ordersRepository.manager.existsBy(User, { id: otherUserId, deletedAt: Not(IsNull()) })) {
+      return 'They deleted their account, so no message can be sent.';
+    }
+    // Without saying who blocked whom
+    if (await this.safetyService.isBlockedEitherWay(userId, otherUserId)) {
+      return 'No message can be sent in this chat.';
+    }
+    return null;
+  }
+
   /** Who may read this message: not a helper who took over after it was written. */
   async getReaders({ orderId, createdAt }: ChatMessage): Promise<string[]> {
     const order = await this.ordersRepository.findOneByOrFail({ id: orderId });

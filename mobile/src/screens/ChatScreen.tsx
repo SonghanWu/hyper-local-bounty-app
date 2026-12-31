@@ -112,6 +112,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
   const lookAgain = useRef(() => {});
   /** Cancelled, before this chat was opened or since: only to read. */
   const [isOver, setIsOver] = useState(false);
+  /** The server's words for why nothing can be sent: blocked, or the account deleted. */
+  const [closedWhy, setClosedWhy] = useState<string | null>(null);
   const unanswered = useRef(0);
   const leaveWhenSent = useRef<(() => void) | null>(null);
 
@@ -179,7 +181,10 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
 
     const loadHistory = async () => {
       const response = await api.get(`/chat/${orderId}/messages`);
-      if (!closed) addMessages(response.data.messages);
+      if (!closed) {
+        addMessages(response.data.messages);
+        setClosedWhy(response.data.closed ?? null);
+      }
       return response.data.messages as Array<{ id: string }>;
     };
 
@@ -395,8 +400,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     [],
   );
 
-  const overNotice = 'This gig was cancelled, so nobody can write here anymore.';
-  useAnnounce(isOver && overNotice);
+  const overNotice = isOver ? 'This gig was cancelled, so nobody can write here anymore.' : closedWhy;
+  useAnnounce(overNotice);
 
   if (loading) {
     return (
@@ -463,7 +468,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
             messageTextProps={{ matchers: [URL_MATCHER] }}
           />
         )}
-        {...(isOver && {
+        {...(!!overNotice && {
           renderInputToolbar: () => (
             <Text style={styles.over} accessibilityLiveRegion="polite">
               {overNotice}

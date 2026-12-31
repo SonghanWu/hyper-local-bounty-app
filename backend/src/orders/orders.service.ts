@@ -10,6 +10,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, EntityManager, FindOptionsWhere, In, IsNull, LessThanOrEqual, MoreThan, Not } from 'typeorm';
+import { CancelOutcome } from './dto/cancel-order.dto';
 import { UnsentMail } from './unsent-mail.entity';
 import { Order, OrderPaymentStatus, OrderStatus } from './order.entity';
 import { withAgentNote } from '../agents/agent-policy';
@@ -1892,7 +1893,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return this.findOrderById(orderId);
   }
 
-  async cancelOrder(orderId: string, userId: string, { onlyUnpaid = false, onlyOpen = false } = {}): Promise<Order> {
+  async cancelOrder(
+    orderId: string,
+    userId: string,
+    { onlyUnpaid = false, onlyOpen = false, expected = undefined as CancelOutcome | undefined } = {},
+  ): Promise<Order> {
     let reopened: Order | null = null;
     let notify: OrderUpdate | null = null;
 
@@ -1922,7 +1927,32 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         throw new ConflictException('Someone has just taken this gig');
       }
 
-      if (isRequester && order.status === OrderStatus.ACCEPTED && !this.cancelRequestExpired(order)) {
+      const asks = isRequester && order.status === OrderStatus.ACCEPTED && !this.cancelRequestExpired(order);
+      // They agreed to something else, so let them choose again. Older apps don't say
+      const outcome: CancelOutcome = asks
+        ? 'ASKED'
+        : isRequester || order.cancelRequestedAt || order.disputedAt || order.chargebackAt
+          ? 'CANCELLED'
+          : 'REOPENED';
+      // Where nothing can be done at all, the reasons below say why
+      const possible = asks
+        ? !order.doneAt && !order.cancelDeclinedAt && !order.cancelRequestedAt
+        : isRequester || order.status === OrderStatus.ACCEPTED;
+      if (expected && expected !== outcome && possible) {
+        const change =
+          outcome === 'ASKED'
+            ? 'A helper has just taken this gig'
+            : expected === 'ASKED'
+              ? 'Your helper is no longer on this gig'
+              : order.chargebackAt
+                ? "The requester's bank is now reviewing the payment"
+                : order.disputedAt
+                  ? 'The requester has just reported a problem'
+                  : 'The requester has just asked to cancel';
+        throw new ConflictException(`${change}, so nothing was cancelled. Look at it again before you choose.`);
+      }
+
+      if (asks) {
         if (order.doneAt) {
           throw new BadRequestException(
             order.disputedAt
