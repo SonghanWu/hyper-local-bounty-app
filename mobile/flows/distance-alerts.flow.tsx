@@ -182,12 +182,26 @@ test('notifications refused: the warning is still shown in the app, to the reque
   await newcomer(ann, spot);
   await postGig(ann, 'Wait for me');
   await share(ann);
+  // Nobody to meet yet
+  await walk(ann, north(spot, 900));
+  expect(warnings(ann)).toEqual([]);
+  expect(ann.device.dialogs).toEqual([]);
+  await walk(ann, spot);
+  const ben = await newcomer(phoneFor('Ben'), spot);
+  await openNearbyGig(ben, 'Wait for me');
+  await accept(ben);
+  await openMyGig(ann, 'Wait for me');
+  await ann.goHome();
   await walk(ann, north(spot, 900));
   await ann.answer(TITLE);
   await openMyGig(ann, 'Wait for me');
   await ann.tap('Cancel gig');
   await ann.answer('Cancel this gig?', 'Cancel gig');
-  await ann.answer('Gig cancelled');
+  await ann.answer('Cancellation requested');
+  await ben.answer('Gig updated');
+  await ben.tap('Agree to cancel');
+  await ben.answer('Agree to cancel?', 'Agree');
+  await ann.answer('Gig updated');
   await ann.goHome();
   ann.device.notified.length = 0;
   await walk(ann, north(spot, 1500), 600);

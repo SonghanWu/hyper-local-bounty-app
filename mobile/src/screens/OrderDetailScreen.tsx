@@ -246,6 +246,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
           ? 'Your gig will be visible to helpers in a moment.'
           : 'It is being confirmed. Helpers can see your gig as soon as it is.',
       );
+    } else if (result === 'gig cancelled') {
+      await loadOrderDetail();
+      tell('Gig cancelled', 'It was cancelled while you were paying, so your payment is refunded to your card.');
     } else {
       // It may have been cancelled or paid on another phone
       await loadOrderDetail({ quietly: true });

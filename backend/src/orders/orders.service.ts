@@ -10,7 +10,8 @@ import {
 import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, EntityManager, In, IsNull, LessThanOrEqual, Not } from 'typeorm';
 import { Order, OrderPaymentStatus, OrderStatus } from './order.entity';
-import { CreateOrderDto } from './dto/create-order.dto';
+import { withAgentNote } from '../agents/agent-policy';
+import { CreateOrderDto, DESCRIPTION_MAX } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
 import { AcceptOrderDto } from './dto/accept-order.dto';
 import { NearbyOrdersDto } from './dto/nearby-orders.dto';
@@ -1328,7 +1329,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         // A card payment is fixed: the reward can't change and a cancelled
         // (refunded) order can't be reopened. Post a new order instead.
         if (wasCancelled) {
-          throw new BadRequestException('A cancelled gig that was paid by card cannot be opened again. Post a new gig instead.');
+          throw new BadRequestException('A cancelled gig cannot be opened again. Post a new gig instead.');
         }
         if (
           updateOrderDto.rewardAmount !== undefined &&
@@ -1337,7 +1338,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           throw new BadRequestException('The reward of a paid gig cannot be changed');
         }
         if (updateOrderDto.title !== undefined) order.title = updateOrderDto.title;
-        if (updateOrderDto.description !== undefined) order.description = updateOrderDto.description;
+        if (updateOrderDto.description !== undefined) {
+          order.description = order.agentKeyId
+            ? withAgentNote(updateOrderDto.description ?? '', DESCRIPTION_MAX)
+            : updateOrderDto.description;
+        }
         await manager.save(Order, order);
         return;
       }
@@ -1452,7 +1457,18 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       } else if (isRequester || order.cancelRequestedAt || order.disputedAt) {
         // Nobody has accepted, the helper ran out of time, or the helper backs out
         // of a cancellation or dispute (which gives the requester what they asked)
-        notify = await this.refundAndCancel(manager, order, isRequester ? order.helperId : order.requesterId);
+        notify = await this.refundAndCancel(manager, order, isRequester ? order.helperId : order.requesterId, { onlyUnpaid });
+        if (onlyUnpaid) {
+          notify = {
+            to: order.requesterId,
+            payload: {
+              orderId: order.id,
+              title: order.title,
+              status: 'CANCELLED',
+              message: `Your AI agent withdrew "${order.title}", so there is nothing to pay.`,
+            },
+          };
+        }
       } else if (order.chargebackAt) {
         // The money is frozen, so nobody else may start on it. The bank's
         // decision settles the payment (handlePaymentIssue).
@@ -1640,9 +1656,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     manager: EntityManager,
     order: Order,
     notifyUserId: string | null,
+    { onlyUnpaid = false } = {},
   ): Promise<OrderUpdate | null> {
     if (order.paymentStatus !== OrderPaymentStatus.NOT_REQUIRED) {
-      await this.paymentsService.refundOrder(manager, order);
+      await this.paymentsService.refundOrder(manager, order, { onlyUnpaid });
     } else if (toCents(order.escrowedAmount ?? 0) > 0) {
       await this.walletService.refundEscrow(
         manager,

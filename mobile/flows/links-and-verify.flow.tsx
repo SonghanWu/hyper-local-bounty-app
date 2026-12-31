@@ -142,7 +142,11 @@ test('fees, limits, payout day and waiting times agree: app, website and server'
   await ben.tap('Mark as done');
   expect((await ben.answer('Work finished?', 'Mark as done')).message).toContain('72 hours');
   await ann.answer('Gig updated');
-  await ann.sees(/within 72 hours/);
+  await ann.sees(/report a problem by /);
+  const [, deadline] = ann.lines().join(' ').match(/report a problem by (.+?), or the helper is paid/)!;
+  const hoursLeft = (Date.parse(deadline.replace(/\u202f/g, ' ')) - Date.now()) / 3_600_000;
+  expect(hoursLeft).toBeGreaterThan(71.9);
+  expect(hoursLeft).toBeLessThan(72.1);
   await ann.goBack();
   await ann.tap('Wallet');
   await ann.tap('How payouts work');

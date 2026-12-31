@@ -333,6 +333,8 @@ export default function HomeScreen({ navigation }: Props) {
             Alert.alert('Gig posted', `Payment received. Your gig is now visible to helpers nearby.${howToHear}`);
           } else if (result === 'confirming') {
             Alert.alert('Gig posted', `Your payment is being confirmed. Helpers nearby can see your gig as soon as it is.${howToHear}`);
+          } else if (result === 'gig cancelled') {
+            Alert.alert('Gig cancelled', 'It was cancelled while you were paying, so your payment is refunded to your card.');
           } else {
             Alert.alert(
               'Payment needed',

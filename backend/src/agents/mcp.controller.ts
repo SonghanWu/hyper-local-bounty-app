@@ -3,7 +3,7 @@ import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import type { Request as ExpressRequest, Response as ExpressResponse } from 'express';
 import { Readable } from 'stream';
 import * as z from 'zod';
-import { cleanText } from '../common/clean-text.decorator';
+import { cleanText, oneLine } from '../common/clean-text.decorator';
 import { TITLE_MAX } from '../orders/dto/create-order.dto';
 import { AgentKey } from './agent-key.entity';
 import { AgentApiOnGuard, AgentKeyGuard, CurrentAgent } from './agent.guards';
@@ -18,7 +18,10 @@ Results are text messages from the helper; PinGig can't send photos yet. What he
 
 Be fair to the helper: say exactly what to do, where, by when and what to report back.`;
 
-const text = (min: number, max: number) => z.string().transform((s) => cleanText(s) as string).pipe(z.string().min(min).max(max));
+const MAX_CALLS_AT_ONCE = 20;
+
+const text = (min: number, max: number, clean = cleanText) =>
+  z.string().transform((s) => clean(s) as string).pipe(z.string().min(min).max(max));
 const gigId = z.object({ gig_id: z.uuid() });
 
 /** POST /mcp — the agent API as MCP tools. Every request stands alone, so any server can answer it. */
@@ -41,6 +44,10 @@ export class McpController implements OnModuleDestroy {
   async serve(@Req() req: ExpressRequest, @Res() res: ExpressResponse, @CurrentAgent() agent: AgentKey) {
     // The ones MCP knows; fetch's Request refuses some of the others
     if (!['GET', 'POST', 'DELETE'].includes(req.method)) throw new MethodNotAllowedException();
+    // A batch counts as one request for the rate limit
+    if (Array.isArray(req.body) && req.body.length > MAX_CALLS_AT_ONCE) {
+      throw new BadRequestException(`Send at most ${MAX_CALLS_AT_ONCE} calls in one request`);
+    }
     const gone = new AbortController();
     res.on('close', () => gone.abort());
     const headers = new Headers();
@@ -81,7 +88,7 @@ export class McpController implements OnModuleDestroy {
           `You may offer $10 to $${Number(agent.maxRewardUsd)}. Not allowed: login codes, accounts, IDs, fake reviews, referrals, moving money, ` +
           'impersonation, following people, reshipping, entering homes.',
         inputSchema: z.object({
-          title: text(1, TITLE_MAX).describe('Short and concrete, e.g. "Check how long the line at Joe\'s is"'),
+          title: text(1, TITLE_MAX, oneLine).describe('Short and concrete, e.g. "Check how long the line at Joe\'s is"'),
           description: text(20, AGENT_DESCRIPTION_MAX).describe(
             'What to do, the exact address, by when, and what to report back as text',
           ),

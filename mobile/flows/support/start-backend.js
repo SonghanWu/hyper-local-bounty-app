@@ -37,6 +37,7 @@ module.exports = async () => {
     DB_DATABASE: DATABASE,
     JWT_SECRET: 'flow-secret',
     MAIL_DRIVER: 'log',
+    AGENT_API: 'on',
     PAYMENTS_MODE: 'stripe',
     STRIPE_FAKE: 'true',
     STRIPE_PUBLISHABLE_KEY: 'pk_test_fake',
