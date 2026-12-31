@@ -409,7 +409,7 @@ test('logging out while the account is being deleted: the next person is not sig
   await sleep(AFTERMATH_MS);
 
   // Bo's account is fine, and the phone should neither say otherwise nor log him out
-  expect(phone.device.dialogs.map((d) => d.title)).not.toContain('Account deleted');
+  expect(phone.news().map((d) => d.title)).not.toContain('Account deleted');
   await noGigs(phone);
   expect(phone.device.dialogs).toEqual([]);
 });

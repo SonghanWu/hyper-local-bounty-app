@@ -239,14 +239,14 @@ test('the password is changed on another phone while this one is offline with a 
   await chat(ann, 'Is noon still fine?');
   network.restore();
 
-  const titles = () => ann.device.dialogs.map((d) => d.title);
+  const titles = () => ann.news().map((d) => d.title);
   /** Either way of saying that the message may not have gone. */
   const aboutIt = /^(Message not sent|Slow connection)$/;
   for (let i = 0; i < 150 && titles().length < 2; i++) await sleep(100);
   expect(titles()).toHaveLength(2);
   expect(titles()).toContain('Please log in again');
-  expect(titles().filter((title) => aboutIt.test(title))).toHaveLength(1);
-  ann.device.dialogs.length = 0;
+  expect(titles().filter((title) => aboutIt.test(title!))).toHaveLength(1);
+  ann.putAway();
   await ann.sees('New to PinGig?');
   await chat(ben, 'Noon it is?');
 
