@@ -34,6 +34,7 @@ import { User } from '../users/user.entity';
 import { DemoGroup, demoGroupOf, demoGroupOfOrder } from './review-demo';
 import { MonthlyPayout } from './monthly-payout.entity';
 import { atMost } from '../common/at-most';
+import { surely } from '../common/surely';
 import { choiceSetting, numberSetting } from '../common/settings';
 import {
   BedrockDisputeJudge,
@@ -810,7 +811,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     // Lock the order row so two concurrent "complete" requests cannot both
     // pay the helper, and do the payment and the status change in ONE DB
     // transaction so money never moves without the order being COMPLETED.
-    await this.paymentsService.moneyTransaction(async (manager) => {
+    await this.moneySurely(async (manager) => {
       const order = await this.lockOrder(manager, orderId);
 
       // Only requester can mark order as completed
@@ -833,6 +834,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     });
 
     return this.findOrderById(orderId);
+  }
+
+  private moneySurely(work: (manager: EntityManager) => Promise<void>): Promise<void> {
+    return surely(this.dataSource, work, (run) => this.paymentsService.moneyTransaction(run));
   }
 
   /** Pay the held reward to the helper and close a locked, ACCEPTED order. */
@@ -1000,7 +1005,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     for (const { id } of due) {
       try {
         const updates: OrderUpdate[] = [];
-        await this.dataSource.transaction(async (manager) => {
+        await surely(this.dataSource, async (manager) => {
           const order = await this.lockOrder(manager, id);
           if (
             order.status !== OrderStatus.ACCEPTED ||
@@ -1062,7 +1067,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     let mail: string | null = null;
     let found: Order | null = null;
     let lateWin = false;
-    await this.dataSource.transaction(async (manager) => {
+    await surely(this.dataSource, async (manager) => {
       const order = await manager
         .createQueryBuilder(Order, 'o')
         .setLock('pessimistic_write')
@@ -1586,7 +1591,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     let reopened: Order | null = null;
     let notify: OrderUpdate | null = null;
 
-    await this.paymentsService.moneyTransaction(async (manager) => {
+    await this.moneySurely(async (manager) => {
       const order = await this.lockOrder(manager, orderId);
 
       // Both requester and helper can cancel
@@ -1713,7 +1718,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /** The helper's answer to a pending cancellation request. */
   async answerCancelRequest(orderId: string, helperId: string, answer: CancelAnswer): Promise<Order> {
     let notify: OrderUpdate | null = null;
-    await this.paymentsService.moneyTransaction(async (manager) => {
+    await this.moneySurely(async (manager) => {
       const order = await this.lockOrder(manager, orderId);
       if (order.helperId !== helperId) {
         throw new BadRequestException('Only the helper can answer a cancellation request');
@@ -1756,7 +1761,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /** The team takes a gig down after a report (scripts/moderate). Waits for the messages, as the script exits afterwards. */
   async removeGig(orderId: string): Promise<Order> {
     let updates: OrderUpdate[] = [];
-    await this.paymentsService.moneyTransaction(async (manager) => {
+    await this.moneySurely(async (manager) => {
       const order = await this.lockOrder(manager, orderId);
       if (order.status !== OrderStatus.PENDING && order.status !== OrderStatus.ACCEPTED) {
         throw new BadRequestException(`This gig is already ${order.status.toLowerCase()}`);
@@ -1828,7 +1833,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     if (outcome === 'payout') {
       await this.confirmAndPay(orderId, order.requesterId);
     } else {
-      await this.dataSource.transaction(async (manager) => {
+      await surely(this.dataSource, async (manager) => {
         const locked = await this.lockOrder(manager, orderId);
         if (locked.status !== OrderStatus.ACCEPTED || !(locked.cancelDeclinedAt || locked.disputedAt)) {
           throw new BadRequestException('This gig was settled in the meantime');
@@ -1870,7 +1875,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     for (const { id } of due) {
       try {
         const updates: OrderUpdate[] = [];
-        await this.dataSource.transaction(async (manager) => {
+        await surely(this.dataSource, async (manager) => {
           const order = await this.lockOrder(manager, id);
           if (order.status !== OrderStatus.ACCEPTED || order.chargebackAt || !this.cancelRequestExpired(order)) return;
           const toHelper = await this.refundAndCancel(manager, order, order.helperId);

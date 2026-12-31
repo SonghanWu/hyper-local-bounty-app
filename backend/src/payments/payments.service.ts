@@ -15,6 +15,7 @@ import { toCents } from '../wallet/wallet.service';
 import { atMost } from '../common/at-most';
 import { choiceSetting, numberSetting } from '../common/settings';
 import { Turnstile } from '../common/turnstile';
+import { surely } from '../common/surely';
 
 /** Something Stripe told us about a payment after it was made. */
 export type PaymentIssue = {
@@ -430,7 +431,11 @@ export class PaymentsService implements OnModuleInit {
         // Paid earlier today, and earned more since: that waits for next month
         if (await this.gw.hasPayout(helper.stripeAccountId, key)) continue;
         // Stripe repeats its first answer to a key, a refusal too, so a later try needs a new one
-        await this.gw.createPayout(helper.stripeAccountId, available, `${key}-${now.getUTCHours()}-${available}`);
+        const sent = `${key}-${now.getUTCHours()}-${available}`;
+        await this.gw.createPayout(helper.stripeAccountId, available, sent).catch(async (error) => {
+          // Made, with the answer lost: the next run would find nothing to pay, and nobody would tell them
+          if (!(await this.gw.hasPayout(helper.stripeAccountId, sent).catch(() => false))) throw error;
+        });
         paid += 1;
         if (!helper.deletedAt) {
           this.onPayoutSent?.(helper, available, key).catch((error) =>
@@ -542,7 +547,7 @@ export class PaymentsService implements OnModuleInit {
     let paidOrder: Order | null = null;
     let refundLateCancel = false;
     let refunded: Order | null = null;
-    await this.dataSource.transaction(async (manager) => {
+    await surely(this.dataSource, async (manager) => {
       const order = await manager
         .createQueryBuilder(Order, 'o')
         .setLock('pessimistic_write')
