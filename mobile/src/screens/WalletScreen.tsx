@@ -10,6 +10,7 @@ import {
   getPaymentsConfig,
   getPayoutStatus,
   startPayoutOnboarding,
+  isOnHold,
   PayoutStatus,
 } from '../services/payments';
 import { Button, IconName, Loading, Message } from '../components/ui';
@@ -280,14 +281,24 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
                     ? "Couldn't check your payout setup"
                     : payouts.payoutsEnabled
                     ? 'Ready to receive payments'
-                    : payouts.connected
-                      ? 'Setup not finished'
-                      : 'Not set up yet'}
+                    : payouts.gone
+                      ? 'Your Stripe payout account can no longer be used'
+                      : isOnHold(payouts)
+                        ? 'Payouts on hold at Stripe'
+                        : payouts.connected
+                          ? 'Setup not finished'
+                          : 'Not set up yet'}
                 </Text>
                 {!payouts?.demo && (
                   <Button
                     kind={payouts?.payoutsEnabled ? 'secondary' : 'money'}
-                    label={!payouts || payouts.payoutsEnabled ? 'Update payout details' : 'Set up payouts'}
+                    label={
+                      !payouts || payouts.payoutsEnabled
+                        ? 'Update payout details'
+                        : isOnHold(payouts)
+                          ? 'Open Stripe'
+                          : 'Set up payouts'
+                    }
                     onPress={startPayoutOnboarding}
                   />
                 )}

@@ -222,7 +222,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             }
           } catch (error: any) {
             if (error.response?.data?.error === 'PAYOUTS_NOT_SET_UP') {
-              promptPayoutSetup();
+              await promptPayoutSetup();
             } else if (!handleEmailNotVerified(error, navigation)) {
               tellFailed('Could not accept this gig', error);
               // Most likely it was taken or cancelled in the meantime

@@ -74,7 +74,7 @@ test('thirty-two gigs over two months, with cents: both wallets add up to the ce
   expect(total(paid)).toBe(-rewards.reduce((sum, c) => sum + c, 0));
 });
 
-test('a returned payout and a payout account Stripe restricts: the earnings stay, setup is asked for again', async () => {
+test('a returned payout and a payout account Stripe restricts: the earnings stay, the wallet says they are on hold', async () => {
   const [ann, ben] = await pair();
   await finishedGig(ann, ben, 'Small job', 11.11);
   const before = await wallet(ben, 'Earned: Small job');
@@ -89,23 +89,53 @@ test('a returned payout and a payout account Stripe restricts: the earnings stay
   await ben.pullToRefresh();
   expect(await wallet(ben, 'Earned: Small job')).toEqual(before);
 
-  await stripeEvent('account.updated', { id: account, payouts_enabled: false });
+  await stripeEvent('account.updated', { id: account, payouts_enabled: false, requirements: { currently_due: ['external_account'] } });
   await ben.goHome();
   await ben.tap('Wallet');
-  await ben.sees('Setup not finished');
-  expect(ben.hasButton('Set up payouts')).toBe(true);
+  await ben.sees('Payouts on hold at Stripe');
+  expect(ben.hasButton('Set up payouts')).toBe(false);
+  // What Stripe asks for is filled in on its setup form, not on the dashboard
+  ben.device.openedLinks.length = 0;
+  await ben.tap('Open Stripe');
+  for (let i = 0; i < 100 && !ben.device.openedLinks.length; i++) await ben.rest();
+  expect(ben.device.openedLinks[0]).toContain('/setup/');
 
   const next = await paidGig(ann, 'Next job', 30);
   await ben.goHome();
   await openNearbyGig(ben, 'Next job');
   await ben.tap(/^Accept for \$/);
   await ben.answer('Accept this gig?', 'Accept');
-  await ben.answer('Set up payouts first', 'Set up payouts');
-  for (let i = 0; i < 50 && !ben.device.openedLinks.length; i++) await ben.rest();
+  ben.device.openedLinks.length = 0;
+  await ben.answer('Payouts on hold at Stripe', 'Open Stripe');
+  for (let i = 0; i < 100 && !ben.device.openedLinks.length; i++) await ben.rest();
   await stripeEvent('account.updated', { id: account, payouts_enabled: true });
   await accept(ben);
   expect((await ann.myGigs()).find((g) => g.id === next)!.status).toBe('ACCEPTED');
   expect(await wallet(ben, 'Earned: Small job')).toEqual(before);
+});
+
+test('a payout account that Stripe no longer has: the wallet and Accept say so', async () => {
+  const [ann, ben] = await pair();
+  await finishedGig(ann, ben, 'Before it went', 20);
+  const { stripeAccountId: account } = (await ben.call('get', '/users/me')).user;
+  await fetch(`${process.env.FLOW_URL}/payments/webhook`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ type: 'account.application.deauthorized', account, data: { object: {} } }),
+  });
+
+  await ben.goHome();
+  await ben.tap('Wallet');
+  await ben.sees('Your Stripe payout account can no longer be used');
+  expect(ben.hasButton('Set up payouts')).toBe(true);
+
+  await paidGig(ann, 'After it went', 30);
+  await ben.goHome();
+  await openNearbyGig(ben, 'After it went');
+  await ben.tap(/^Accept for \$/);
+  await ben.answer('Accept this gig?', 'Accept');
+  // The server still believes in the account until it asks Stripe
+  expect((await ben.answer('Set up payouts again', 'Not now')).message).toContain('can no longer be used');
 });
 
 test('chargeback opened and won while both are on the page: pop-ups, notice, buttons and chat agree', async () => {

@@ -49,8 +49,11 @@ export class HelperCannotBePaid extends BadRequestException {
     readonly gone: boolean,
   ) {
     super(
-      'Your helper has to set up payouts again before they can be paid, so this gig is not completed yet. ' +
-        'The reward is still held. Confirm again once they have.',
+      (gone
+        ? 'Your helper has to set up payouts again before they can be paid'
+        : 'Stripe can’t send money to your helper’s payout account right now') +
+        ', so this gig is not completed yet. The reward is still held. ' +
+        (gone ? 'Confirm again once they have.' : 'Your helper has been told. Confirm again once it is sorted out.'),
     );
   }
 }
@@ -344,8 +347,8 @@ export class PaymentsService implements OnModuleInit {
     const repo = this.dataSource.getRepository(User);
     const helper = await repo.findOne({ where: { id: helperId } });
     if (!helper?.stripeAccountId || helper.stripePayoutsEnabled) return;
-    const status = await this.gw.getAccountStatus(helper.stripeAccountId);
-    if (status.payoutsEnabled) await this.savePayoutsEnabled(helper.id, helper.stripeAccountId, true);
+    const status = await this.accountStatus(helper.stripeAccountId);
+    if (status?.payoutsEnabled) await this.savePayoutsEnabled(helper.id, helper.stripeAccountId, true);
   }
 
   async assertCanReceivePayouts(helperId: string, manager: EntityManager) {
@@ -354,7 +357,8 @@ export class PaymentsService implements OnModuleInit {
       throw new ForbiddenException({
         statusCode: 403,
         error: 'PAYOUTS_NOT_SET_UP',
-        message: 'Set up payouts in your Wallet before accepting paid gigs',
+        // True for someone who never set up and for someone Stripe has stopped paying
+        message: 'Your payouts have to be on before you can accept paid gigs. Check your Wallet.',
       });
     }
   }
@@ -596,8 +600,9 @@ export class PaymentsService implements OnModuleInit {
     const status = existing && (await this.accountStatus(existing));
     if (status) {
       await this.gw.setManualPayouts(existing);
-      // Once everything is filled in, the setup form has nothing left to change
-      if (status.detailsSubmitted) return this.gw.createDashboardLink(existing);
+      // Once everything is filled in, the setup form has nothing left to change, unless
+      // Stripe asks for more: https://docs.stripe.com/connect/hosted-onboarding
+      if (status.detailsSubmitted && !status.requirementsDue) return this.gw.createDashboardLink(existing);
     } else if (existing) {
       // Earlier transfers are still found by gig, so a new account can't be paid for them twice
       this.logger.warn(`ACCOUNT_GONE helper=${user.id} account=${existing}`);
@@ -622,7 +627,8 @@ export class PaymentsService implements OnModuleInit {
     if (status.payoutsEnabled !== user.stripePayoutsEnabled) {
       await this.savePayoutsEnabled(user.id, user.stripeAccountId, status.payoutsEnabled);
     }
-    return { connected: status !== none, ...status };
+    // gone: they had an account, so "not set up yet" would be untrue
+    return { connected: status !== none, ...status, ...(status === none && { gone: true }) };
   }
 
   // ── Webhooks ────────────────────────────────────────────────────────
