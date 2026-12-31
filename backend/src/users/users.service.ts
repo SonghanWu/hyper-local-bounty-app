@@ -10,7 +10,9 @@ import { randomBytes } from 'crypto';
 import * as bcrypt from 'bcrypt';
 import { Subject } from 'rxjs';
 import { User } from './user.entity';
+import { Order, OrderStatus } from '../orders/order.entity';
 import { isReviewDemoEmail } from '../orders/review-demo';
+import { stampsFor } from './stamps';
 
 /** A request that was on its way while the account was deleted must not write anything back. */
 const stillHere = (id: string) => ({ id, deletedAt: IsNull() });
@@ -106,6 +108,24 @@ export class UsersService {
       await this.usersRepository.update(stillHere(userId), changes);
     }
     return this.findById(userId);
+  }
+
+  /** The caller's own stamps, worked out from the gigs they finished. */
+  async getStamps(userId: string) {
+    const finished = { status: OrderStatus.COMPLETED };
+    const orders = await this.dataSource.getRepository(Order).find({
+      select: ['id', 'requesterId', 'helperId', 'createdAt', 'acceptedAt', 'completedAt', 'updatedAt'],
+      where: [
+        { ...finished, requesterId: userId },
+        { ...finished, helperId: userId },
+      ],
+    });
+    const gigs = orders
+      .filter((order) => order.helperId)
+      // The oldest gigs didn't note when they were completed
+      .map((order) => ({ ...order, finishedAt: order.completedAt ?? order.updatedAt }))
+      .sort((a, b) => a.finishedAt.getTime() - b.finishedAt.getTime() || a.id.localeCompare(b.id));
+    return stampsFor(gigs, userId);
   }
 
   /** Someone logged out on this phone: it gets nobody's notifications. */
