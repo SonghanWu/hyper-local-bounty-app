@@ -1,6 +1,7 @@
 import { Network, phoneFor, type Phone } from './support';
 import { accept, chat, emailFor, fillInGig, neighbours, openMyGig, openNearbyGig, postGig, somewhere } from './support/people';
 import { unclear } from './support/walker';
+import { PIN } from './support/pin';
 
 const problems: string[] = [];
 const look = (phone: Phone, where: string, onlyRead?: string[]) =>
@@ -46,9 +47,9 @@ test('every tab and sheet can be used by ear', async () => {
   await ann.pullToRefresh();
   look(ann, 'Nearby');
   await ann.tap('Map');
-  for (let i = 0; i < 50 && !ann.hasButton('Map pin'); i++) await ann.rest();
+  for (let i = 0; i < 50 && !ann.hasButton(PIN); i++) await ann.rest();
   // Two gigs, two pins: tap the first
-  await ann.tapNow('Map pin');
+  await ann.tapNow(PIN);
   expect(ann.hasButton('Close')).toBe(true);
   look(ann, 'Map with a gig picked');
   await ann.tap('My gigs');

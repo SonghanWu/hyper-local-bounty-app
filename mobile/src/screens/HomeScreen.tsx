@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { Alert, AppState, FlatList, Linking, Platform, RefreshControl, StyleSheet, Switch, Text, View } from 'react-native';
+import { Alert, AppState, FlatList, Linking, Platform, Pressable, RefreshControl, StyleSheet, Switch, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import { me } from '../services/me';
@@ -511,9 +511,9 @@ export default function HomeScreen({ navigation }: Props) {
                   <Text style={type.strong}>Alerts for new gigs</Text>
                   <Text style={type.small}>Near where you last opened PinGig, for 24 hours</Text>
                   {refusesNotifications && wantsAlerts && (
-                    <Text style={[type.small, styles.link]} accessibilityRole="link" onPress={() => Linking.openSettings()}>
-                      Notifications are turned off. Allow them in Settings.
-                    </Text>
+                    <Pressable accessibilityRole="link" style={styles.settingsLink} onPress={() => Linking.openSettings()}>
+                      <Text style={[type.small, styles.link]}>Notifications are turned off. Allow them in Settings.</Text>
+                    </Pressable>
                   )}
                 </View>
                 <Switch
@@ -610,6 +610,7 @@ const styles = StyleSheet.create({
   },
   setting: { flexDirection: 'row', alignItems: 'center', gap: 12 },
   settingText: { flex: 1 },
+  settingsLink: { minHeight: 44, justifyContent: 'center' },
   footer: {
     paddingHorizontal: 20,
     paddingVertical: 12,

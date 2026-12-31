@@ -11,6 +11,7 @@ import {
   signUp,
   somewhere,
 } from './support/people';
+import { PIN } from './support/pin';
 
 test('wandering between all tabs and gigs never gets stuck', async () => {
   const [ann, ben] = await neighbours('Ann', 'Ben');
@@ -20,7 +21,7 @@ test('wandering between all tabs and gigs never gets stuck', async () => {
   for (let i = 0; i < 6; i++) {
     await ben.tap('Map');
     await ben.sees('1 gig within 2 km');
-    await ben.tap('Map pin');
+    await ben.tap(PIN);
     await ben.tap('Water the plants');
     await ben.sees('Requester');
     await ben.goBack();

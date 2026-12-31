@@ -2,6 +2,7 @@ import { Alert, Linking } from 'react-native';
 import { handleURLCallback, initStripe, initPaymentSheet, presentPaymentSheet } from '@stripe/stripe-react-native';
 import api from './api';
 import { currentLogin, ifStillOn } from './login';
+import { Elsewhere, leadBack } from '../utils/elsewhere';
 import { formSheet } from '../utils/formSheet';
 import { inWords, isLoginExpired, showError } from '../utils/showError';
 
@@ -163,13 +164,15 @@ export async function startPayoutOnboarding(): Promise<void> {
 }
 
 /** Explains why an order can't be accepted yet and offers payout setup. */
-export function promptPayoutSetup() {
-  Alert.alert(
-    'Set up payouts first',
-    'PinGig pays helpers through Stripe. Add your bank details once and you can accept paid gigs.',
-    [
-      { text: 'Not now', style: 'cancel' },
-      { text: 'Set up payouts', onPress: () => startPayoutOnboarding() },
-    ],
-  );
+export function promptPayoutSetup(elsewhere?: Elsewhere) {
+  const title = 'Set up payouts first';
+  const why = 'PinGig pays helpers through Stripe. Add your bank details once and you can accept paid gigs.';
+  if (elsewhere) {
+    const { message, buttons } = leadBack(elsewhere, why);
+    return Alert.alert(title, message, buttons);
+  }
+  Alert.alert(title, why, [
+    { text: 'Not now', style: 'cancel' },
+    { text: 'Set up payouts', onPress: () => startPayoutOnboarding() },
+  ]);
 }

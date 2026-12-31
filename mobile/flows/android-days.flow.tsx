@@ -21,6 +21,7 @@ import {
   somewhere,
 } from './support/people';
 import { paidGig, setUpPayouts } from './support/seed';
+import { PIN } from './support/pin';
 
 const TITLE_FIELD = 'What do you need done?';
 
@@ -585,7 +586,7 @@ test('the map: a pin opened, the gig read and accepted, back to the map, then ba
   await paidGig(ann, 'Found on the map');
   await ben.tap('Map');
   await ben.sees(/^1 gig within/);
-  await ben.tap('Map pin');
+  await ben.tap(PIN);
   await ben.tap('Found on the map');
   await ben.sees('Requester');
   await accept(ben);

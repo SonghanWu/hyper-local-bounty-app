@@ -5,6 +5,7 @@
 import { Network, phoneFor, type Phone } from './support';
 import { accept, chat, emailFor, logIn, logOut, newcomer, openMyGig, openNearbyGig, PASSWORD, somewhere } from './support/people';
 import { finishedGig, paidGig, setUpPayouts } from './support/seed';
+import { PIN } from './support/pin';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -99,9 +100,9 @@ jest.mock('react-native-maps', () => {
     React.useImperativeHandle(ref, () => ({ animateToRegion: () => undefined }));
     return <View testID="map">{children}</View>;
   });
-  const Marker = ({ onPress }: any) => {
+  const Marker = ({ onPress, accessibilityLabel }: any) => {
     meter.pinDraws += 1;
-    return <Pressable accessibilityLabel="Map pin" onPress={onPress} />;
+    return <Pressable accessibilityLabel={accessibilityLabel} onPress={onPress} />;
   };
   return { __esModule: true, default: MapView, Marker, PROVIDER_GOOGLE: 'google' };
 });
@@ -354,7 +355,7 @@ test('on Android, nine map cards opened, closed and left behind keep no Back but
   await ann.sees(/gigs? within/);
   const before = meter.back.size;
   for (let i = 0; i < 9; i++) {
-    await ann.tap('Map pin');
+    await ann.tap(PIN);
     await ann.sees('Ben needs a ladder');
     expect(meter.back.size).toBe(before + 1);
     if (i % 3 === 0) await ann.back();

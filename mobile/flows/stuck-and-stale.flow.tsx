@@ -5,6 +5,7 @@
 import { mailedCode, phoneFor, stripeEvent } from './support';
 import { emailFor, newcomer, openMyGig, postGig, somewhere, PASSWORD } from './support/people';
 import { finishedGig, setUpPayouts } from './support/seed';
+import { PIN } from './support/pin';
 
 const wait = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -46,7 +47,7 @@ test('a gig posted at the pin of the open card shows in it', async () => {
   const ben = await newcomer(phoneFor('Ben'), location);
   await ben.tap('Map');
   await ben.sees(/^1 gig within/);
-  await ben.tap('Map pin');
+  await ben.tap(PIN);
   await ben.sees('First at this door');
 
   await postGig(ann, 'Second at this door');

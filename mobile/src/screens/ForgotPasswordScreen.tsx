@@ -28,13 +28,16 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
   const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
 
-  const run = async (request: () => Promise<void>) => {
+  /** `failed` names a failure for someone who didn't wait for it. */
+  const run = async (request: () => Promise<void>, failed?: (error: any) => string) => {
     setError(null);
     setBusy(true);
     try {
       await request();
     } catch (error: any) {
       setError(inWords(error));
+      // Or they go on thinking that it worked
+      if (failed && !navigation.isFocused()) Alert.alert(failed(error), inWords(error));
     } finally {
       setBusy(false);
     }
@@ -71,7 +74,7 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
       Alert.alert('Password changed', 'Log in with your new password.');
       // They may have moved on while it took its time
       if (navigation.isFocused()) navigation.goBack();
-    });
+    }, (error) => (isAnswerLost(error) ? 'Your password may not be changed' : 'Password not changed'));
   };
 
   return (

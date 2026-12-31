@@ -9,6 +9,7 @@ import {
   postGig,
 } from './support/people';
 import { finishedGig, paidGig, setUpPayouts } from './support/seed';
+import { PIN } from './support/pin';
 
 /** The gigs on the screen out of these, as they read from top to bottom. */
 const shown = (phone: Phone, titles: string[]) => phone.lines().filter((line) => titles.includes(line));
@@ -25,7 +26,7 @@ function rows(phone: Phone) {
 }
 
 const pins = (phone: Phone) =>
-  phone.elements().filter((node) => node.props.accessibilityLabel === 'Map pin' && node.props.onClick);
+  phone.elements().filter((node) => PIN.test(node.props.accessibilityLabel ?? '') && node.props.onClick);
 
 /** The pin as the app gave it to the map. */
 function marker(pin: ReturnType<typeof pins>[number]) {

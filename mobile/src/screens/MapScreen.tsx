@@ -285,6 +285,9 @@ export default function MapScreen({ navigation }: Props) {
         <Marker
           key={ids[0]}
           coordinate={spot}
+          accessibilityLabel={
+            ids.length > 1 ? `${ids.length} gigs here` : `Gig: ${nearbyOrders.find(({ id }) => id === ids[0])?.title}`
+          }
           pinColor={colors.gold}
           onPress={() => setSelectedIds(ids)}
         />

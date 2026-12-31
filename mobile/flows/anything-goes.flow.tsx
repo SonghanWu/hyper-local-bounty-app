@@ -20,6 +20,7 @@ import { Faulty, type Fault } from './support/faults';
 import { checkBooks } from './support/model/books';
 import { buttonsFor, noticesFor, NOTICES, pill, price, walletOf, type Gig, type Name, type World } from './support/model/world';
 import { PASSWORD, emailFor, somewhere } from './support/people';
+import { PIN } from './support/pin';
 
 const SEEDS: number[] = String(process.env.SEEDS || '4,9').split(',').map(Number);
 const STEPS = Number(process.env.STEPS || 40);
@@ -190,7 +191,7 @@ const alertsShown = (phone: Phone): boolean | undefined => {
   return found && (found.props.value ?? found.props.on);
 };
 const pins = (phone: Phone) =>
-  phone.elements().filter((n) => n.props.accessibilityLabel === 'Map pin' && n.props.onClick);
+  phone.elements().filter((n) => PIN.test(n.props.accessibilityLabel ?? '') && n.props.onClick);
 /** For the report: a failure can come while the app is closed. */
 const onScreenNow = (phone: Phone) => {
   try {

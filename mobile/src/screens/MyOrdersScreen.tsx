@@ -10,7 +10,7 @@ import { useReload } from '../utils/useReload';
 import { followMyGigs } from '../utils/followGig';
 import { isConfirming } from '../services/payments';
 import geofencingService from '../services/geofencing.service';
-import { Button, Choices, GigRow, Loading, Message } from '../components/ui';
+import { Button, Choices, GigRow, Loading, Message, useAnnounce } from '../components/ui';
 import { colors, type } from '../theme';
 
 interface Props {
@@ -134,6 +134,9 @@ export default function MyOrdersScreen({ navigation }: Props) {
       : `Posted ${when}`;
   };
 
+  const stale = failed && !!myOrders?.length && "Couldn't refresh. This may be out of date.";
+  useAnnounce(stale);
+
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
       <View style={styles.header}>
@@ -146,8 +149,10 @@ export default function MyOrdersScreen({ navigation }: Props) {
           value={activeTab}
           onChange={setActiveTab}
         />
-        {failed && !!myOrders?.length && (
-          <Text style={type.small}>Couldn't refresh. This may be out of date.</Text>
+        {!!stale && (
+          <Text style={type.small} accessibilityLiveRegion="polite">
+            {stale}
+          </Text>
         )}
       </View>
       <FlatList

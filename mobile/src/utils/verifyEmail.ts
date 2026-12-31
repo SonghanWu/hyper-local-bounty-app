@@ -2,6 +2,7 @@ import { Alert } from 'react-native';
 import { me } from '../services/me';
 import api from '../services/api';
 import { showError } from './showError';
+import { Elsewhere, leadBack } from './elsewhere';
 
 interface Navigation {
   navigate(screen: 'VerifyEmail', params: { email: string; codeSent: boolean }): void;
@@ -18,8 +19,13 @@ export const justSentOne = (error: any): boolean =>
  * If the server refused because the email isn't verified, offer the code
  * screen (people can skip it at sign-up). Returns false for other errors.
  */
-export function handleEmailNotVerified(error: any, navigation: Navigation): boolean {
+export function handleEmailNotVerified(error: any, navigation: Navigation, elsewhere?: Elsewhere): boolean {
   if (error.response?.data?.error !== 'EMAIL_NOT_VERIFIED') return false;
+  if (elsewhere) {
+    const { message, buttons } = leadBack(elsewhere, 'you can accept it once your email address is verified.');
+    Alert.alert('Verify your email first', message, buttons);
+    return true;
+  }
   Alert.alert('Verify your email first', "We'll send a 6-digit code to your email address.", [
     { text: 'Not now', style: 'cancel' },
     {

@@ -35,6 +35,7 @@ import {
   type World as ModelWorld,
 } from './support/model/world';
 import { PASSWORD, emailFor, fillInGig, logIn, logOut, somewhere } from './support/people';
+import { PIN } from './support/pin';
 
 const SEEDS = String(process.env.SEEDS || '5,21').split(',').map(Number);
 const STEPS = Number(process.env.STEPS || 8);
@@ -482,7 +483,7 @@ class Neighbourhood {
     } else {
       await phone.tap('Map');
       await this.quiet(d, 100);
-      await phone.tap('Map pin');
+      await phone.tap(PIN);
       await phone.tap(g.title);
     }
     await phone.sees('Requester');
@@ -1143,7 +1144,7 @@ class Neighbourhood {
       await this.gather(d, expected, () => this.rows(d).map((r) => `${r[1]} | ${r[0]}`), 'Nearby');
     } else if (tab === 'Map') {
       const open = openFor(w, holder);
-      if (open.length) await phone.tap('Map pin');
+      if (open.length) await phone.tap(PIN);
       await this.shows(
         d,
         () => this.rows(d).map((r) => `${r[1]} | ${r[0]}`).sort(),
@@ -1151,7 +1152,7 @@ class Neighbourhood {
         'the pin on the map',
       );
       if (open.length) await phone.tap('Close');
-      else expect(phone.hasButton('Map pin')).toBe(false);
+      else expect(phone.hasButton(PIN)).toBe(false);
     } else if (tab === 'My gigs') {
       const posted = w.gigs.filter((g) => g.by === holder);
       const helping = w.gigs.filter((g) => g.helper === holder);

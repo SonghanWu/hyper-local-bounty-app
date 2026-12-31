@@ -14,6 +14,7 @@ import {
 } from './support/people';
 import { finishedGig, paidGig, setUpPayouts } from './support/seed';
 import { happenedAt } from './support/time';
+import { PIN } from './support/pin';
 
 const newToken = () => `ExponentPushToken[${Math.random().toString(36).slice(2, 14)}]`;
 
@@ -495,7 +496,7 @@ test('from the map and the list, neither is ever offered their own gig, or one t
     await phone.goHome();
     await phone.tap('Map');
     await phone.sees(/^\d gigs? within/);
-    await phone.tap('Map pin');
+    await phone.tap(PIN);
     await phone.sees(theirs);
     expect(phone.reads(own)).toBe(false);
     await phone.tap(theirs);

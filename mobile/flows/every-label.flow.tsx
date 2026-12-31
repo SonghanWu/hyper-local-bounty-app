@@ -9,6 +9,7 @@ import { accept, chat, emailFor, fillInGig, logIn, logOut, newcomer, openMyGig, 
 import { finishedGig, paidGig, setUpPayouts } from './support/seed';
 import { happenedAt, phoneClock } from './support/time';
 import { unclear } from './support/walker';
+import { PIN } from './support/pin';
 
 // ── The walker ───────────────────────────────────────────────────────
 
@@ -128,7 +129,7 @@ async function rests(phone: Phone, times = 6) {
 }
 
 async function tapPin(phone: Phone) {
-  const pin = () => phone.elements().find((n) => n.props.accessibilityLabel === 'Map pin' && n.props.onClick);
+  const pin = () => phone.elements().find((n) => PIN.test(n.props.accessibilityLabel ?? '') && n.props.onClick);
   for (let i = 0; i < 100 && !pin(); i++) await phone.rest();
   pin()!.props.onClick({ nativeEvent: {} });
   await rests(phone, 3);

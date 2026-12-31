@@ -1,5 +1,6 @@
 import type { ReactTestInstance } from 'react-test-renderer';
 import type { Phone } from './phone';
+import { PIN } from './pin';
 
 const textOf = (node: ReactTestInstance | string): string =>
   typeof node === 'string' ? node : node.children.map(textOf).filter(Boolean).join(' ');
@@ -24,7 +25,7 @@ export function unclear(phone: Phone, where: string, onlyRead: string[] = []): s
     const isSwitch = /Switch/.test(typeOf(node));
     if (!isSwitch && !props.onClick && !(typeOf(node) === 'Text' && props.onPress)) continue;
     // The map is a stand-in, and so are its pins
-    if (label === 'Map pin') continue;
+    if (PIN.test(label ?? '')) continue;
     const name = (label ?? textOf(node)).trim();
     // Chat bubbles listen for a long press, but are there to be read
     if (onlyRead.some((text) => name.startsWith(text))) continue;

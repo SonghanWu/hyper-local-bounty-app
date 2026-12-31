@@ -1,4 +1,5 @@
 import { accept, chat, neighbours, openMyGig, openNearbyGig, postGig } from './support/people';
+import { PIN } from './support/pin';
 
 test('accepting a gig that was just cancelled: the page stops offering it', async () => {
   const [ann, ben] = await neighbours('Ann', 'Ben');
@@ -25,7 +26,7 @@ test('one takes it from the map while another is still reading it from the list'
 
   await ben.tap('Map');
   await ben.sees('1 gig within 2 km');
-  await ben.tap('Map pin');
+  await ben.tap(PIN);
   await ben.tap('Hang a picture');
   await accept(ben);
   await ben.goBack();

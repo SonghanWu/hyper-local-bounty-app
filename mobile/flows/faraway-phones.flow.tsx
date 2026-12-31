@@ -22,6 +22,7 @@ import {
 } from './support/people';
 import { paidGig } from './support/seed';
 import { happenedAt, phoneClock, phoneZone } from './support/time';
+import { PIN } from './support/pin';
 
 type Spot = { latitude: number; longitude: number };
 
@@ -248,7 +249,7 @@ test.each([
   await ben.sees(title);
   await ben.tap('Map');
   await ben.sees(/^1 gig within/);
-  await ben.tap('Map pin');
+  await ben.tap(PIN);
   await ben.sees(/ away$/);
   await ben.tap(title);
   await ben.sees('Requester');

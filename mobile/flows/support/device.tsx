@@ -332,7 +332,9 @@ jest.mock('react-native-maps', () => {
     React.useImperativeHandle(ref, () => ({ animateToRegion: () => undefined }));
     return <View testID="map">{children}</View>;
   });
-  const Marker = ({ onPress }: any) => <Pressable accessibilityLabel="Map pin" onPress={onPress} />;
+  const Marker = ({ onPress, accessibilityLabel }: any) => (
+    <Pressable accessibilityLabel={accessibilityLabel} onPress={onPress} />
+  );
   return { __esModule: true, default: MapView, Marker, PROVIDER_GOOGLE: 'google' };
 });
 

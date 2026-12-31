@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text } from 'react-native';
+import { KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text , Pressable , View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useHeaderHeight } from '@react-navigation/elements';
 import { rememberMe } from '../services/me';
@@ -149,15 +149,19 @@ export default function RegisterScreen({ navigation }: Props) {
 
         <Text style={[type.small, styles.terms]}>
           By tapping Create account you confirm that you are at least 18 and agree to our{' '}
-          <Text style={styles.link} accessibilityRole="link" onPress={() => openLink(TERMS_URL)}>
-            Terms of Use
-          </Text>{' '}
-          and{' '}
-          <Text style={styles.link} accessibilityRole="link" onPress={() => openLink(PRIVACY_URL)}>
-            Privacy Policy
-          </Text>
+          Terms of Use and Privacy Policy
           . PinGig has zero tolerance for objectionable content or abusive users.
         </Text>
+        <View style={styles.legal}>
+          {[
+            { label: 'Terms of Use', url: TERMS_URL },
+            { label: 'Privacy Policy', url: PRIVACY_URL },
+          ].map(({ label, url }) => (
+            <Pressable key={url} accessibilityRole="link" style={styles.legalLink} onPress={() => openLink(url)}>
+              <Text style={[type.small, styles.link]}>{label}</Text>
+            </Pressable>
+          ))}
+        </View>
 
         <FormError message={error} />
         <Button label="Create account" onPress={handleRegister} loading={loading} />
@@ -176,7 +180,9 @@ const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.paper },
   content: { paddingHorizontal: 24, paddingTop: 8 },
   subtitle: { color: colors.muted, marginTop: 4, marginBottom: 24 },
-  terms: { marginBottom: 16 },
+  terms: { marginBottom: 4 },
+  legal: { flexDirection: 'row', flexWrap: 'wrap', columnGap: 24, marginBottom: 12 },
+  legalLink: { minHeight: 44, justifyContent: 'center' },
   link: { fontFamily: fonts.semibold, color: colors.navy, textDecorationLine: 'underline' },
   toLogin: { marginTop: 8 },
 });

@@ -6,6 +6,7 @@ import fs from 'fs';
 import { database, Network, phoneFor, stripeEvent, type Phone } from './support';
 import { emailFor, logIn, logOut, newcomer, openMyGig, somewhere } from './support/people';
 import { paidGig } from './support/seed';
+import { PIN } from './support/pin';
 
 type Spot = { latitude: number; longitude: number };
 /** A spot so many meters north. */
@@ -97,7 +98,7 @@ test("a day's walk: list, map and the server's idea of where they are all follow
   await ben.sees('0 gigs within 2 km');
   await ben.tap('10 km');
   await ben.sees('1 gig within 10 km');
-  await ben.tap('Map pin');
+  await ben.tap(PIN);
   await ben.sees('3 km away');
   await ben.tap('Nearby');
   ahead += 30_000;

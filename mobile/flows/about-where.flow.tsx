@@ -10,6 +10,7 @@ import { phoneFor, type Phone } from './support';
 import { Faulty } from './support/faults';
 import { accept, emailFor, logIn, newcomer, openMyGig, openNearbyGig, postGig, publicSpot, somewhere } from './support/people';
 import { paidGig, setUpPayouts } from './support/seed';
+import { PIN } from './support/pin';
 
 type Spot = { latitude: number; longitude: number };
 /** A spot so many meters north. */
@@ -90,7 +91,7 @@ async function toldExactly(phone: Phone, exact: Spot) {
   expect(distanceBetween(await maps(phone), exact)).toBeLessThan(0.5);
 }
 
-const pins = (phone: Phone) => phone.elements().filter((n) => n.props.accessibilityLabel === 'Map pin' && n.props.onClick);
+const pins = (phone: Phone) => phone.elements().filter((n) => PIN.test(n.props.accessibilityLabel ?? '') && n.props.onClick);
 
 async function openPin(phone: Phone, index: number) {
   // As the native map does; with two pins there is no telling them apart by label

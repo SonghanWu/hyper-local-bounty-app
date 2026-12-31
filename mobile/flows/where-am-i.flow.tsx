@@ -2,6 +2,7 @@
 import { phoneFor, type Phone } from './support';
 import { accept, fillInGig, newcomer, openNearbyGig, postGig, somewhere } from './support/people';
 import { paidGig } from './support/seed';
+import { PIN } from './support/pin';
 
 type Spot = { latitude: number; longitude: number };
 /** A spot so many kilometres north. */
@@ -19,7 +20,7 @@ async function inList(phone: Phone) {
 async function onMap(phone: Phone) {
   await phone.tap('Map');
   await phone.sees(/^1 gig within/);
-  await phone.tap('Map pin');
+  await phone.tap(PIN);
   await phone.sees(/ away$/);
   return phone.lines().find((line) => / away$/.test(line))!.replace(' away', '');
 }

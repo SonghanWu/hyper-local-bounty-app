@@ -6,6 +6,7 @@
 import { Network, phoneFor, type Phone } from './support';
 import { accept, newcomer, openMyGig, openNearbyGig, postGig, somewhere } from './support/people';
 import { paidGig, setUpPayouts } from './support/seed';
+import { PIN } from './support/pin';
 
 type Spot = { latitude: number; longitude: number };
 /** A spot so many meters north. */
@@ -21,7 +22,7 @@ async function gigAt(requester: Phone, spot: Spot, meters: number, title: string
 }
 
 const pins = (phone: Phone) =>
-  phone.elements().filter((n) => n.props.accessibilityLabel === 'Map pin' && n.props.onClick);
+  phone.elements().filter((n) => PIN.test(n.props.accessibilityLabel ?? '') && n.props.onClick);
 
 async function tapPin(phone: Phone, index = 0) {
   pins(phone)[index]?.props.onClick({ nativeEvent: {} });

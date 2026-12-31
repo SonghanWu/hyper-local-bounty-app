@@ -1,5 +1,6 @@
 import { phoneFor, type Phone } from './support';
 import { accept, chat, neighbours, newcomer, openMyGig, openNearbyGig, postGig, somewhere } from './support/people';
+import { PIN } from './support/pin';
 
 async function block(phone: Phone, who: string) {
   await phone.tap('Report or block');
@@ -37,7 +38,7 @@ test('Android: blocked from a gig found on the map, then unblocked and taken aft
 
   await ben.tap('Map');
   await ben.sees('1 gig within 2 km');
-  await ben.tap('Map pin');
+  await ben.tap(PIN);
   await ben.tap('Walk my dog');
   await block(ben, 'Ann');
   await ben.sees('0 gigs within 2 km');
