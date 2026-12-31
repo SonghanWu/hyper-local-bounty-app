@@ -132,15 +132,23 @@ test('the gig is cancelled while the helper is away: the old Accept button is re
   const returning = ben.goTo('active');
   await ben.tapNow(/^Accept for \$/);
   await returning;
-  if (titles(ben).includes('Accept this gig?')) await ben.answer('Accept this gig?', 'Accept');
   await sleep(2000);
 
-  // Told that it is gone, and answered if their tap still got through: neither twice
-  const told = titles(ben);
+  // Told that it is gone, and answered if their tap still got through: neither twice, whichever is on top
+  const told: string[] = [];
+  while (titles(ben).length) {
+    const title = titles(ben).at(-1)!;
+    if (title === 'Accept this gig?') {
+      await ben.answer(title, 'Accept');
+      await sleep(2000);
+    } else {
+      told.push(title);
+      await ben.answer(title);
+    }
+  }
   expect(told).toContain('No longer available');
   expect(told.filter((title) => title !== 'No longer available').join()).toMatch(/^(Could not accept this gig)?$/);
   expect(told.length).toBeLessThanOrEqual(2);
-  ben.device.dialogs.length = 0;
   await ben.sees('Gigs near you');
   await ben.doesNotSee('Trim the hedge');
 });
