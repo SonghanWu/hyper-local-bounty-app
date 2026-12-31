@@ -113,12 +113,12 @@ describe('A mail that waits for a retry', () => {
   });
 
   it('an address that is always refused does not hold up the others', async () => {
-    const refused = [ann];
-    await annMissesNews();
-    ann = await a.user('Ann', false);
-    refused.push(ann);
-    await annMissesNews();
-    ann = await a.user('Ann', false);
+    const refused: User[] = [];
+    for (let i = 0; i < 4; i++) {
+      refused.push(ann);
+      await annMissesNews();
+      ann = await a.user('Ann', false);
+    }
     await annMissesNews();
     mail = 'up';
     const send = b.get(MailService).send as jest.Mock;
@@ -128,9 +128,12 @@ describe('A mail that waits for a retry', () => {
       return usual(address, ...rest);
     });
     await sweep(b);
-    send.mockImplementation(usual);
+    await sweep(b);
     expect(to(ann)).toHaveLength(1);
-    expect(await kept()).toHaveLength(2);
+    expect(await kept()).toHaveLength(4);
+    send.mockImplementation(usual);
+    await sweep(b);
+    expect(await kept()).toEqual([]);
   });
 
   it('is dropped after a day, also while mail is still down', async () => {

@@ -23,7 +23,8 @@ export async function admitSocket(
       if (!user?.acceptsTokenFrom(payload.iat)) return false;
       client.data.userId = user.id;
       client.join(room(user.id));
-      return true;
+      // Once more: the first answer may be old by now
+      return !!(await usersService.findById(user.id))?.acceptsTokenFrom(payload.iat);
     } catch (error) {
       console.error('Socket login failed:', error.message);
       return false;

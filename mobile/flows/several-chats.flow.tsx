@@ -436,12 +436,14 @@ test('one gig confirmed, one cancelled, one helper gone: old notifications and t
   await ann.call('post', `/orders/${lawn}/complete`);
   await ann.call('post', `/orders/${boxes}/cancel`);
   await cat.answer('Gig updated');
-  await cat.call('post', `/orders/${boxes}/cancel-request/approve`);
+  await cat.goBack();
+  await cat.tap('Agree to cancel');
+  await cat.answer('Agree to cancel?', 'Agree');
+  await cat.sees('Cancelled');
+  expect(cat.hasButton(/^Chat with/)).toBe(false);
   await dan.call('post', `/orders/${bike}/cancel`);
 
-  // Cat still had the chat open
-  await chat(cat, 'sorry about the boxes');
-  expect((await cat.answer('Message not sent')).message).toMatch(/cancelled/);
+  // Dan still has the chat open
   await chat(dan, 'sorry about the bike');
   await dan.answer('Message not sent');
 

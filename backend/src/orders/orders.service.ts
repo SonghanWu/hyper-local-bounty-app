@@ -28,7 +28,7 @@ import { ModerationService } from '../moderation/moderation.service';
 import { MAX_SHIFT_METERS, PUBLIC_SPOT_SQL, publicSpot } from './public-spot';
 import { SafetyService, BLOCKED_USER_IDS_SQL } from '../safety/safety.service';
 import { UsersService } from '../users/users.service';
-import { MailService } from '../mail/mail.service';
+import { MailService, PASSWORD_CHANGED } from '../mail/mail.service';
 import { isRefusal, PaymentIssue, PaymentsService } from '../payments/payments.service';
 import { ChatMessage } from '../chat/chat-message.entity';
 import { User } from '../users/user.entity';
@@ -124,6 +124,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private isStopping = false;
   /** Mails that an outage kept back while the database could not take them either. */
   private unsaved: Array<Omit<UnsentMail, 'id'>> = [];
+  /** The next sweep goes on after it, so that nobody waits behind addresses that are always refused. */
+  private lastMailTried = 0;
   /** Helpers being told of a payout right now. */
   private readonly telling = new Set<Promise<void>>();
   /** Month (YYYY-MM) whose helper payouts this server finished without errors. */
@@ -2064,13 +2066,14 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       `DELETE FROM unsent_mails WHERE id IN (SELECT id FROM unsent_mails WHERE since < $1 FOR UPDATE SKIP LOCKED)`,
       [new Date(Date.now() - MAIL_AGAIN_MS)],
     );
-    let last = 0;
     // One address that is always refused must not hold up the others, but if mail is down they all fail
+    let isFromTheStart = !this.lastMailTried;
     for (let failures = 0; failures < 3; ) {
-      const next = await this.sendNextUnsentMail(last);
-      if (!next) return;
-      last = next.id;
-      failures = next.sent ? 0 : failures + 1;
+      const next = await this.sendNextUnsentMail(this.lastMailTried);
+      this.lastMailTried = next?.id ?? 0;
+      if (!next && isFromTheStart) return;
+      isFromTheStart ||= !next;
+      if (next) failures = next.sent ? 0 : failures + 1;
     }
   }
 
@@ -2099,6 +2102,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private async sendUnsentMail({ userId, orderId, state, message, since }: UnsentMail): Promise<void> {
     const user = await this.usersService.findById(userId);
     if (!user?.email) return;
+    if (state === PASSWORD_CHANGED) return this.mailService.sendPasswordChanged(user, message);
     if (!orderId) return this.mailPayout(user, message);
     // Without a state (the database was out too) a mail that may be old news beats none
     if (state !== null && (await this.stateOf(orderId)) !== state) return;
