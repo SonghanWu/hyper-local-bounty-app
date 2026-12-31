@@ -384,7 +384,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       return;
     }
     const isTooLate = () => Date.now() >= this.noPayoutsFrom;
-    const { paid, failed, errors } = await this.paymentsService.payOutHelpers(now, isTooLate);
+    const { paid, failed, errors, busy } = await this.paymentsService.payOutHelpers(now, isTooLate);
     if (paid || failed) this.logger.log(`Monthly payouts ${month}: ${paid} paid, ${failed} failed`);
     // Cut short: the next server starts the month over
     if (isTooLate()) return;
@@ -405,7 +405,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
     }
     // As long as the team can't be told, the payouts are tried again too
-    if (failed === 0 || (late && told)) {
+    if (!busy && (failed === 0 || (late && told))) {
       await months.upsert({ month }, ['month']);
       this.payoutsDoneFor = month;
     }
