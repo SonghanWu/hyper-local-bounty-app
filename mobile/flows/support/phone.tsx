@@ -456,7 +456,8 @@ export class Phone {
       this.nodes().find((n) => n.props.accessibilityLabel === label && n.props.onChange);
     await this.until(() => !this.isCovered() && !!find(), `to switch ${label}`);
     const { props } = find()!;
-    props.onChange({ nativeEvent: { value: !props.value } });
+    // Android's switch calls it `on`
+    props.onChange({ nativeEvent: { value: !(props.value ?? props.on) } });
     await this.settle();
   }
 
