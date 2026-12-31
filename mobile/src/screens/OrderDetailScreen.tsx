@@ -103,6 +103,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     clearTimeout(retry.current);
     const request = ++asked.current;
     setIsLoading(true);
+    const askedAt = geofencingService.now();
     try {
       const response = await api.get(`/orders/${orderId}`);
       const { id: userId } = await me();
@@ -114,7 +115,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         setOrder(response.data.order);
         loadedId.current = orderId;
         // It may have been ended by the other person, or by the 48-hour timeout
-        followGig(response.data.order, userId);
+        followGig(response.data.order, userId, askedAt);
         // Paid on this phone, and the server will hear of it any moment
         if (response.data.order.paymentStatus === 'REQUIRES_PAYMENT' && isConfirming(orderId) && onScreen.current) {
           retry.current = setTimeout(() => loadOrderDetail({ quietly: true }), RETRY_MS);
@@ -271,7 +272,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
           onPress: async () => {
             setProcessingId(orderId);
             try {
-              const response = await api.post(`/orders/${orderId}/complete`);
+              // Who they are saying yes to
+              const response = await api.post(`/orders/${orderId}/complete`, { helperId: order.helper?.id });
               if (response.data.success) {
                 // Stop geofencing monitoring
                 geofencingService.stopMonitoring(orderId);
@@ -769,7 +771,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         gigId={order.id}
         initial={order}
         rewardLocked={isPaidOrder}
-        note={order.status === 'CANCELLED' ? 'Saving opens this gig again for helpers.' : undefined}
+        // It may have ended for good while the sheet was open
+        note={order.status === 'CANCELLED' && canEdit ? 'Saving opens this gig again for helpers.' : undefined}
         onSubmit={handleEditOrder}
         onClose={() => setShowEditForm(false)}
       />

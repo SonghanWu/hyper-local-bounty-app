@@ -148,7 +148,10 @@ export default function HomeScreen({ navigation }: Props) {
     setIsTracking(false);
   };
 
+  /** Counts taps on the switch: finding the phone takes a while, and they may have changed their mind. */
+  const sharingChoice = useRef(0);
   const stopSharing = () => {
+    sharingChoice.current++;
     locationService.stopSharing();
     setIsTracking(false);
     setWantsAlerts(false);
@@ -227,9 +230,14 @@ export default function HomeScreen({ navigation }: Props) {
 
   const handleAlertsChange = async (on: boolean) => {
     if (!on) return stopSharing();
+    const choice = sharingChoice.current;
     setWantsAlerts(true);
     await locationService.forgetChoice();
     await locate();
+    // Without location nothing is sent, and no alert would ever come
+    if (!(await locationService.isAllowed()) && choice === sharingChoice.current) {
+      Alert.alert('Location not available', 'Check location access in Settings.');
+    }
   };
 
   const handleTrackingChange = async (on: boolean) => {
@@ -237,7 +245,12 @@ export default function HomeScreen({ navigation }: Props) {
       stopSharing();
       return;
     }
+    const choice = ++sharingChoice.current;
+    const login = currentLogin();
+    // At once, or it looks as if the tap did nothing
+    setIsTracking(true);
     const success = await locationService.startTracking();
+    if (choice !== sharingChoice.current || login !== currentLogin()) return;
     setIsTracking(success);
     if (!success) {
       Alert.alert('Location not available', 'Check location access in Settings.');
@@ -252,9 +265,10 @@ export default function HomeScreen({ navigation }: Props) {
     if (!locationService.isLocationTracking()) return;
     const login = currentLogin();
     const followed = geofencingService.getMonitoredOrders();
+    const askedAt = geofencingService.now();
     try {
       const [{ data }, { id }] = await Promise.all([api.get('/orders/my-orders'), me()]);
-      if (login === currentLogin()) followMyGigs(data.orders, id, followed);
+      if (login === currentLogin()) followMyGigs(data.orders, id, followed, askedAt);
     } catch (error) {
       console.log('Could not look up the gigs to follow:', error);
     }
@@ -277,7 +291,10 @@ export default function HomeScreen({ navigation }: Props) {
     setIsPosting(true);
     // Helpers walk to this spot, so it can't be where the phone was a while ago
     const attempt = formClosed.current;
+    const login = currentLogin();
     const location = await locationService.getCurrentLocation();
+    // Logged out meanwhile: not to be posted by whoever is here now
+    if (login !== currentLogin()) return false;
     if (attempt !== formClosed.current) {
       setIsPosting(false);
       return false;

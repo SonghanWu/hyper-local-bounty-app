@@ -29,7 +29,7 @@ jest.mock('../src/services/websocket.service', () => ({
 }));
 jest.mock('../src/services/geofencing.service', () => ({
   __esModule: true,
-  default: { startMonitoring: jest.fn(), stopMonitoring: jest.fn() },
+  default: { startMonitoring: jest.fn(), stopMonitoring: jest.fn(), now: () => 0 },
 }));
 
 const mockApi = api as unknown as { get: jest.Mock; post: jest.Mock; put: jest.Mock };
@@ -143,7 +143,7 @@ describe('Actions', () => {
     fireEvent.press(screen.getByText("Confirm it's done"));
     expect(mockApi.post).not.toHaveBeenCalled();
     await answerAlert('Complete');
-    expect(mockApi.post).toHaveBeenCalledWith('/orders/o1/complete');
+    expect(mockApi.post).toHaveBeenCalledWith('/orders/o1/complete', { helperId: 'ben' });
   });
 
   it('offers payout setup when a helper has none', async () => {

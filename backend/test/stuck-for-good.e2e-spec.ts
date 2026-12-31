@@ -269,7 +269,7 @@ describe('Monthly payouts that keep failing', () => {
   }
   const errors = () => h.teamMails('Monthly payouts had errors');
 
-  it('for months: the others are paid every month, the team hears once a month, and it heals', async () => {
+  it('for months: the others are paid every month, the team hears of the first and the last try, and it heals', async () => {
     const [bad, good] = [await h.user('Bad'), await h.user('Good')];
     earn(bad, 3000);
     const no = closed(bad);
@@ -279,7 +279,7 @@ describe('Monthly payouts that keep failing', () => {
       await times(5, () => payday(`${month}-02T10:00:00Z`));
     }
     expect(paidTo(good)).toEqual([3000, 3000, 3000]);
-    expect(errors()).toHaveLength(3);
+    expect(errors()).toHaveLength(6);
     no.mockRestore();
     await payday('2033-04-01T10:00:00Z');
     expect(paidTo(bad)).toEqual([3000]);
@@ -294,8 +294,9 @@ describe('Monthly payouts that keep failing', () => {
     up();
     h.mails.length = 0;
     await times(5, () => payday('2033-05-01T10:00:00Z'));
-    await times(5, () => payday('2033-05-02T10:00:00Z'));
     expect(errors()).toHaveLength(1);
+    await times(5, () => payday('2033-05-02T10:00:00Z'));
+    expect(errors()).toHaveLength(2);
   });
 
   it('a balance below zero is left alone, raises no alarm, and later earnings make up for it', async () => {

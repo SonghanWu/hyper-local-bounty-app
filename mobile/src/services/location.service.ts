@@ -35,6 +35,8 @@ class LocationService {
   private lastUpdateTime = 0;
   private updateInterval = 5000; // Update every 5 seconds
   private isTracking = false;
+  /** Finding the phone for the first time takes a while, so the switch can be tapped again before it is on. */
+  private starting: Promise<boolean> | null = null;
   private latest: UserLocation | null = null;
   private pendingFix: Promise<UserLocation | null> | null = null;
   /** For a phone that can't store SWITCHED_OFF, e.g. because it is full. */
@@ -164,9 +166,18 @@ class LocationService {
   }
 
   /**
-   * Start continuous location tracking
+   * Start continuous location tracking. False if that isn't possible, or if it
+   * was stopped before it had started.
    */
-  async startTracking(): Promise<boolean> {
+  startTracking(): Promise<boolean> {
+    if (this.starting) return this.starting;
+    const starting: Promise<boolean> = this.watch(() => this.starting === starting).finally(() => {
+      if (this.starting === starting) this.starting = null;
+    });
+    return (this.starting = starting);
+  }
+
+  private async watch(isWanted: () => boolean): Promise<boolean> {
     if (this.isTracking) {
       console.log('⚠️ Location tracking already started');
       return true;
@@ -181,21 +192,26 @@ class LocationService {
 
       console.log('🎯 Starting location tracking...');
 
-      this.watchSubscription = await Location.watchPositionAsync(
+      const watch = await Location.watchPositionAsync(
         {
           accuracy: Location.Accuracy.High,
           timeInterval: this.updateInterval,
           distanceInterval: 10, // Update if moved 10 meters
         },
         (location) => {
-          this.handleLocationUpdate(location);
+          if (isWanted() || this.isTracking) this.handleLocationUpdate(location);
         }
       );
+      if (!isWanted()) {
+        watch.remove();
+        return false;
+      }
 
+      this.watchSubscription = watch;
       this.isTracking = true;
       websocketService.off('connect', this.takeBack);
-      await this.forgetChoice().catch(() => undefined);
       websocketService.on('connect', this.handleConnect);
+      await this.forgetChoice().catch(() => undefined);
       console.log('✅ Location tracking started');
       return true;
     } catch (error) {
@@ -245,6 +261,7 @@ class LocationService {
    * Stop location tracking
    */
   async stopTracking() {
+    this.starting = null;
     // Whoever logs in next starts afresh
     websocketService.off('connect', this.takeBack);
     clearTimeout(this.nextReport);

@@ -431,7 +431,7 @@ export class PaymentsService implements OnModuleInit {
         // Paid earlier today, and earned more since: that waits for next month
         if (await this.gw.hasPayout(helper.stripeAccountId, key)) continue;
         // Stripe repeats its first answer to a key, a refusal too, so a later try needs a new one
-        const sent = `${key}-${now.getUTCHours()}-${available}`;
+        const sent = `${key}-${now.getUTCDate()}-${now.getUTCHours()}-${available}`;
         await this.gw.createPayout(helper.stripeAccountId, available, sent).catch(async (error) => {
           // Made, with the answer lost: the next run would find nothing to pay, and nobody would tell them
           if (!(await this.gw.hasPayout(helper.stripeAccountId, sent).catch(() => false))) throw error;

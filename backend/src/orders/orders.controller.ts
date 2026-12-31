@@ -15,6 +15,7 @@ import { OrderStatus } from './order.entity';
 import { CreateOrderDto } from './dto/create-order.dto';
 import { UpdateOrderDto } from './dto/update-order.dto';
 import { AcceptOrderDto } from './dto/accept-order.dto';
+import { CompleteOrderDto } from './dto/complete-order.dto';
 import { NearbyOrdersDto } from './dto/nearby-orders.dto';
 import { JwtAuthGuard } from '../auth/guards/jwt-auth.guard';
 import { EmailVerifiedGuard } from '../auth/guards/email-verified.guard';
@@ -95,8 +96,12 @@ export class OrdersController {
   }
 
   @Post(':id/complete')
-  async completeOrder(@Param('id', ParseUUIDPipe) id: string, @CurrentUser() user: User) {
-    const order = await this.ordersService.completeOrder(id, user.id);
+  async completeOrder(
+    @Param('id', ParseUUIDPipe) id: string,
+    @CurrentUser() user: User,
+    @Body() seen: CompleteOrderDto,
+  ) {
+    const order = await this.ordersService.completeOrder(id, user.id, seen.helperId);
     return {
       success: true,
       message: 'Gig completed',

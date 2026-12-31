@@ -110,9 +110,9 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean):
     const { error } = await presentPaymentSheet();
     if (!error) {
       const result = await waitUntilPaid(orderId);
-      if (result) return result;
-      confirming.set(orderId, Date.now());
-      return 'confirming';
+      if (!result) confirming.set(orderId, Date.now());
+      // The wait takes seconds: nothing about it for whoever is here after a log out
+      return ifStillOn(login, result ?? 'confirming');
     }
     if (error.code === 'Canceled') return 'canceled';
     Alert.alert('Payment failed', error.message);

@@ -123,6 +123,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private isStopping = false;
   /** News that a mail outage kept from someone, with the state of the gig that it is about. */
   private unsentOrderMails: Array<{ update: OrderUpdate; state: string | null; since: number }> = [];
+  /** "Payout sent" mails that an outage kept from a helper. */
+  private unsentPayoutMails: Array<{ to: string; subject: string; text: string; since: number }> = [];
+  /** Helpers being told of a payout right now. */
+  private readonly telling = new Set<Promise<void>>();
   /** Month (YYYY-MM) whose helper payouts this server finished without errors. */
   private payoutsDoneFor: string | null = null;
   /** Settles disputes automatically when configured (see makeDisputeJudge). */
@@ -162,7 +166,13 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         `Late payment not refunded for order ${orderId}`,
         `The requester's card was charged after they had cancelled, and Stripe refuses the refund: ${error.message}\n\nStripe repeats the event for a few days, and PinGig tries again each time. If it is still not refunded after that, refund it in the Stripe dashboard.`,
       );
-    this.paymentsService.onPayoutSent = (helper, cents, key) => this.tellOfPayout(helper, cents, key);
+    this.paymentsService.onPayoutSent = (helper, cents, key) => {
+      const telling = this.tellOfPayout(helper, cents, key);
+      this.telling.add(telling);
+      const done = () => void this.telling.delete(telling);
+      telling.then(done, done);
+      return telling;
+    };
     this.paymentsService.onPayoutReturned = (account, payout) => this.handlePayoutReturned(account, payout);
   }
 
@@ -179,7 +189,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         await this.retryTeamMails();
         await this.safetyService.mailUnsentReports();
       }),
-      this.oneAtATime('Delayed mails', () => this.retryOrderMails()),
+      this.oneAtATime('Delayed mails', async () => {
+        await this.retryOrderMails();
+        await this.retryPayoutMails();
+      }),
       this.oneAtATime('Push receipts', () => this.notificationsService.readReceipts()),
       // By itself, so that a slow model doesn't hold up anyone's money
       this.oneAtATime('Dispute review', async () => {
@@ -362,7 +375,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       try {
         // If the mail fails, the claim is undone too
         await this.dataSource.transaction(async (manager) => {
-          if (!(await this.claimNotice(manager, `payouts ${month}`))) return;
+          if (!(await this.claimNotice(manager, `payouts ${month}${late ? ' last try' : ''}`))) return;
           await this.tellTeam(
             'Monthly payouts had errors',
             `${failed} helper payout(s) failed for ${month}. ${late ? 'Their money stays in their balance until next month.' : 'They are retried on every sweep today and once more tomorrow.'}\n\n${errors.join('\n')}`,
@@ -384,6 +397,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     clearInterval(this.sweepTimer);
     this.isStopping = true;
     await this.running.get('Order deadlines');
+    // Nobody tells them again, so their mails leave before the process does
+    await atMost(STOP_WAIT_MS, Promise.allSettled(this.telling));
     await atMost(STOP_WAIT_MS, this.running.get('Dispute review') ?? Promise.resolve());
     // The model still hasn't answered: another server may ask it again right away
     if (this.reviewing) await this.ordersRepository.update(this.reviewing, { aiClaimedAt: null });
@@ -440,7 +455,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       // hidden from helpers until Stripe confirms it (see PaymentsService).
       this.paymentsService.assertRewardAllowed(createOrderDto.rewardAmount);
       let isNew = true;
-      const order = await this.dataSource.transaction(async (manager) => {
+      const order = await surely(this.dataSource, async (manager) => {
         await this.usersService.lockActiveUser(manager, userId);
         const earlier = await this.findEarlierTry(manager, userId, createOrderDto.id);
         if (earlier) {
@@ -797,8 +812,19 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return updatedOrder;
   }
 
-  async completeOrder(orderId: string, userId: string): Promise<Order> {
-    const order = await this.confirmAndPay(orderId, userId);
+  async completeOrder(orderId: string, userId: string, seenHelperId?: string): Promise<Order> {
+    const order = await this.confirmAndPay(orderId, userId, seenHelperId).catch(async (error) => {
+      // Stripe won't pay the helper, mostly because of their account. Without "done", nothing tries again
+      if (!isRefusal(error)) throw error;
+      await this.reportOnce(
+        orderId,
+        `Helper not paid for order ${orderId}`,
+        `The requester confirmed the work, but Stripe refuses to pay the helper: ${error.message}\n\nThe reward is still held, and the requester can confirm again. If the helper marked the work done, PinGig also keeps retrying from 72 hours after that.`,
+      );
+      throw new BadRequestException(
+        'The payment to your helper did not go through, so this gig is not completed yet. The reward is still held, and the PinGig team is told. Try again later.',
+      );
+    });
     this.notifyOrderUpdate({
       to: order.helperId,
       payload: {
@@ -811,7 +837,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return order;
   }
 
-  private async confirmAndPay(orderId: string, userId: string): Promise<Order> {
+  private async confirmAndPay(orderId: string, userId: string, seenHelperId?: string): Promise<Order> {
     // Lock the order row so two concurrent "complete" requests cannot both
     // pay the helper, and do the payment and the status change in ONE DB
     // transaction so money never moves without the order being COMPLETED.
@@ -832,6 +858,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
               ? 'This gig was cancelled.'
               : 'Nobody has accepted this gig yet.',
         );
+      }
+
+      // The helper dropped out and another took it while the question was up. Older apps don't say
+      if (seenHelperId !== undefined && seenHelperId !== order.helperId) {
+        throw new BadRequestException('Someone else is helping with this gig now. See who it is before you confirm.');
       }
 
       await this.payHelper(manager, order);
@@ -951,7 +982,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /** The requester objects to work the helper marked as done. */
   async disputeOrder(orderId: string, requesterId: string): Promise<Order> {
     let notify: OrderUpdate;
-    await this.dataSource.transaction(async (manager) => {
+    await surely(this.dataSource, async (manager) => {
       const order = await this.lockOrder(manager, orderId);
       if (order.requesterId !== requesterId) {
         throw new BadRequestException('Only the requester can report a problem with this gig');
@@ -1449,10 +1480,31 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     const message =
       `PinGig sent $${(cents / 100).toFixed(2)} to your bank. It usually arrives within a few business days, ` +
       'and we tell you if your bank returns it.';
+    const mail = { to: helper.email, subject: 'Your PinGig payout is on its way', text: `Hi ${helper.name},\n\n${message}`, since: Date.now() };
     await Promise.all([
       this.notificationsService.sendToUser(helper.id, 'Payout sent', message, { type: 'PAYOUT_SENT' }),
-      helper.email && this.mailService.send(helper.email, 'Your PinGig payout is on its way', `Hi ${helper.name},\n\n${message}`),
+      mail.to &&
+        this.mailService.send(mail.to, mail.subject, mail.text).catch((error) => {
+          this.logger.error(`Payout email failed for user ${helper.id}: ${error.message}`);
+          this.unsentPayoutMails.push(mail);
+        }),
     ]);
+  }
+
+  /** Tried again after an outage, like the news about gigs. */
+  private async retryPayoutMails(): Promise<void> {
+    const waiting = this.unsentPayoutMails.splice(0).filter((m) => Date.now() - m.since <= MAIL_AGAIN_MS);
+    while (waiting.length) {
+      const { to, subject, text } = waiting[0];
+      try {
+        await this.mailService.send(to, subject, text);
+        waiting.shift();
+      } catch (error) {
+        this.logger.error(`Payout email failed again: ${error.message}`);
+        this.unsentPayoutMails.push(...waiting);
+        return;
+      }
+    }
   }
 
   private async tellOfReturnedPayout(helper: User, amount: string, payoutId: string): Promise<void> {
@@ -1815,8 +1867,23 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
       try {
         // Of their own gigs only open ones: someone who took it meanwhile is not asked to cancel
-        await this.cancelOrder(id, userId, { onlyOpen: !helps });
+        const { paymentStatus } = await this.cancelOrder(id, userId, { onlyOpen: !helps });
         (helps ? reopened : removed).push(id);
+        if (!helps && paymentStatus === OrderPaymentStatus.REFUNDED) {
+          // They can't look it up any more. Waited for, as the script exits afterwards
+          await this.notifyOrderUpdate(
+            {
+              to: userId,
+              payload: {
+                orderId: id,
+                title: gig.title,
+                status: 'CANCELLED',
+                message: `Your account was suspended, so "${gig.title}" was cancelled and your payment refunded. It can take a few days to show up on your card.`,
+              },
+            },
+            { email: true },
+          );
+        }
       } catch (error) {
         if (error instanceof ConflictException) taken.push(gig);
         else failed.push(`${id}: ${error.message}`);
@@ -1983,7 +2050,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     await this.mailService.send(
       user.email,
       'News about your PinGig gig',
-      `Hi ${user.name},\n\n${payload.message}\n\n${note}Open the PinGig app and go to My gigs to see it.`,
+      `Hi ${user.name},\n\n${payload.message}\n\n${note}${user.suspendedAt ? 'Questions: team@pin-gig.com.' : 'Open the PinGig app and go to My gigs to see it.'}`,
     );
   }
 

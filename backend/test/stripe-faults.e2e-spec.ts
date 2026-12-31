@@ -372,3 +372,48 @@ it.each(Object.keys(SCENARIOS))('%s: every fault is recovered from', async (name
   }
   expect(failures).toEqual([]);
 }, 60_000);
+
+/** No money moves yet, but the other one has a deadline from here on, so they must hear of it. */
+describe('a step without money, saved while the connection to the database breaks', () => {
+  const accepted = async () => (await h.acceptedOrder(ann, ben)).id;
+  const done = async () => {
+    const id = await accepted();
+    await h.orders.markDone(id, ben.id);
+    return id;
+  };
+  const steps: Record<string, { setup(): Promise<string>; act(id: string): Promise<unknown>; to: () => User; says: RegExp }> = {
+    accepting: { setup: async () => (await h.paidOrder(ann)).id, act: (id) => h.orders.acceptOrder(id, ben.id), to: () => ann, says: /accepted/ },
+    'marking as done': { setup: accepted, act: (id) => h.orders.markDone(id, ben.id), to: () => ann, says: /within 72 hours/ },
+    'reporting a problem': { setup: done, act: (id) => h.orders.disputeOrder(id, ann.id), to: () => ben, says: /within 24 hours/ },
+    'asking to cancel': { setup: accepted, act: (id) => h.orders.cancelOrder(id, ann.id), to: () => ben, says: /48 hours/ },
+    'declining to cancel': {
+      setup: async () => {
+        const id = await accepted();
+        await h.orders.cancelOrder(id, ann.id);
+        return id;
+      },
+      act: (id) => h.orders.answerCancelRequest(id, ben.id, CancelAnswer.DECLINE),
+      to: () => ann,
+      says: /cancel/,
+    },
+  };
+
+  test.each(Object.keys(steps))('%s', async (name) => {
+    const { setup, act, to, says } = steps[name];
+    [ann, ben] = [await h.user('Ann'), await h.user('Ben')];
+    const id = await setup();
+    await settle();
+    pushes = [];
+
+    commitFault = 'rollback';
+    await expect(act(id)).rejects.toThrow('Connection terminated');
+    await settle();
+    expect(pushes).toEqual([]);
+
+    commitFault = 'unheard';
+    await act(id).catch(() => undefined);
+    await act(id).catch(() => undefined);
+    await settle();
+    expect(pushes).toEqual([{ to: to().id, text: expect.stringMatching(says) }]);
+  });
+});

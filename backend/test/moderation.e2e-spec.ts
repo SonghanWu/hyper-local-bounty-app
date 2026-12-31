@@ -126,8 +126,12 @@ describe('Suspending an account', () => {
   it('cancels and refunds what nobody has taken, and lists what goes on with someone else', async () => {
     const open = await h.paidOrder(ann);
     const taken = await h.acceptedOrder(ann, ben);
+    await clear();
     const run = await moderate('suspend', ann.id);
     expect(run.code).toBe(0);
+    // They can't open the app to see where their money went
+    expect(mailed(ann)).toEqual([expect.stringMatching(/suspended.*"Carry boxes".*refunded.*team@pin-gig\.com/s)]);
+    expect(mailed(ann)[0]).not.toContain('Open the PinGig app');
     expect(run.out).toContain(`Gig ${open.id}: cancelled`);
     expect(run.out).toContain(`remove-gig ${taken.id}`);
     await isRefunded(open);
@@ -136,6 +140,9 @@ describe('Suspending an account', () => {
     await h.set(taken.id, { doneAt: new Date(Date.now() - 73 * 3600_000) });
     await h.orders.payUnansweredOrders();
     expect(h.transfersFor(taken)).toHaveLength(1);
+    await settle();
+    expect(mailed(ann)).toHaveLength(2);
+    expect(mailed(ann).join()).not.toContain('Open the PinGig app');
   });
 
   it('says what could not be cancelled, and finishes when run again', async () => {
