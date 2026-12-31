@@ -62,11 +62,13 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
   };
   useFocusEffect(
     useCallback(() => {
+      // One that could not open shows none of its messages, so their news is welcome
+      if (failed) return;
       openChat.orderId = orderId;
       return () => {
         if (openChat.orderId === orderId) openChat.orderId = '';
       };
-    }, [orderId]),
+    }, [orderId, failed]),
   );
   // It may have been sent from here before the chat was left and opened again
   useEffect(() => onDraftReturned(orderId, setDraft), [orderId]);
