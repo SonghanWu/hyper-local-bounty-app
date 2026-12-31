@@ -426,7 +426,8 @@ describe('Money that a sweep cannot move', () => {
       return real(account, cents, key);
     });
     h.mails.length = 0;
-    await (h.orders as any).monthlyHelperPayouts(new Date('2031-03-01T10:00:00Z'));
+    await (h.orders as any).monthlyHelperPayouts(new Date('2038-09-01T10:00:00Z'));
+    await h.db.query(`DELETE FROM monthly_payouts WHERE month = '2038-09'`);
     refuse.mockRestore();
     const [mail] = h.teamMails('Monthly payouts had errors');
     expect([ben.email, ben.id, ben.stripeAccountId].some((who) => mail.text.includes(who))).toBe(true);
