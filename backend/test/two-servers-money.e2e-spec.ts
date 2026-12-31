@@ -392,7 +392,7 @@ describe('The same Stripe event reaches both servers at once', () => {
     ['chargeback opened, gig accepted', 'accepted', chargeback, 'held, frozen', 1, 1, 1],
     ['chargeback opened, after payment', 'completed', chargeback, 'paid, taken back', 0, 1, 1],
     ['chargeback won, helper paid again', 'taken back', won, 'paid', 0, 1, 1],
-    ['chargeback lost, after payment', 'taken back', lost, 'paid, taken back', 0, 1, 1],
+    ['chargeback lost, after payment', 'taken back', lost, 'paid, taken back', 1, 1, 1],
     ['chargeback lost, money was held', 'charged back', lost, 'bank took it', 1, 1, 1],
   ];
   it.each(events)('%s', async (_n, stage, event, end, toAnn, toBen, team) => {
