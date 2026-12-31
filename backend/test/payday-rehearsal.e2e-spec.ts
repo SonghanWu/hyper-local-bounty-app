@@ -25,6 +25,8 @@ beforeAll(async () => {
   ann = await a.user('Ann');
 });
 afterAll(async () => {
+  // Other files have their own paydays in these months
+  await a.db.query('DELETE FROM monthly_payouts');
   await b.stop();
   await a.stop();
 });
