@@ -123,6 +123,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private isStopping = false;
   /** News that a mail outage kept from someone, with the state of the gig that it is about. */
   private unsentOrderMails: Array<{ update: OrderUpdate; state: string | null; since: number }> = [];
+  /** "Payout sent" mails that an outage kept from a helper. */
+  private unsentPayoutMails: Array<{ to: string; subject: string; text: string; since: number }> = [];
+  /** Helpers being told of a payout right now. */
+  private readonly telling = new Set<Promise<void>>();
   /** Month (YYYY-MM) whose helper payouts this server finished without errors. */
   private payoutsDoneFor: string | null = null;
   /** Settles disputes automatically when configured (see makeDisputeJudge). */
@@ -162,7 +166,13 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         `Late payment not refunded for order ${orderId}`,
         `The requester's card was charged after they had cancelled, and Stripe refuses the refund: ${error.message}\n\nStripe repeats the event for a few days, and PinGig tries again each time. If it is still not refunded after that, refund it in the Stripe dashboard.`,
       );
-    this.paymentsService.onPayoutSent = (helper, cents, key) => this.tellOfPayout(helper, cents, key);
+    this.paymentsService.onPayoutSent = (helper, cents, key) => {
+      const telling = this.tellOfPayout(helper, cents, key);
+      this.telling.add(telling);
+      const done = () => void this.telling.delete(telling);
+      telling.then(done, done);
+      return telling;
+    };
     this.paymentsService.onPayoutReturned = (account, payout) => this.handlePayoutReturned(account, payout);
   }
 
@@ -179,7 +189,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         await this.retryTeamMails();
         await this.safetyService.mailUnsentReports();
       }),
-      this.oneAtATime('Delayed mails', () => this.retryOrderMails()),
+      this.oneAtATime('Delayed mails', async () => {
+        await this.retryOrderMails();
+        await this.retryPayoutMails();
+      }),
       this.oneAtATime('Push receipts', () => this.notificationsService.readReceipts()),
       // By itself, so that a slow model doesn't hold up anyone's money
       this.oneAtATime('Dispute review', async () => {
@@ -384,6 +397,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     clearInterval(this.sweepTimer);
     this.isStopping = true;
     await this.running.get('Order deadlines');
+    // Nobody tells them again, so their mails leave before the process does
+    await atMost(STOP_WAIT_MS, Promise.allSettled(this.telling));
     await atMost(STOP_WAIT_MS, this.running.get('Dispute review') ?? Promise.resolve());
     // The model still hasn't answered: another server may ask it again right away
     if (this.reviewing) await this.ordersRepository.update(this.reviewing, { aiClaimedAt: null });
@@ -1449,10 +1464,31 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     const message =
       `PinGig sent $${(cents / 100).toFixed(2)} to your bank. It usually arrives within a few business days, ` +
       'and we tell you if your bank returns it.';
+    const mail = { to: helper.email, subject: 'Your PinGig payout is on its way', text: `Hi ${helper.name},\n\n${message}`, since: Date.now() };
     await Promise.all([
       this.notificationsService.sendToUser(helper.id, 'Payout sent', message, { type: 'PAYOUT_SENT' }),
-      helper.email && this.mailService.send(helper.email, 'Your PinGig payout is on its way', `Hi ${helper.name},\n\n${message}`),
+      mail.to &&
+        this.mailService.send(mail.to, mail.subject, mail.text).catch((error) => {
+          this.logger.error(`Payout email failed for user ${helper.id}: ${error.message}`);
+          this.unsentPayoutMails.push(mail);
+        }),
     ]);
+  }
+
+  /** Tried again after an outage, like the news about gigs. */
+  private async retryPayoutMails(): Promise<void> {
+    const waiting = this.unsentPayoutMails.splice(0).filter((m) => Date.now() - m.since <= MAIL_AGAIN_MS);
+    while (waiting.length) {
+      const { to, subject, text } = waiting[0];
+      try {
+        await this.mailService.send(to, subject, text);
+        waiting.shift();
+      } catch (error) {
+        this.logger.error(`Payout email failed again: ${error.message}`);
+        this.unsentPayoutMails.push(...waiting);
+        return;
+      }
+    }
   }
 
   private async tellOfReturnedPayout(helper: User, amount: string, payoutId: string): Promise<void> {
