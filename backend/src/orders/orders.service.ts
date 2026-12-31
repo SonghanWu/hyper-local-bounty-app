@@ -440,7 +440,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       // hidden from helpers until Stripe confirms it (see PaymentsService).
       this.paymentsService.assertRewardAllowed(createOrderDto.rewardAmount);
       let isNew = true;
-      const order = await this.dataSource.transaction(async (manager) => {
+      const order = await surely(this.dataSource, async (manager) => {
         await this.usersService.lockActiveUser(manager, userId);
         const earlier = await this.findEarlierTry(manager, userId, createOrderDto.id);
         if (earlier) {
@@ -951,7 +951,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /** The requester objects to work the helper marked as done. */
   async disputeOrder(orderId: string, requesterId: string): Promise<Order> {
     let notify: OrderUpdate;
-    await this.dataSource.transaction(async (manager) => {
+    await surely(this.dataSource, async (manager) => {
       const order = await this.lockOrder(manager, orderId);
       if (order.requesterId !== requesterId) {
         throw new BadRequestException('Only the requester can report a problem with this gig');
