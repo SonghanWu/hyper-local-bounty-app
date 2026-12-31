@@ -1237,7 +1237,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         order.paymentStatus = OrderPaymentStatus.REFUNDED;
         if (!open) {
           // Taken down for a chargeback that the bank then decided for us
-          if (held) tell(order.requesterId, 'CANCELLED', `Your payment for "${order.title}" has been refunded.`);
+          const what = partOf
+            ? `Your bank returned ${partOf} you paid for "${order.title}" to you.`
+            : `Your payment for "${order.title}" has been refunded.`;
+          if (held) tell(order.requesterId, 'CANCELLED', what);
           return;
         }
         order.status = OrderStatus.CANCELLED;
@@ -1261,6 +1264,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         order.openDisputeIds = order.openDisputeIds.filter((id) => id !== disputeId);
       }
       const othersOpen = order.openDisputeIds.length > 0;
+      if ((kind === 'refunded' || kind === 'partly_refunded') && refundedCents) {
+        order.refundedCents = Math.max(order.refundedCents ?? 0, refundedCents);
+      }
 
       switch (kind) {
         case 'chargeback_opened':
@@ -1414,6 +1420,13 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         case 'chargeback_lost':
           if (!order.chargebackAt) return;
           if (!othersOpen) order.chargebackAt = null;
+          const reward = toCents(order.rewardAmount);
+          // All of it may be back already, by an earlier loss or a refund
+          const refundedBefore =
+            !order.refundFailedAt && (order.paymentStatus === OrderPaymentStatus.REFUNDED || !!order.returnedAt);
+          const earlier = order.bankReturnedAt ? (order.bankReturnedCents ?? reward) : refundedBefore ? reward : 0;
+          const total = earlier + (disputedCents ?? reward);
+          order.bankReturnedCents = total < reward ? total : null;
           order.bankReturnedAt = new Date();
           // A refund failed and the bank returns only a part: the rest is still the requester's
           const stillOwed = !!order.refundFailedAt && !!partOf;

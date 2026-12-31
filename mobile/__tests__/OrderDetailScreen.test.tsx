@@ -94,6 +94,12 @@ it('says why a gig that PinGig took down is over', async () => {
   expect(screen.queryByText('The dispute is settled')).toBeNull();
 });
 
+it("doesn't call a gig refunded when the bank returned only a part", async () => {
+  await open('ann', { status: 'CANCELLED', paymentStatus: 'REFUNDED', disputedAt: NOW, bankReturnedCents: 999 });
+  expect(screen.getByText(/bank returned \$9\.99 to them/)).toBeTruthy();
+  expect(screen.queryByText(/The requester was refunded/)).toBeNull();
+});
+
 describe('Buttons shown', () => {
   const REQUEST = { cancelRequestedAt: NOW };
   const DECLINED = { cancelRequestedAt: NOW, cancelDeclinedAt: NOW };
