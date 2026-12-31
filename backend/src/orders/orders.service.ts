@@ -128,8 +128,6 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private isStopping = false;
   /** When a shutdown has gone on so long that a new payout might be cut off halfway. */
   private noPayoutsFrom = Infinity;
-  /** Mails that an outage kept back while the database could not take them either. */
-  private unsaved: Array<Omit<UnsentMail, 'id'>> = [];
   /** The next sweep goes on after it, so that nobody waits behind addresses that are always refused. */
   private lastMailTried = 0;
   /** Helpers being told of a payout right now. */
@@ -1503,7 +1501,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       helper.email &&
         this.mailPayout(helper, message).catch(async (error) => {
           this.logger.error(`Payout email failed for user ${helper.id}: ${error.message}`);
-          await this.keepForLater({ userId: helper.id, orderId: null, state: null, message, since: new Date() });
+          await this.mailService.keepForLater({ userId: helper.id, orderId: null, state: null, message, since: new Date() });
         }),
     ]);
   }
@@ -1536,7 +1534,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       helper.email &&
       this.mailPayout(helper, message, PAYOUT_NOT_SENT).catch(async (error) => {
         this.logger.error(`Payout email failed for user ${helper.id}: ${error.message}`);
-        await this.keepForLater({ userId: helper.id, orderId: null, state: PAYOUT_NOT_SENT, message, since: new Date() });
+        await this.mailService.keepForLater({ userId: helper.id, orderId: null, state: PAYOUT_NOT_SENT, message, since: new Date() });
       });
     const push = this.notificationsService
       .sendToUser(helper.id, 'Payout not sent', message, { type: 'PAYOUTS_OFF' })
@@ -1571,7 +1569,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     // Only if the push got through: otherwise Stripe's next try mails it
     const both = Promise.all([push, mail]).then(async () => {
       if (told && mailFailed) {
-        await this.keepForLater({ userId: helper.id, orderId: null, state: PAYOUT_RETURNED, message, since: new Date() });
+        await this.mailService.keepForLater({ userId: helper.id, orderId: null, state: PAYOUT_RETURNED, message, since: new Date() });
       }
     });
     await atMost(RETURNED_PAYOUT_WAIT_MS, both);
@@ -2087,7 +2085,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     const { to: userId, payload: { orderId, message } } = update;
     await this.mailOrderUpdate(userId, message).catch(async (error) => {
       this.logger.error(`Order update email failed for user ${userId}: ${error.message}`);
-      await this.keepForLater({ userId, orderId, state: await state, message, since: new Date() });
+      await this.mailService.keepForLater({ userId, orderId, state: await state, message, since: new Date() });
     });
   }
 
@@ -2108,18 +2106,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return JSON.stringify([o.status, unpaid, o.helperId, o.doneAt, o.disputedAt, o.cancelRequestedAt, o.cancelDeclinedAt, o.chargebackAt, o.refundFailedAt]);
   }
 
-  private async keepForLater(mail: Omit<UnsentMail, 'id'>): Promise<void> {
-    try {
-      await this.dataSource.getRepository(UnsentMail).insert(mail);
-    } catch (error) {
-      this.logger.error(`Could not save a mail for user ${mail.userId}: ${error.message}`);
-      this.unsaved.push(mail);
-    }
-  }
-
   /** Tried again after an outage, by whichever server gets there, also one started since. */
   private async retryMails(): Promise<void> {
-    for (const mail of this.unsaved.splice(0)) await this.keepForLater(mail);
+    await this.mailService.saveKept();
     // Too late to matter, also while mail is still down
     await this.dataSource.query(
       `DELETE FROM unsent_mails WHERE id IN (SELECT id FROM unsent_mails WHERE since < $1 FOR UPDATE SKIP LOCKED)`,
