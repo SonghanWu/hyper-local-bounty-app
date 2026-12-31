@@ -11,10 +11,13 @@ import { Repository } from 'typeorm';
 import { createHash, randomInt, timingSafeEqual } from 'crypto';
 import { User } from '../users/user.entity';
 import { MailService } from '../mail/mail.service';
+import { RateLimitService } from '../redis/rate-limit.service';
 
 const CODE_TTL_MS = 15 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 60 * 1000;
 const MAX_ATTEMPTS = 5;
+/** Codes one address is mailed in a day: anyone can sign up with somebody else's */
+const MAX_MAILS_A_DAY = 10;
 
 /**
  * 6-digit email verification codes. Only a hash of the code is stored; a code
@@ -29,6 +32,7 @@ export class EmailVerificationService {
   constructor(
     @InjectRepository(User) private usersRepository: Repository<User>,
     private mailService: MailService,
+    private rateLimit: RateLimitService,
     config: ConfigService,
   ) {
     const isProd = config.get<string>('NODE_ENV') === 'production';
@@ -66,6 +70,25 @@ export class EmailVerificationService {
     if (!user.email) {
       throw new BadRequestException('No email address on this account');
     }
+    // Before the new code replaces the one they were mailed last
+    const address = user.email.toLowerCase();
+    if (!(await this.rateLimit.withinDay('verification-mail', address, MAX_MAILS_A_DAY))) {
+      throw new HttpException(
+        'We already sent many codes to this address today. The newest one works for 15 minutes. After that, try again tomorrow.',
+        HttpStatus.TOO_MANY_REQUESTS,
+      );
+    }
+    let sent = false;
+    try {
+      const code = await this.mailCode(user, opts);
+      sent = true;
+      return this.exposeCodes ? { devCode: code } : {};
+    } finally {
+      if (!sent) await this.rateLimit.giveBack('verification-mail', address);
+    }
+  }
+
+  private async mailCode(user: User, opts: { ignoreCooldown?: boolean }): Promise<string> {
     const now = Date.now();
     const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
     // The cooldown check and the write are one statement, so parallel
@@ -106,7 +129,7 @@ export class EmailVerificationService {
       throw error;
     }
 
-    return this.exposeCodes ? { devCode: code } : {};
+    return code;
   }
 
   async verify(userId: string, code: string): Promise<void> {

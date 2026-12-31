@@ -3,7 +3,10 @@ import { RateLimitService } from './rate-limit.service';
 function setup({ down = false } = {}) {
   const counts = new Map<string, number>();
   const ttls = new Map<string, number>();
+  const known = new Map<string, number>();
   const client = {
+    set: async (key: string, value: number) => void known.set(key, value),
+    get: async (key: string) => known.get(key) ?? null,
     del: async (keys: string[]) => keys.forEach((key) => counts.delete(key)),
     multi: () => {
       let key: string;

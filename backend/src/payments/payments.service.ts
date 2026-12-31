@@ -75,6 +75,8 @@ export class PaymentsService implements OnModuleInit {
   /** Hooks the orders module registers (avoids a circular import). */
   onOrderPaid?: (order: Order) => Promise<void>;
   onPaymentIssue?: (issue: PaymentIssue) => Promise<void>;
+  /** Charged after the requester cancelled, and refunded. */
+  onLateRefund?: (order: Order) => void;
   onLateRefundRefused?: (orderId: string, error: Error) => Promise<void>;
   onPayoutSent?: (helper: User, amountCents: number, key: string) => Promise<void>;
   onPayoutReturned?: (stripeAccountId: string, payout: { id: string; amount: number }) => Promise<void>;
@@ -539,6 +541,7 @@ export class PaymentsService implements OnModuleInit {
     if (!isUUID(orderId)) return;
     let paidOrder: Order | null = null;
     let refundLateCancel = false;
+    let refunded: Order | null = null;
     await this.dataSource.transaction(async (manager) => {
       const order = await manager
         .createQueryBuilder(Order, 'o')
@@ -557,13 +560,16 @@ export class PaymentsService implements OnModuleInit {
         refundLateCancel = true;
         order.stripeRefundId = await this.refundPayment(order);
         order.paymentStatus = OrderPaymentStatus.REFUNDED;
-        await manager.save(Order, order);
+        refunded = await manager.save(Order, order);
       }
     }).catch(async (error) => {
       if (refundLateCancel && isRefusal(error)) await this.onLateRefundRefused?.(orderId, error);
       throw error;
     });
-    if (refundLateCancel) this.logger.warn(`Refunded late payment for cancelled order ${orderId}`);
+    if (refunded) {
+      this.logger.warn(`Refunded late payment for cancelled order ${orderId}`);
+      this.onLateRefund?.(refunded);
+    }
     if (paidOrder && this.onOrderPaid) {
       // Pushes to people nearby; Stripe doesn't have to wait for them
       const log = (e: Error) => this.logger.error(`onOrderPaid failed for ${orderId}: ${e.message}`);

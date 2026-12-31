@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'crypto';
 import { AddressInfo, createConnection, createServer, Socket as NetSocket } from 'net';
 import { io, Socket } from 'socket.io-client';
+import { EmailVerificationService } from '../src/auth/email-verification.service';
+import { MailService } from '../src/mail/mail.service';
 import { RedisService } from '../src/redis/redis.service';
 import { User } from '../src/users/user.entity';
 import { Harness } from './harness';
@@ -142,6 +144,52 @@ describe('Guessing a password or a code', () => {
     const verify = (code: string) => a.http('POST', '/auth/verify-email', { as: user, body: { code } });
     await Promise.all(Array.from({ length: 20 }, () => verify(sent === '000000' ? '000001' : '000000')));
     expect((await verify(sent)).status).toBe(400);
+  });
+
+  it('stops guesses at one account from many addresses, but not its owner at home', async () => {
+    const [{ email }, home] = [await signUp(), address()];
+    expect((await login(home, email)).status).toBe(201);
+    const seen: number[] = [];
+    for (let i = 0; i < 11; i++) seen.push(...(await wrongTries(address(), email)));
+    expect([count(seen, 401), count(seen, 429)]).toEqual([100, 10]);
+    // Even the right password doesn't tell a stranger anything now
+    expect((await login(address(), email)).status).toBe(429);
+    expect((await login(home, email, 'Wrong123pass')).status).toBe(401);
+    expect((await login(home, email)).status).toBe(201);
+
+    // The owner somewhere new gets in with a mailed code
+    const away = address();
+    expect((await login(away, email)).status).toBe(429);
+    const { body } = await a.http('POST', '/auth/forgot-password', { ip: away, body: { email } });
+    const newPassword = 'Rainy456day';
+    await a.http('POST', '/auth/reset-password', { ip: away, body: { email, code: body.devResetCode, newPassword } });
+    expect((await login(away, email, newPassword)).status).toBe(201);
+  });
+
+  it('mails one address ten codes a day at most, and the newest one keeps working', async () => {
+    const user = await a.user('New', false, { emailVerified: false });
+    const ask = async () => {
+      await a.db.getRepository(User).update(user.id, { emailVerificationSentAt: null });
+      return a.http('POST', '/auth/resend-verification', { as: user, body: {} });
+    };
+    const seen = [await ask()];
+    // Impatient taps are refused for a minute, and don't use the day up
+    const taps = await statuses(15, () => a.http('POST', '/auth/resend-verification', { as: user, body: {} }));
+    expect(taps).toEqual(Array(15).fill(429));
+    // Neither do a database or a mail server that fail
+    const [codes, mails] = [a.get(EmailVerificationService) as any, a.get(MailService)];
+    for (const [service, method] of [[codes.usersRepository, 'createQueryBuilder'], [mails, 'send']] as const) {
+      const broken = jest.spyOn(service as any, method as any).mockImplementation(() => {
+        throw new Error('Down');
+      });
+      for (let i = 0; i < 12; i++) await expect(codes.sendCode(user, { ignoreCooldown: true })).rejects.toThrow('Down');
+      broken.mockRestore();
+    }
+    for (let i = 0; i < 10; i++) seen.push(await ask());
+    expect(seen.map((r) => r.status)).toEqual([...Array(10).fill(200), 429]);
+    expect(seen[10].body.message).toMatch(/newest one works for 15 minutes/);
+    const code = seen[9].body.devVerificationCode;
+    expect((await a.http('POST', '/auth/verify-email', { as: user, body: { code } })).status).toBe(200);
   });
 
   it('lets the owner in right after they reset the password', async () => {

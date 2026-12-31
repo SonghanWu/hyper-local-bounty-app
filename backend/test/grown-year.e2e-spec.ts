@@ -47,6 +47,8 @@ async function vacuum() {
 async function aYear() {
   const hash = await bcrypt.hash(PASSWORD, 10);
   const run = await unhurried();
+  // The same city every time: with luck of the draw, too few people are near a gig now and then
+  await run.query('SELECT setseed(0.42)');
   await run.query(`CREATE OR REPLACE FUNCTION pg_temp.uid(seed text) RETURNS uuid LANGUAGE sql IMMUTABLE AS
     $$ SELECT overlay(overlay(md5(seed) placing '4' from 13) placing '8' from 17)::uuid $$`);
   await run.query(

@@ -144,6 +144,17 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     // so that is when nearby helpers get notified.
     this.paymentsService.onOrderPaid = (order) => this.notifyNearbyHelpers(order);
     this.paymentsService.onPaymentIssue = (issue) => this.handlePaymentIssue(issue);
+    // By mail only: whoever still has the app open is told on the screen
+    this.paymentsService.onLateRefund = (order) =>
+      void this.mailUpdate({
+        to: order.requesterId,
+        payload: {
+          orderId: order.id,
+          title: order.title,
+          status: 'CANCELLED',
+          message: `Your card was charged for "${order.title}" just as you cancelled it, so the full $${Number(order.rewardAmount).toFixed(2)} is on its way back to your card. Banks take a few days to show it.`,
+        },
+      });
     this.paymentsService.onLateRefundRefused = (orderId, error) =>
       this.reportOnce(
         orderId,
@@ -1929,7 +1940,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
    */
   private async notifyOrderUpdate(update: OrderUpdate | null, { email = false } = {}): Promise<void> {
     if (!update) return;
-    const state = email ? this.stateOf(update.payload.orderId).catch(() => null) : null;
+    const mail = email && this.mailUpdate(update);
     this.locationGateway.sendOrderAcceptedNotification(update.to, update.payload);
     const push = this.notificationsService
       .sendToUser(update.to, 'Gig update', update.push ?? update.payload.message, {
@@ -1937,13 +1948,15 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         orderId: update.payload.orderId,
       })
       .catch((error) => this.logger.error(`Order update push failed: ${error.message}`));
-    const mail =
-      email &&
-      this.mailOrderUpdate(update).catch(async (error) => {
-        this.logger.error(`Order update email failed for user ${update.to}: ${error.message}`);
-        this.unsentOrderMails.push({ update, state: await state, since: Date.now() });
-      });
     await Promise.all([push, mail]);
+  }
+
+  private async mailUpdate(update: OrderUpdate): Promise<void> {
+    const state = this.stateOf(update.payload.orderId).catch(() => null);
+    await this.mailOrderUpdate(update).catch(async (error) => {
+      this.logger.error(`Order update email failed for user ${update.to}: ${error.message}`);
+      this.unsentOrderMails.push({ update, state: await state, since: Date.now() });
+    });
   }
 
   private async mailOrderUpdate({ to, payload }: OrderUpdate, note = ''): Promise<void> {

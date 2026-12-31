@@ -229,6 +229,20 @@ describe('A payment that lands after the requester cancelled, its refund refused
   });
 });
 
+it('a requester who is charged just after cancelling reads once that the money comes back', async () => {
+  const { id } = await h.orders.createOrder(ann.id, { title: 'Carry chairs', rewardAmount: 20, latitude: 40.8, longitude: -73.9 });
+  await h.payments.preparePayment(await h.order(id), ann);
+  const { paymentIntentId } = await h.order(id);
+  await h.orders.cancelOrder(id, ann.id);
+  h.mails.length = 0;
+  await times(3, () => h.webhook('payment_intent.succeeded', { id: paymentIntentId, latest_charge: `ch_${id}`, metadata: { orderId: id } }));
+  await new Promise((r) => setTimeout(r, 100));
+  expect((await h.order(id)).paymentStatus).toBe('REFUNDED');
+  expect(h.mails.filter((m) => m.to === ann.email).map((m) => m.text)).toEqual([
+    expect.stringContaining('the full $20.00 is on its way back'),
+  ]);
+});
+
 describe('A push that fails for one person', () => {
   it('the other person is still told, and the gig is paid', async () => {
     const order = await payDue();
