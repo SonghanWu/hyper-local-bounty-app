@@ -127,3 +127,4 @@ touch areas and native crashes still need a look on a device.
 | `out-of-order` | An answer that arrives after a newer one, or after news of a change: chat, map, wallet, stamps and distance alerts keep the newer truth |
 | `news-over-questions` | News landing on what is open over a gig's page: the edit sheet, "Accept this gig?" and the other questions, the reasons for a report |
 | `codes-and-locks` | Locked out by wrong passwords and back in with a new one, a code that runs out while typed, no more code mails today, a new password set on a second phone while the first waits on the code screen or at "Accept this gig?" |
+| `post-to-paid` | From "Post a gig" to paid: ten rounds of closed sheets, late payments, edits and cancels; killed while the card page loads or on the bank's page; a card page so slow that they pay from the gig page first |
