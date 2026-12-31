@@ -96,9 +96,11 @@ export async function openMyGig(phone: Phone, title: string, tab: 'Posted' | 'He
 /** Go through Stripe's page for bank details, which opens outside the app. */
 export async function finishPayoutSetup(phone: Phone) {
   // The app asks the server for the address first
-  for (let i = 0; i < 50 && !phone.device.openedLinks.length; i++) await phone.rest();
-  const link = phone.device.openedLinks[phone.device.openedLinks.length - 1];
-  if (!link?.startsWith('https://connect.stripe.com/')) throw new Error(`Opened ${link}`);
+  const newest = () => phone.device.openedLinks[phone.device.openedLinks.length - 1];
+  const isStripe = () => newest()?.startsWith('https://connect.stripe.com/');
+  for (let i = 0; i < 100 && !isStripe(); i++) await phone.rest();
+  if (!isStripe()) throw new Error(`Opened ${newest()}`);
+  const link = newest();
   await stripeEvent('account.updated', { id: link.split('/').pop(), payouts_enabled: true });
 }
 
