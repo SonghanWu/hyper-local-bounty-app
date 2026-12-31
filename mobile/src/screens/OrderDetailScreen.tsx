@@ -427,7 +427,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     setProcessingId(orderId);
     let saved = false;
     try {
-      await api.put(`/orders/${orderId}`, changed);
+      // Whether the form said that saving opens the gig again
+      await api.put(`/orders/${orderId}`, { ...changed, reopens: order?.status === 'CANCELLED' });
       saved = true;
       if (shownId.current === orderId) setShowEditForm(false);
     } catch (error: any) {

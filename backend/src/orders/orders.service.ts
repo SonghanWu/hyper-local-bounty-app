@@ -88,6 +88,14 @@ const CANCEL_SWEEP_MS = numberSetting('CANCEL_SWEEP_SECONDS', 600, { min: 1 }) *
 export const AI_DISPUTE_DELAY_MS = numberSetting('AI_DISPUTE_DELAY_HOURS', 24) * 60 * 60 * 1000;
 const AI_DISPUTE_MIN_CONFIDENCE = numberSetting('AI_DISPUTE_MIN_CONFIDENCE', 0.8, { max: 1 });
 
+/**
+ * The payday after this month (YYYY-MM), by name. Paydays start at 00:00 UTC,
+ * still the evening before in America, where "the 1st of next month" reads as
+ * a month too early.
+ */
+const paydayAfter = (month: string) =>
+  new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1))
+    .toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
 const settleCommand = (orderId: string) => `node dist/scripts/resolve-dispute.js ${orderId} refund|payout`;
 
 /** AI_DISPUTES=bedrock settles disputes with Amazon Bedrock, =fake for tests, unset = by hand. */
@@ -1683,7 +1691,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     const amount = `$${(cents / 100).toFixed(2)}`;
     const message =
       `Your payout of ${amount} could not be sent, because Stripe has paused payouts to your bank. ` +
-      'The money is safe in your Stripe balance. Open Wallet to see what Stripe needs from you; we try again on the 1st of next month.';
+      `The money is safe in your Stripe balance. Open Wallet to see what Stripe needs from you; we try again on ${paydayAfter(month)}.`;
     const news = await this.dataSource.transaction(async (manager) => {
       const claimed = await manager.query(
         `INSERT INTO team_notices (key) VALUES ($1) ON CONFLICT DO NOTHING RETURNING key`,
@@ -1778,7 +1786,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private async tellOfReturnedPayout(helper: User, amount: string, payoutId: string): Promise<void> {
     const message =
       `Your bank returned your payout of ${amount}. The money is safe in your Stripe balance. ` +
-      'Open Wallet and check your bank details; we pay it out again on the 1st of next month.';
+      `Open Wallet and check your bank details; we pay it out again on ${paydayAfter(new Date().toISOString().slice(0, 7))}.`;
     let told = false;
     let gaveUp = false;
     let mailFailed = false;
@@ -1843,6 +1851,13 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       const wasCancelled = order.status === OrderStatus.CANCELLED;
       if (order.removedAt) {
         throw new BadRequestException("PinGig took this gig down, so it can't be opened again. Questions: team@pin-gig.com.");
+      }
+
+      // Cancelled on another phone while the form was open. Older apps don't say
+      if (wasCancelled && updateOrderDto.reopens === false && order.paymentStatus === OrderPaymentStatus.NOT_REQUIRED) {
+        throw new ConflictException(
+          'This gig was cancelled meanwhile, so nothing was saved. Save again to open it for helpers.',
+        );
       }
 
       if (order.paymentStatus !== OrderPaymentStatus.NOT_REQUIRED) {

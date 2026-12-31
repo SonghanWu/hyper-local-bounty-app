@@ -1,5 +1,6 @@
 import {
   BadRequestException,
+  ConflictException,
   Injectable,
   NotFoundException,
   UnauthorizedException,
@@ -196,7 +197,7 @@ export class UsersService {
    * the login is made unusable; the row itself is kept so orders, chat and
    * wallet transactions of the other party stay consistent.
    */
-  async deleteAccount(userId: string): Promise<void> {
+  async deleteAccount(userId: string, unverifiedOnly = false): Promise<void> {
     await this.dataSource.transaction(async (manager) => {
       const user = await manager
         .getRepository(User)
@@ -206,6 +207,10 @@ export class UsersService {
         .getOne();
       if (!user || user.deletedAt) {
         throw new NotFoundException('User not found');
+      }
+      // "Start again" is for a mistyped address, and this one was verified on another phone
+      if (unverifiedOnly && user.emailVerified) {
+        throw new ConflictException('Your email is verified already, so nothing was deleted.');
       }
 
       const [{ count }] = await manager.query(

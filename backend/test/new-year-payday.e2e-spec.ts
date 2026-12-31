@@ -86,3 +86,33 @@ describe('The payday at New Year', () => {
     expect(await done()).toBe(true);
   });
 });
+
+// Payday is 00:00 UTC, the evening before in New York: "the 1st of next month" read as tomorrow
+describe('Mails about the next payday name its day', () => {
+  const mailTo = (who: User) => a.mails.filter((m) => m.to === who.email).pop()!.text;
+  const helper = () => a.user('Nia', true, { stripeAccountId: `acct_ny_${Date.now()}_${Math.random()}` });
+
+  it('payouts paused at the January payday: February 1', async () => {
+    const who = await helper();
+    await (a.orders as any).tellOfPayoutsOff(who, 4000, '2044-01');
+    expect(mailTo(who)).toContain('we try again on February 1.');
+  });
+
+  it.each([
+    ['2043-12-31T23:59:00Z', 'January 1'],
+    ['2044-01-01T00:00:00Z', 'February 1'],
+  ])('a payout returned at %s: %s', async (now, day) => {
+    const who = await helper();
+    // Only the date is faked: the database and mail need their timers
+    jest.useFakeTimers({
+      now: new Date(now),
+      doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'nextTick', 'queueMicrotask', 'hrtime', 'performance'],
+    });
+    try {
+      await (a.orders as any).tellOfReturnedPayout(who, '$40.00', `po_${Date.now()}`);
+    } finally {
+      jest.useRealTimers();
+    }
+    expect(mailTo(who)).toContain(`we pay it out again on ${day}.`);
+  });
+});

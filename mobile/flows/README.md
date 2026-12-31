@@ -43,6 +43,7 @@ services. It also fails if the backend logged an error that no screen showed.
 | `notification-taps` | Old notifications (gig cancelled, taken, another account's), and a tap while a sheet is open, a block answered after the tap |
 | `moving-around` | Location off, refused for good or allowed late, going across town, distance alerts for gigs that ended |
 | `editing-and-reopening` | Odd rewards and titles, rewording a gig before and after paying, testers editing and reopening free gigs |
+| `yes-on-old-facts` | A yes given while the phone heard nothing: starting again after verifying elsewhere, saving a gig cancelled meanwhile |
 | `long-histories` | Seventy messages, 26 finished gigs against the wallet, a crowded list, tabs switched faster than a slow network |
 | `blocking` | Blocking and reporting from a gig, the chat and the wallet, on iPhone and Android, then unblocking |
 | `server-trouble` | Restarts, 500, 502 pages, 429 and late answers (`support/server-trouble.ts`): nothing done twice, no programmer's words |

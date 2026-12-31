@@ -1,4 +1,4 @@
-import { IsNumber, IsOptional, Max, Min, ValidateIf } from 'class-validator';
+import { IsBoolean, IsNumber, IsOptional, Max, Min, ValidateIf } from 'class-validator';
 import { CleanText } from '../../common/clean-text.decorator';
 import { DESCRIPTION_MAX, REWARD_MAX_USD, TITLE_MAX } from './create-order.dto';
 
@@ -17,4 +17,9 @@ export class UpdateOrderDto {
   @Min(0)
   @Max(REWARD_MAX_USD, { message: `The most you can offer is $${REWARD_MAX_USD.toLocaleString('en-US')}.` })
   rewardAmount?: number;
+
+  /** Whether the person was told that saving opens a cancelled gig again. */
+  @IsOptional()
+  @IsBoolean()
+  reopens?: boolean;
 }
