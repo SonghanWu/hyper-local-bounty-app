@@ -117,6 +117,8 @@ const ROUTES = [
   'POST /v1/payouts',
   'GET /v1/payouts',
   'GET /v1/accounts/:id',
+  'POST /v1/accounts/:id',
+  'GET /v1/balance',
 ];
 
 let months = 0;
@@ -195,7 +197,8 @@ async function history(seed: number, log: string[]) {
     await server.orders.repayOwedHelpers();
     await server.orders.retryTeamMails();
   };
-  const payday = () => server.payments.payOutHelpers(new Date(Date.UTC(2057 + Math.floor(months / 12), months++ % 12, 1, 12)));
+  const nextPayday = () => Date.UTC(2057 + Math.floor(months / 12), months++ % 12, 1, 12);
+  const payday = () => server.payments.payOutHelpers(new Date(nextPayday()));
 
   const openDispute = async (gig: Gig) => {
     const intent = await intentOf(gig);
@@ -278,6 +281,12 @@ async function history(seed: number, log: string[]) {
       await onboard(person);
     }],
     [4, 'payday', async () => (stripe.settle(), payday())],
+    // A deploy at payday: two servers, whose runs began in different hours
+    [3, 'payday on both', async () => {
+      stripe.settle();
+      const at = nextPayday();
+      await Promise.all([h.payments.payOutHelpers(new Date(at)), other.payments.payOutHelpers(new Date(at + pick([0, HOUR])))]);
+    }],
     [2, 'bank returns a payout', async () => {
       const payout = pick(stripe.payouts.filter((p) => p.status === 'pending' && stripe.accounts.has(p.account)));
       if (!payout) return;
