@@ -8,6 +8,7 @@ import {
   UpdateDateColumn,
 } from 'typeorm';
 import { User } from '../users/user.entity';
+import type { DisputeRuling } from './dispute-judge';
 
 export enum OrderPaymentStatus {
   NOT_REQUIRED = 'NOT_REQUIRED', // virtual-credit mode (PAYMENTS_MODE=virtual)
@@ -157,6 +158,10 @@ export class Order {
   @Column({ type: 'timestamp', nullable: true })
   aiClaimedAt: Date | null;
 
+  // What the dispute judge said, so it is asked (and paid for) only once
+  @Column({ type: 'jsonb', nullable: true })
+  aiRuling: DisputeRuling | null;
+
   // The AI agent that wrote it for the requester (see AgentsService)
   @Column({ type: 'uuid', nullable: true })
   agentKeyId: string | null;
@@ -184,7 +189,7 @@ export class Order {
 
   // Runs whenever an order is sent to the app
   toJSON() {
-    const { closedDisputeIds, openDisputeIds, bankReturnedAt, unsentTeamMail, aiClaimedAt, agentKeyId, ...rest } = this;
+    const { closedDisputeIds, openDisputeIds, bankReturnedAt, unsentTeamMail, aiClaimedAt, aiRuling, agentKeyId, ...rest } = this;
     return { ...rest, postedByAgent: !!agentKeyId };
   }
 }

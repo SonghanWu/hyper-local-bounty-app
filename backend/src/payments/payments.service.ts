@@ -387,22 +387,33 @@ export class PaymentsService implements OnModuleInit {
     }
     order.stripeTransferId =
       earlier ??
-      (await this.gw
-        .createTransfer({ amountCents: netCents, destinationAccountId: account, sourceChargeId: chargeId, orderId: order.id })
-        .catch(async (error) => {
-          // A lost connection while asking leaves Stripe's first answer to speak for itself
-          const gone = !(await this.accountStatus(account).catch(() => true));
-          if (!gone && error.code !== 'insufficient_capabilities_for_transfer') throw error;
-          this.logger.error(`Helper ${helper.id} can't be paid for order ${order.id}: ${error.message}`);
-          throw new HelperCannotBePaid(helper, account, gone);
-        }));
+      (await this.transferTo(helper, {
+        amountCents: netCents,
+        destinationAccountId: account,
+        sourceChargeId: chargeId,
+        orderId: order.id,
+      }));
     order.stripeChargeId = chargeId;
     order.paymentStatus = OrderPaymentStatus.PAID_OUT;
     return { netCents, feeCents };
   }
 
+  /** Throws HelperCannotBePaid if it is their account that stands in the way. */
+  private transferTo(helper: User, transfer: Parameters<PaymentGateway['createTransfer']>[0]): Promise<string> {
+    const account = transfer.destinationAccountId;
+    return this.gw.createTransfer(transfer).catch(async (error) => {
+      // A lost connection while asking leaves Stripe's first answer to speak for itself
+      const gone = !(await this.accountStatus(account).catch(() => true));
+      if (!gone && error.code !== 'insufficient_capabilities_for_transfer') throw error;
+      this.logger.error(`Helper ${helper.id} can't be paid for order ${transfer.orderId}: ${error.message}`);
+      throw new HelperCannotBePaid(helper, account, gone);
+    });
+  }
+
   /** Outside the money transaction, which was rolled back. Once per account. */
   async tellCannotBePaid({ helper, stripeAccountId, gone }: HelperCannotBePaid): Promise<void> {
+    // No account at all: they are setting up a new one right now
+    if (!stripeAccountId) return;
     try {
       if (!gone) return await this.onTransfersOff?.(helper, stripeAccountId);
       await this.onAccountGone?.(helper, stripeAccountId, 'at payment');
@@ -440,12 +451,12 @@ export class PaymentsService implements OnModuleInit {
   async repayHelperAfterReversal(manager: EntityManager, order: Order): Promise<void> {
     if (!order.stripeTransferReversalId) return;
     const helper = await manager.getRepository(User).findOne({ where: { id: order.helperId } });
-    if (!helper?.stripeAccountId) throw new BadRequestException('The helper has no payout account');
+    if (!helper?.stripeAccountId) throw new HelperCannotBePaid(helper, null, true);
     const amountCents = toCents(order.rewardAmount);
     // As in payoutOrder: an earlier try may have gone through
     order.stripeTransferId =
       (await this.gw.findTransfer(order.id, order.stripeTransferReversalId)) ??
-      (await this.gw.createTransfer({
+      (await this.transferTo(helper, {
         amountCents: amountCents - this.feeCents(amountCents),
         destinationAccountId: helper.stripeAccountId,
         sourceChargeId: null,
@@ -504,13 +515,19 @@ export class PaymentsService implements OnModuleInit {
         // The last moment to leave it to the next server
         if (isTooLate()) break;
         let off = false;
+        let theirs = false;
         await this.gw.createPayout(helper.stripeAccountId, available, sent).catch(async (error) => {
           // Made, with the answer lost: the next run would find nothing to pay, and nobody would tell them
           if (await this.gw.hasPayout(helper.stripeAccountId, sent).catch(() => false)) return;
+          // Another server, which started in another hour, was a moment quicker
+          theirs = await this.gw.hasPayout(helper.stripeAccountId, key).catch(() => false);
+          if (theirs) return;
           // Switched off without our having heard of it
           off = error.code === 'payouts_not_allowed' && !(await this.payoutsOn(helper));
           if (!off) throw error;
         });
+        // That server tells them
+        if (theirs) continue;
         if (off) {
           await this.onPayoutsOff?.(helper, available, month);
           continue;
