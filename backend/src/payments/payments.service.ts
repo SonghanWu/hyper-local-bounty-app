@@ -61,6 +61,10 @@ export class HelperCannotBePaid extends BadRequestException {
 const CHARGEBACK_HOLD =
   "The requester's bank is reviewing this payment, so it is on hold. Contact team@pin-gig.com if you need help.";
 
+/** Whether they may take paid gigs: money we can't send them would be stuck, even with payouts on. */
+const canBePaid = (status: { payoutsEnabled: boolean; transfersOff?: boolean }) =>
+  status.payoutsEnabled && !status.transfersOff;
+
 /**
  * Real-money payments through Stripe Connect ("separate charges and
  * transfers"):
@@ -81,10 +85,6 @@ const CHARGEBACK_HOLD =
  * wallet to regulate. Enabled with PAYMENTS_MODE=stripe; the default
  * PAYMENTS_MODE=virtual keeps the old virtual-credit escrow.
  */
-/** Whether they may take paid gigs: money we can't send them would be stuck, even with payouts on. */
-const canBePaid = (status: { payoutsEnabled: boolean; transfersOff?: boolean }) =>
-  status.payoutsEnabled && !status.transfersOff;
-
 @Injectable()
 export class PaymentsService implements OnModuleInit {
   private readonly logger = new Logger(PaymentsService.name);
