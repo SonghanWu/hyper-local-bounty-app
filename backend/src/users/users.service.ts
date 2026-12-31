@@ -236,6 +236,11 @@ export class UsersService {
       user.passwordResetCodeHash = null;
       user.deletedAt = new Date();
       await manager.save(User, user);
+      // Whatever they called their agents can name them; the rows stay for the gigs posted with them
+      await manager.query(
+        `UPDATE agent_keys SET name = 'Deleted agent', "revokedAt" = COALESCE("revokedAt", now()) WHERE "userId" = $1`,
+        [userId],
+      );
       // One that is being sent this moment is left to the sweep, so nobody waits for the mail server
       await manager.query(
         `DELETE FROM unsent_mails WHERE id IN (SELECT id FROM unsent_mails WHERE "userId" = $1 FOR UPDATE SKIP LOCKED)`,
