@@ -96,7 +96,8 @@ export class ChatService {
         if (now.status === OrderStatus.CANCELLED) {
           throw new BadRequestException('This gig was cancelled, so its chat is closed.');
         }
-        const created = tx.create(ChatMessage, { id, orderId, senderId, message });
+        // An id of null would be written as such
+        const created = tx.create(ChatMessage, { id: id ?? undefined, orderId, senderId, message });
         // Not save(), which would overwrite a message that has this id
         await tx.insert(ChatMessage, created);
         return created;

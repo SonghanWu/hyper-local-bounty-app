@@ -311,7 +311,7 @@ test('Posting with an unverified email, answered after they have gone to the Wal
       `About "Water the plants": it isn't posted yet. Verify your email address, then post it again.`,
     );
     await eve.sees('Gigs near you');
-    expect(database("SELECT id FROM orders WHERE title = 'Water the plants'")).toEqual([]);
+    expect((await eve.call('get', '/orders/my-orders')).orders).toEqual([]);
   } finally {
     await server.stop();
   }

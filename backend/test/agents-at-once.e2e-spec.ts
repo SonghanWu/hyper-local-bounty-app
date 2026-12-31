@@ -50,10 +50,11 @@ it('a message sent again with a request_id in capitals is known as sent', async 
   await h.orders.acceptOrder(id, (await h.user('Helper')).id);
   // As Apple's platforms write them
   const requestId = randomUUID().toUpperCase();
-  const write = (requestId?: string) =>
+  const write = (requestId?: string | null) =>
     h.http('POST', `/agent/gigs/${id}/messages`, { token: key, body: { message: 'Are you there?', id: requestId } });
   await write();
-  await write();
+  // As good as none
+  expect((await write(null)).status).toBe(200);
   expect((await write(requestId)).status).toBe(200);
   const again = await write(requestId);
   expect({ status: again.status, message: again.body.message }).toMatchObject({ status: 200 });

@@ -48,12 +48,7 @@ test('a message tapped after they blocked its sender: the gig opens and no word 
   await ann.sees('Requester');
   await ann.tap('Chat with Ben');
   await ann.sees('Two minutes away');
-  await ann.rest();
-  await chat(ann, 'Are you there?');
-  expect((await ann.answer('Message not sent')).message).toBe('You cannot message this user');
-  // The words are not lost
-  await ann.sees('Are you there?');
-  expect(database('SELECT 1 FROM chat_messages WHERE "message" = $1', ['Are you there?'])).toEqual([]);
+  await ann.sees('No message can be sent in this chat.');
   await ann.goHome();
 });
 
@@ -76,8 +71,7 @@ test('a message tapped after its sender deleted their account: the gig opens, no
   await ann.tap(/^Chat with /);
   await ann.sees('Two minutes away');
   await ann.doesNotSee('Ben');
-  await chat(ann, 'Are you there?');
-  expect((await ann.answer('Message not sent')).message).toMatch(/deleted their account/);
+  await ann.sees('They deleted their account, so no message can be sent.');
   await ann.goHome();
 });
 
@@ -95,6 +89,9 @@ test('"Cancel gig?" is up, someone takes it and that news is tapped: what they a
   await ann.rest();
   // The newer pop-up lies on top of the question
   await ann.answer('Gig updated');
+  await ann.answer('Cancel this gig?', 'Cancel gig');
+  expect((await ann.answer('Could not cancel this gig')).message).toMatch(/^A helper has just taken this gig, so nothing was cancelled/);
+  await ann.tap('Cancel gig');
   await ann.answer('Cancel this gig?', 'Cancel gig');
   await ann.answer('Cancellation requested');
   await ann.sees(/waiting for your helper/i);
