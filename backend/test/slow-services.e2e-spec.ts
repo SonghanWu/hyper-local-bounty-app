@@ -107,13 +107,15 @@ describe('Push and mail never answer', () => {
     expect({ stripe: await stripe, helper: await helper }).toEqual({ stripe: 'ok', helper: 'ok' });
   });
 
-  it('news of a returned payout is answered while push and mail hang, so that Stripe sends it again', async () => {
+  it('news of a returned payout is answered while push and mail hang, and its mail is kept', async () => {
     await phone(ben);
     expoHangs();
     mailHangs();
     const event = { type: 'payout.failed', account: ben.stripeAccountId, data: { object: { id: `po_${ben.id}`, amount: 3400 } } };
-    // Answered with "ok", nobody would ever hear of it
-    expect(await quick(post(undefined, '/payments/webhook', event))).toContain('409 The helper could not be told yet');
+    expect(await quick(post(undefined, '/payments/webhook', event))).toBe('ok');
+    // Stripe doesn't send it again, so without this nobody would ever hear of it
+    const kept = await h.db.query('SELECT message FROM unsent_mails WHERE "userId" = $1', [ben.id]);
+    expect(kept.map((m: any) => m.message).join()).toContain('Your bank returned your payout of $34.00');
   });
 
   it('signing up finishes while the mail service hangs (the app gives up after 15 s)', async () => {
