@@ -61,10 +61,10 @@ test('sign up, answer lost: pressing Create account again gets them into their n
   await sue.tap('Create account');
   await sue.sees(/Can't reach PinGig/);
   await sue.tap('Create account');
-  for (let i = 0; i < 30 && !sue.reads('Check your email') && !sue.reads('Email already registered'); i++) await sue.rest();
+  for (let i = 0; i < 30 && !sue.reads('Check your email') && !sue.reads(/^Email already registered/); i++) await sue.rest();
   expect(accounts(email)).toBe(1);
   // They made this account a moment ago with this very password
-  expect(sue.reads('Email already registered')).toBe(false);
+  expect(sue.reads(/^Email already registered/)).toBe(false);
 });
 
 test('log in that takes 20 seconds, then a 502: nothing sticks and the next try works', async () => {

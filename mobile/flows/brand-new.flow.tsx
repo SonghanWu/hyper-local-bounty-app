@@ -85,7 +85,7 @@ test('Android: the email already has an account: said so, and they get into that
   await ann.type('Password', 'Another123pass');
   await ann.type('Confirm password', 'Another123pass');
   await ann.tap('Create account');
-  await ann.sees('Email already registered');
+  await ann.sees(/^Email already registered/);
   await ann.tap('I already have an account');
   await ann.type('Email or phone', email);
   await ann.type('Password', PASSWORD);

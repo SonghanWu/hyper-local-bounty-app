@@ -137,6 +137,8 @@ describe('Suspending an account', () => {
     await isRefunded(open);
     // The helper still gets paid for their work
     await h.orders.markDone(taken.id, ben.id);
+    // Its mail goes out before the days pass
+    await settle();
     await h.set(taken.id, { doneAt: new Date(Date.now() - 73 * 3600_000) });
     await h.orders.payUnansweredOrders();
     expect(h.transfersFor(taken)).toHaveLength(1);

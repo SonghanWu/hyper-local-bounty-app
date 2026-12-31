@@ -51,7 +51,7 @@ export class AuthService {
             ...(earlier.emailVerificationSentAt ? {} : { codeSent: false }),
           };
         }
-        throw new ConflictException('Email already registered');
+        throw new ConflictException('Email already registered. Log in instead, or reset your password if you forgot it.');
       }
     }
 

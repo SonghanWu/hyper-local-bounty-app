@@ -184,7 +184,7 @@ test('sign-up typed, the terms read in the browser, a taken address: everything 
   expect(ann.device.openedLinks).toHaveLength(2);
   expect(valueOf(ann, 'Password')).toBe(PASSWORD);
   await ann.tap('Create account');
-  await ann.sees('Email already registered');
+  await ann.sees(/^Email already registered/);
   expect([valueOf(ann, 'Name'), valueOf(ann, 'Email'), valueOf(ann, 'Confirm password')]).toEqual(['Ann', taken, PASSWORD]);
 
   const own = emailFor('Ann');
