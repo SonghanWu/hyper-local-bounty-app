@@ -50,6 +50,7 @@ export interface PaymentGateway {
   createPayout(accountId: string, amountCents: number, idempotencyKey: string): Promise<string>;
   /** Was a payout made whose idempotency key starts like this? */
   hasPayout(accountId: string, keyStart: string): Promise<boolean>;
+  findPayoutCents(accountId: string, keyStart: string): Promise<number | null>;
   createExpressAccount(email: string | null, userId: string): Promise<string>;
   createAccountLink(accountId: string, refreshUrl: string, returnUrl: string): Promise<string>;
   /** The helper's own page at Stripe. Only there can they change their bank once their details are in. */
@@ -210,6 +211,11 @@ export class StripeGateway implements PaymentGateway {
   async hasPayout(accountId: string, keyStart: string) {
     const { data } = await this.stripe.payouts.list({ limit: 20 }, { stripeAccount: accountId });
     return data.some((p) => p.metadata?.key?.startsWith(keyStart));
+  }
+
+  async findPayoutCents(accountId: string, keyStart: string) {
+    const { data } = await this.stripe.payouts.list({ limit: 20 }, { stripeAccount: accountId });
+    return data.find((p) => p.status !== 'failed' && p.metadata?.key?.startsWith(keyStart))?.amount ?? null;
   }
 
   async createExpressAccount(email: string | null, userId: string) {
@@ -393,6 +399,9 @@ export class FakeStripeGateway implements PaymentGateway {
   }
   async hasPayout(accountId: string, keyStart: string) {
     return this.payouts.some((p) => p.accountId === accountId && p.key.startsWith(keyStart));
+  }
+  async findPayoutCents(accountId: string, keyStart: string) {
+    return this.payouts.find((p) => p.accountId === accountId && p.key.startsWith(keyStart))?.amount ?? null;
   }
   async createExpressAccount() {
     const id = `acct_fake_${randomUUID().slice(0, 8)}`;
