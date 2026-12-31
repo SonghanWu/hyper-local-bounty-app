@@ -103,8 +103,8 @@ export class PaymentsService implements OnModuleInit {
   /** Hooks the orders module registers (avoids a circular import). */
   onOrderPaid?: (order: Order) => Promise<void>;
   onPaymentIssue?: (issue: PaymentIssue) => Promise<void>;
-  /** Charged after the requester cancelled, and refunded. */
-  onLateRefund?: (order: Order) => void;
+  /** Charged after the requester cancelled, and refunded. Returns what to do once that is committed. */
+  onLateRefund?: (manager: EntityManager, order: Order) => Promise<() => void>;
   onLateRefundRefused?: (orderId: string, error: Error) => Promise<void>;
   onPayoutSent?: (helper: User, amountCents: number, key: string) => Promise<void>;
   /** A helper has money due, but Stripe has switched their payouts off. */
@@ -726,6 +726,7 @@ export class PaymentsService implements OnModuleInit {
     let paidOrder: Order | null = null;
     let refundLateCancel = false;
     let refunded: Order | null = null;
+    let tellOfRefund: (() => void) | undefined;
     await surely(this.dataSource, async (manager) => {
       const order = await manager
         .createQueryBuilder(Order, 'o')
@@ -745,6 +746,7 @@ export class PaymentsService implements OnModuleInit {
         order.stripeRefundId = await this.refundPayment(order);
         order.paymentStatus = OrderPaymentStatus.REFUNDED;
         refunded = await manager.save(Order, order);
+        tellOfRefund = await this.onLateRefund?.(manager, refunded);
       }
     }).catch(async (error) => {
       if (refundLateCancel && isRefusal(error)) await this.onLateRefundRefused?.(orderId, error);
@@ -752,7 +754,7 @@ export class PaymentsService implements OnModuleInit {
     });
     if (refunded) {
       this.logger.warn(`Refunded late payment for cancelled order ${orderId}`);
-      this.onLateRefund?.(refunded);
+      tellOfRefund?.();
     }
     if (paidOrder && this.onOrderPaid) {
       // Pushes to people nearby; Stripe doesn't have to wait for them
