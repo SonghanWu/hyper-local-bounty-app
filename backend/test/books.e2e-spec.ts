@@ -5,6 +5,7 @@ import { NotificationsService } from '../src/notifications/notifications.service
 import { CancelAnswer } from '../src/orders/orders.service';
 import { Order, OrderPaymentStatus, OrderStatus } from '../src/orders/order.entity';
 import { User } from '../src/users/user.entity';
+import { E2E_DATABASE } from './env';
 import { Harness } from './harness';
 
 /**
@@ -38,7 +39,7 @@ let pushes: Array<{ to: string; body: string; orderId?: string }> = [];
 const outside = new Map<string, number>();
 const zoned: Harness[] = [];
 
-const timeZone = (zone: string) => h.db.query(`ALTER DATABASE bounty_e2e_test SET timezone = '${zone}'`);
+const timeZone = (zone: string) => h.db.query(`ALTER DATABASE ${E2E_DATABASE} SET timezone = '${zone}'`);
 
 beforeAll(async () => {
   h = await Harness.start();
@@ -313,7 +314,7 @@ async function serverIn(zone: string) {
   const server = await Harness.start();
   zoned.push(server);
   const [{ setconfig }] = await server.db.query(
-    `SELECT setconfig FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase WHERE d.datname = 'bounty_e2e_test'`,
+    `SELECT setconfig FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase WHERE d.datname = '${E2E_DATABASE}'`,
   );
   expect(setconfig.join()).toBe(`TimeZone=${zone}`);
   await server.db.query('UPDATE orders SET "aiReviewedAt" = now() WHERE "aiReviewedAt" IS NULL');
