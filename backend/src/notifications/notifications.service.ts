@@ -32,6 +32,11 @@ export function expoClient(options: Partial<ExpoClientOptions> = {}): Expo {
   return new Expo({ httpAgent, maxConcurrentRequests: EXPO_REQUESTS_AT_ONCE, ...options });
 }
 
+/** The app creates it before it asks for a token (notification.service.ts there). */
+const ANDROID_CHANNEL = 'default';
+/** A phone that was off for longer has no use for gigs that were new back then. */
+const NEARBY_TTL_SECONDS = 6 * 3600;
+
 @Injectable()
 export class NotificationsService {
   private expo: Expo;
@@ -109,6 +114,7 @@ export class NotificationsService {
     orderReward: number,
     orderLocation: { latitude: number; longitude: number },
     requesterId: string, // Don't notify the order creator
+    droppedBy?: string, // The gig is open again: news to all but the helper who left
   ): Promise<void> {
     try {
       // Find nearby users (filtered by each user's notificationRadius)
@@ -124,7 +130,7 @@ export class NotificationsService {
       const blockedIds = new Set(blockRows.map((r) => r.id));
       const usersToNotify = nearbyUsers.filter(
         // Demo accounts can't open real gigs
-        (user) => user.id !== requesterId && !blockedIds.has(user.id) && !demoGroupOf(user.email),
+        (user) => user.id !== requesterId && user.id !== droppedBy && !blockedIds.has(user.id) && !demoGroupOf(user.email),
       );
 
       if (usersToNotify.length === 0) {
@@ -138,7 +144,9 @@ export class NotificationsService {
       const messages: ExpoPushMessage[] = usersToNotify.map((user) => ({
         to: user.expoPushToken,
         sound: 'default',
-        title: '🎯 New gig nearby',
+        channelId: ANDROID_CHANNEL,
+        ttl: NEARBY_TTL_SECONDS,
+        title: droppedBy ? '🎯 Gig nearby is open again' : '🎯 New gig nearby',
         body: `${orderTitle} - $${Number(orderReward).toFixed(2)} (${Math.round(user.distance)}m away)`,
         data: {
           type: 'NEW_ORDER',
@@ -163,7 +171,7 @@ export class NotificationsService {
   ): Promise<void | false> {
     const user = await this.usersRepository.findOne({ where: { id: userId } });
     if (!user?.pushNotificationsEnabled || !Expo.isExpoPushToken(user.expoPushToken)) return false;
-    if (!(await this.deliver([{ to: user.expoPushToken, sound: 'default', title, body, data, priority: 'high' }]))) return false;
+    if (!(await this.deliver([{ to: user.expoPushToken, sound: 'default', channelId: ANDROID_CHANNEL, title, body, data, priority: 'high' }]))) return false;
   }
 
   private async deliver(messages: ExpoPushMessage[]): Promise<boolean> {

@@ -14,6 +14,8 @@ export interface PaymentGateway {
     customerId: string;
     orderId: string;
     requesterId: string;
+    /** One that was canceled, which can't be paid any more. */
+    insteadOf?: string;
   }): Promise<{ id: string; clientSecret: string }>;
   getPaymentIntent(paymentIntentId: string): Promise<{
     id: string;
@@ -54,6 +56,20 @@ export interface PaymentGateway {
   constructWebhookEvent(rawBody: Buffer, signature: string | undefined): Stripe.Event;
 }
 
+/**
+ * Stripe repeats its first answer to an idempotency key for a day, a refusal
+ * too. Nothing moved under a key that was refused, so once the reason is gone
+ * the next try gets a key of its own.
+ */
+async function pastRefusals<T>(key: string, send: (idempotencyKey: string) => Promise<T>): Promise<T> {
+  try {
+    return await send(key);
+  } catch (error) {
+    if (error?.type !== 'StripeInvalidRequestError' || error.headers?.['idempotent-replayed'] !== 'true') throw error;
+    return send(`${key}-${Date.now()}`);
+  }
+}
+
 export class StripeGateway implements PaymentGateway {
   private readonly stripe: Stripe;
 
@@ -78,7 +94,7 @@ export class StripeGateway implements PaymentGateway {
     return key.secret!;
   }
 
-  async createPaymentIntent({ amountCents, customerId, orderId, requesterId }) {
+  async createPaymentIntent({ amountCents, customerId, orderId, requesterId, insteadOf = undefined }) {
     const pi = await this.stripe.paymentIntents.create(
       {
         amount: amountCents,
@@ -89,7 +105,7 @@ export class StripeGateway implements PaymentGateway {
         metadata: { orderId, requesterId },
         description: `PinGig task ${orderId}`,
       },
-      { idempotencyKey: `pi-${orderId}` },
+      { idempotencyKey: insteadOf ? `pi-${orderId}-${insteadOf}` : `pi-${orderId}` },
     );
     return { id: pi.id, clientSecret: pi.client_secret! };
   }
@@ -114,9 +130,8 @@ export class StripeGateway implements PaymentGateway {
   }
 
   async refundPaymentIntent(paymentIntentId: string, orderId: string) {
-    const r = await this.stripe.refunds.create(
-      { payment_intent: paymentIntentId, metadata: { orderId } },
-      { idempotencyKey: `refund-${orderId}` },
+    const r = await pastRefusals(`refund-${orderId}`, (idempotencyKey) =>
+      this.stripe.refunds.create({ payment_intent: paymentIntentId, metadata: { orderId } }, { idempotencyKey }),
     );
     return r.id;
   }
@@ -137,17 +152,16 @@ export class StripeGateway implements PaymentGateway {
   }
 
   async createTransfer({ amountCents, destinationAccountId, sourceChargeId, orderId, afterReversalId = undefined }) {
-    const t = await this.stripe.transfers.create(
-      {
-        amount: amountCents,
-        currency: 'usd',
-        destination: destinationAccountId,
-        transfer_group: `order_${orderId}`,
-        ...(sourceChargeId ? { source_transaction: sourceChargeId } : {}),
-        metadata: { orderId, ...(afterReversalId ? { afterReversalId } : {}) },
-      },
-      { idempotencyKey: afterReversalId ? `payout-${orderId}-${afterReversalId}` : `payout-${orderId}` },
-    );
+    const key = `payout-${orderId}-${destinationAccountId}${afterReversalId ? `-${afterReversalId}` : ''}`;
+    const transfer = {
+      amount: amountCents,
+      currency: 'usd',
+      destination: destinationAccountId,
+      transfer_group: `order_${orderId}`,
+      ...(sourceChargeId ? { source_transaction: sourceChargeId } : {}),
+      metadata: { orderId, ...(afterReversalId ? { afterReversalId } : {}) },
+    };
+    const t = await pastRefusals(key, (idempotencyKey) => this.stripe.transfers.create(transfer, { idempotencyKey }));
     return t.id;
   }
 
@@ -157,10 +171,8 @@ export class StripeGateway implements PaymentGateway {
   }
 
   async reverseTransfer(transferId: string, orderId: string) {
-    const r = await this.stripe.transfers.createReversal(
-      transferId,
-      { metadata: { orderId, reason: 'chargeback' } },
-      { idempotencyKey: `reversal-${transferId}` },
+    const r = await pastRefusals(`reversal-${transferId}`, (idempotencyKey) =>
+      this.stripe.transfers.createReversal(transferId, { metadata: { orderId, reason: 'chargeback' } }, { idempotencyKey }),
     );
     return r.id;
   }
@@ -241,6 +253,10 @@ export class StripeGateway implements PaymentGateway {
   }
 }
 
+/** Shaped like the SDK's error for a request Stripe understood and said no to. */
+const refused = (message: string, code: string) =>
+  Object.assign(new Error(message), { type: 'StripeInvalidRequestError', code });
+
 /** In-memory gateway for local runs and CI. Never used in production. */
 export class FakeStripeGateway implements PaymentGateway {
   readonly paymentIntents = new Map<string, { amount: number; status: string; orderId: string }>();
@@ -272,8 +288,8 @@ export class FakeStripeGateway implements PaymentGateway {
   async createEphemeralKey() {
     return `ek_fake_${randomUUID()}`;
   }
-  async createPaymentIntent({ amountCents, orderId }) {
-    const id = this.once(`pi-${orderId}`, () => `pi_fake_${randomUUID()}`);
+  async createPaymentIntent({ amountCents, orderId, insteadOf = undefined }) {
+    const id = this.once(`pi-${orderId}${insteadOf ?? ''}`, () => `pi_fake_${randomUUID()}`);
     if (!this.paymentIntents.has(id)) {
       this.paymentIntents.set(id, { amount: amountCents, status: 'requires_payment_method', orderId });
     }
@@ -289,6 +305,9 @@ export class FakeStripeGateway implements PaymentGateway {
   }
   async cancelPaymentIntent(id: string) {
     const pi = this.paymentIntents.get(id);
+    if (pi?.status === 'succeeded' || pi?.status === 'canceled') {
+      throw refused(`This PaymentIntent is ${pi.status} and can't be canceled`, 'payment_intent_unexpected_state');
+    }
     if (pi) pi.status = 'canceled';
   }
   async getLatestChargeId(id: string) {
@@ -318,10 +337,18 @@ export class FakeStripeGateway implements PaymentGateway {
   async findTransfer(orderId: string, afterReversalId?: string) {
     const isIt = (t: { orderId: string; afterReversalId?: string }) =>
       t.orderId === orderId && (!afterReversalId || t.afterReversalId === afterReversalId);
-    return this.transfers.find(isIt)?.id ?? null;
+    // Stripe lists the newest first
+    return [...this.transfers].reverse().find(isIt)?.id ?? null;
   }
   async reverseTransfer(transferId: string, orderId: string) {
     return this.once(`reversal-${transferId}`, () => {
+      // Stripe only reverses a transfer_group transfer that the helper's balance still covers
+      const transfer = this.transfers.find((t) => t.id === transferId);
+      if (transfer) {
+        const balance = this.balances.get(transfer.destination) ?? 0;
+        if (balance < transfer.amount) throw refused('Insufficient funds to reverse this transfer', 'balance_insufficient');
+        this.balances.set(transfer.destination, balance - transfer.amount);
+      }
       const id = `trr_fake_${randomUUID()}`;
       this.reversals.push({ id, transferId, orderId });
       return id;

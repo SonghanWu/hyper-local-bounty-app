@@ -1,5 +1,5 @@
 import { Alert, Linking } from 'react-native';
-import { initStripe, initPaymentSheet, presentPaymentSheet } from '@stripe/stripe-react-native';
+import { handleURLCallback, initStripe, initPaymentSheet, presentPaymentSheet } from '@stripe/stripe-react-native';
 import api from './api';
 import { currentLogin, ifStillOn } from './login';
 import { formSheet } from '../utils/formSheet';
@@ -37,6 +37,14 @@ export function getPaymentsConfig(): Promise<PaymentsConfig> {
       });
   }
   return configPromise;
+}
+
+/** On an iPhone, a bank's page that opened for the payment only closes once Stripe gets the link that ends it. */
+let returnLinks: { remove: () => void } | null = null;
+function passOnReturnLinks() {
+  returnLinks ??= Linking.addEventListener('url', ({ url }) => {
+    handleURLCallback(url).catch(() => undefined);
+  });
 }
 
 async function ensureStripe(publishableKey: string) {
@@ -84,6 +92,7 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean):
     const { data } = await api.post(`/payments/orders/${orderId}/payment-sheet`);
     if (!data.publishableKey) throw new Error('Payments are not configured');
     await ensureStripe(data.publishableKey);
+    passOnReturnLinks();
 
     const init = await initPaymentSheet({
       merchantDisplayName: 'PinGig',

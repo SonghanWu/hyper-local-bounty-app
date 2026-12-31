@@ -180,7 +180,7 @@ export default function MapScreen({ navigation }: Props) {
         const hasPermission = await (isFirst ? locationService.requestPermissions() : locationService.isAllowed());
         if (!left) setIsDenied(!hasPermission);
         if (hasPermission) {
-          await locationService.locate(show);
+          await locationService.locate(show, isFirst);
           if (!left) follow();
         } else if (isFirst) {
           Alert.alert('Turn on location', 'Enable location access to see nearby gigs on the map.');

@@ -38,27 +38,11 @@ let pushes: Array<{ to: string; body: string; orderId?: string }> = [];
 const outside = new Map<string, number>();
 const zoned: Harness[] = [];
 
-/** Unlike the plain stand-in, a reversal comes out of the helper's balance. */
-function likeStripe(server: Harness) {
-  const stripe = server.stripe;
-  const reverse = stripe.reverseTransfer.bind(stripe);
-  jest.spyOn(stripe, 'reverseTransfer').mockImplementation(async (transferId, orderId) => {
-    const before = stripe.reversals.length;
-    const id = await reverse(transferId, orderId);
-    if (stripe.reversals.length > before) {
-      const t = stripe.transfers.find((x) => x.id === transferId)!;
-      stripe.balances.set(t.destination, stripe.balances.get(t.destination)! - t.amount);
-    }
-    return id;
-  });
-}
-
 const timeZone = (zone: string) => h.db.query(`ALTER DATABASE bounty_e2e_test SET timezone = '${zone}'`);
 
 beforeAll(async () => {
   h = await Harness.start();
   await timeZone('UTC');
-  likeStripe(h);
   jest.spyOn(h.get(NotificationsService), 'sendToUser').mockImplementation(async (to, _title, body, data) => {
     pushes.push({ to, body, orderId: data.orderId as string });
   });
@@ -328,7 +312,6 @@ async function serverIn(zone: string) {
   await timeZone(zone);
   const server = await Harness.start();
   zoned.push(server);
-  likeStripe(server);
   const [{ setconfig }] = await server.db.query(
     `SELECT setconfig FROM pg_db_role_setting s JOIN pg_database d ON d.oid = s.setdatabase WHERE d.datname = 'bounty_e2e_test'`,
   );

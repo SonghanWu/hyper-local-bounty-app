@@ -274,7 +274,9 @@ test('the open map asks once every ten seconds and follows the phone coarsely', 
   expect(asked).toEqual(['GET /orders/nearby']);
   expect(repeating()).toHaveLength(1);
   expect(ann.device.watchers.size).toBe(1);
-  expect(meter.gps.filter((g) => g.kind === 'watch')).toEqual([{ kind: 'watch', accuracy: 3, distanceInterval: 50 }]);
+  expect(meter.gps.filter((g) => g.kind === 'watch')).toEqual([
+    { kind: 'watch', accuracy: 3, distanceInterval: 50, mayShowUserSettingsDialog: false },
+  ]);
 });
 
 test('the map stops asking and following when another tab or a gig page is over it', async () => {

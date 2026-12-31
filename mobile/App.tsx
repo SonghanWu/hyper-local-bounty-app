@@ -66,10 +66,12 @@ export default function App() {
     const { identifier, content } = response?.notification.request ?? {};
     if (!identifier || identifier === handledTap.current) return;
     handledTap.current = identifier;
+    // Or it is opened again when Android starts the screens over, as after a change of the text size
+    notificationService.forgetLastResponse();
     const { orderId, type } = content?.data ?? {};
     if (typeof orderId === 'string') tapped.current = { orderId };
     // "Open Wallet and check your bank details"
-    else if (type === 'PAYOUT_RETURNED') tapped.current = 'Wallet';
+    else if (type === 'PAYOUT_RETURNED' || type === 'PAYOUT_SENT') tapped.current = 'Wallet';
     else return;
     openWhatWasTapped();
   };

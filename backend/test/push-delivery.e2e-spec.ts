@@ -483,3 +483,19 @@ describe('The right person, once', () => {
     expect(h.transfersFor(order)).toHaveLength(1);
   });
 });
+
+it('every push names the Android channel the app creates, and alerts about gigs nearby expire', async () => {
+  const spot = newSpot();
+  const [ann, ben] = [await person('Ann'), await person('Ben', spot, 100)];
+  const id = await post(ann, spot);
+  await pay(ann, id);
+  await must(() => delivered.some((p) => p.to === phone(ben)));
+  await h.orders.acceptOrder(id, ben.id);
+  await must(() => delivered.some((p) => p.to === phone(ann)));
+  const [near, news] = [ben, ann].map((who) => delivered.find((p) => p.to === phone(who)) as any);
+  // mobile/src/services/notification.service.ts
+  expect(near).toMatchObject({ channelId: 'default', ttl: 6 * 3600 });
+  expect(news.channelId).toBe('default');
+  // Someone accepted, or the money came back: that is still news days later
+  expect(news.ttl).toBeUndefined();
+});

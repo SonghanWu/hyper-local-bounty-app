@@ -138,7 +138,7 @@ export default function HomeScreen({ navigation }: Props) {
   /** They may be somewhere else by now, or have allowed location in Settings. */
   const locateAgain = async () => {
     if (starting.current) return;
-    if (await locationService.isAllowed()) return void locate();
+    if (await locationService.isAllowed()) return void locate(false);
     forgetPosition();
   };
 
@@ -154,7 +154,7 @@ export default function HomeScreen({ navigation }: Props) {
     setWantsAlerts(false);
   };
 
-  const locate = async () => {
+  const locate = async (mayAsk = true) => {
     const hasPermission = await locationService.requestPermissions();
     setLocationDenied(!hasPermission);
     if (!hasPermission) {
@@ -168,7 +168,7 @@ export default function HomeScreen({ navigation }: Props) {
         from && distanceBetween(from, location) < SAME_PLACE_METERS ? from : location,
       );
       if (!location.approximate) locationService.reportOnce(location);
-    });
+    }, mayAsk);
   };
 
   const hasList = useRef(false);

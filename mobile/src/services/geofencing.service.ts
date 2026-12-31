@@ -165,7 +165,8 @@ class GeofencingService {
           sound: true,
           data: { orderId },
         },
-        trigger: null, // Immediately
+        // Immediately. Without a channel, Android files it under "Miscellaneous"
+        trigger: { channelId: 'default' },
       });
     } catch (error) {
       console.error('❌ Failed to send notification:', error);

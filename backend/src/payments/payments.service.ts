@@ -22,6 +22,8 @@ export type PaymentIssue = {
   paymentIntentId: string;
   /** Which chargeback, for telling a new one from a repeated event */
   disputeId?: string;
+  /** What the bank wants back, which can be less than the payment */
+  disputedCents?: number;
   /** Of a payment refunded in part: how much so far */
   refundedCents?: number;
 };
@@ -72,6 +74,7 @@ export class PaymentsService implements OnModuleInit {
   onOrderPaid?: (order: Order) => Promise<void>;
   onPaymentIssue?: (issue: PaymentIssue) => Promise<void>;
   onLateRefundRefused?: (orderId: string, error: Error) => Promise<void>;
+  onPayoutSent?: (helper: User, amountCents: number, key: string) => Promise<void>;
   onPayoutReturned?: (stripeAccountId: string, payout: { id: string; amount: number }) => Promise<void>;
 
   constructor(
@@ -179,10 +182,14 @@ export class PaymentsService implements OnModuleInit {
     const customerId = await this.ensureCustomer(requester);
     // Reuse the stored PaymentIntent: Stripe forgets idempotency keys after
     // about a day, and a second intent would let one order be paid twice.
-    const pi = order.paymentIntentId
-      ? await this.gw.getPaymentIntent(order.paymentIntentId)
+    const known = order.paymentIntentId ? await this.gw.getPaymentIntent(order.paymentIntentId) : null;
+    // Canceled in the dashboard, or by a cancellation that was not saved here
+    const insteadOf = known?.status === 'canceled' ? known.id : undefined;
+    const pi = known && !insteadOf
+      ? known
       : {
           ...(await this.gw.createPaymentIntent({
+            insteadOf,
             amountCents: toCents(order.rewardAmount),
             customerId,
             orderId: order.id,
@@ -421,6 +428,11 @@ export class PaymentsService implements OnModuleInit {
         // Stripe repeats its first answer to a key, a refusal too, so a later try needs a new one
         await this.gw.createPayout(helper.stripeAccountId, available, `${key}-${now.getUTCHours()}-${available}`);
         paid += 1;
+        if (!helper.deletedAt) {
+          this.onPayoutSent?.(helper, available, key).catch((error) =>
+            this.logger.error(`Could not tell helper ${helper.id} of their payout: ${error.message}`),
+          );
+        }
         this.logger.log(`Monthly payout of $${(available / 100).toFixed(2)} to helper ${helper.id}`);
       } catch (error) {
         failed += 1;
@@ -511,8 +523,8 @@ export class PaymentsService implements OnModuleInit {
   private async reportIssue(kind: PaymentIssue['kind'], object: any) {
     const pi = object.payment_intent;
     const paymentIntentId = typeof pi === 'string' ? pi : pi?.id;
-    const disputeId = kind.startsWith('chargeback') ? object.id : undefined;
-    if (paymentIntentId) await this.onPaymentIssue?.({ kind, paymentIntentId, disputeId, refundedCents: object.amount_refunded });
+    const dispute = kind.startsWith('chargeback') && { disputeId: object.id, disputedCents: object.amount };
+    if (paymentIntentId) await this.onPaymentIssue?.({ kind, paymentIntentId, ...dispute, refundedCents: object.amount_refunded });
   }
 
   private async markPaid(orderId: string | undefined, paymentIntentId: string, chargeId: string | null) {

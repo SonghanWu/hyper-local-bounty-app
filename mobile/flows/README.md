@@ -112,6 +112,8 @@ touch areas and native crashes still need a look on a device.
 | `after-the-update` | What older versions left on the phone meets the current app, and the current app meets a server that is one version behind |
 | `told-to-tap` | Every notification the server sends, tapped in every situation: the right page, nothing typed is lost, nobody else's things |
 | `taken-down` | The team removes a gig or suspends an account (scripts/moderate) while the app is open, in the background, offline, in the chat or paying |
+| `like-the-real-phone` | What the real libraries do and the stand-ins used to leave out: Android pausing the app for each permission request, its location dialog, the link that ends a bank page |
+| `like-the-real-phone-2` | The same for notifications that are remembered and the Android keyboard |
 | `read-and-found` | What reading the app's code turned up: the 24 hours before a dispute is decided, location or notifications refused, a tap on the "far from this gig" notification, a chargeback for the requester |
 | `faraway-phones` | Other languages and number keyboards (Arabic digits, decimal commas), time zones and daylight saving, a clock set back, the equator, 0,0 and the 180° meridian, emoji names |
 | `fresh-eyes` | What a first-time requester, an everyday helper and two who disagree can tell from the screen: refunds, deadlines, who decided, what waits for them |

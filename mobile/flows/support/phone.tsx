@@ -93,6 +93,14 @@ export class Phone {
       if (type === 'change') this.appStateListeners.add(listener as any);
       return { remove: () => this.appStateListeners.delete(listener as any) } as any;
     });
+    device.appState = (state) => this.appStateListeners.forEach((listener) => listener(state));
+    // React Native's own Jest setup makes this one deaf
+    const linkListeners = new Set<(event: { url: string }) => void>();
+    jest.spyOn(Linking, 'addEventListener').mockImplementation((_, listener) => {
+      linkListeners.add(listener as any);
+      return { remove: () => linkListeners.delete(listener as any) } as any;
+    });
+    device.openedWith = (url) => linkListeners.forEach((listener) => listener({ url }));
     // Stripe's webhook names the gig, but its sheet only gets a client secret
     const gigFor = new Map<string, string>();
     api.interceptors.response.use((response) => {
@@ -153,9 +161,49 @@ export class Phone {
     Object.assign(pushes, { registered: false, expoPushToken: null, toForget: null, talking: Promise.resolve() });
     confirming.clear();
     device.watchers.clear();
+    device.lastTap = null;
     device.dialogs.length = 0;
     device.modalOnScreen = device.modalStuck = false;
     await sleep(50);
+  }
+
+  /**
+   * Android destroys the activity but keeps the process, as after a change of
+   * the text size: the screens start over (ReactActivityDelegate.onDestroy),
+   * while the JavaScript modules and native modules stay as they were.
+   */
+  async restartActivity() {
+    if (device.os !== 'android') throw new Error('Only Android restarts an activity');
+    this.view?.unmount();
+    this.view = undefined;
+    device.dialogs.length = 0;
+    await sleep(50);
+    await this.openApp();
+  }
+
+  /**
+   * The keyboard comes up. Edge-to-edge (forced on Android since this SDK), the
+   * window keeps its size, so only the app can move things out of the way. True
+   * if the screen on top did.
+   */
+  async openKeyboard() {
+    const screens = this.stackScreens();
+    const avoiding = (screens[screens.length - 1] ?? this.view!.UNSAFE_root).findAll(
+      (n) => !isHost(n) && (n.type as { name?: string }).name === 'KeyboardAvoidingView',
+    );
+    if (!avoiding.length) throw new Error(`${this.owner}: nothing here avoids the keyboard`);
+    const box = () => avoiding[0].find(isHost);
+    const layout = { x: 0, y: 0, width: 390, height: 760 };
+    box().props.onLayout?.({ persist: () => undefined, nativeEvent: { layout } });
+    await this.settle();
+    const before = JSON.stringify(styleOf(box()));
+    const keyboard = { screenX: 0, screenY: 500, width: 390, height: 340 };
+    DeviceEventEmitter.emit('keyboardDidShow', { duration: 0, easing: 'keyboard', endCoordinates: keyboard });
+    await sleep(80);
+    await this.settle();
+    const made = JSON.stringify(styleOf(box())) !== before;
+    DeviceEventEmitter.emit('keyboardDidHide', { duration: 0, easing: 'keyboard', endCoordinates: keyboard });
+    return made;
   }
 
   /** Delete the app and install it again. An iPhone keeps the Keychain, and so the login. */

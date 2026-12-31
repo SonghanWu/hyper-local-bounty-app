@@ -127,6 +127,7 @@ export class PasswordResetService {
     );
     if (!done.affected) throw new BadRequestException(WRONG_CODE);
     this.usersService.sessionsEnded.next(user.id);
+    this.mailService.passwordChanged(user);
     // Trying until told to stop is why many come here
     await this.rateLimit.forgetLoginFailures([user.email, ...(user.phone ? [user.phone] : [])], ip);
   }

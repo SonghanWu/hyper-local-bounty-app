@@ -517,6 +517,9 @@ test.each([
   await ann.closeApp();
   const { next, older } = await downgraded(ann, (route) => (route === missing ? notThere(route) : undefined));
   await walkTabs(next);
+  // The last tab is on screen before its answers are in
+  await until(next, () => older.changed.includes(missing));
+  await next.rest();
   expect(older.changed).toContain(missing);
   expect(next.device.keychain.has('token')).toBe(true);
   expect(next.device.dialogs).toEqual([]);
