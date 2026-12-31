@@ -199,6 +199,8 @@ export class AgentsService {
 
   async sendMessage(agent: AgentKey, id: string, message: string, messageId?: string) {
     assertAgentMayAsk(message);
+    // The database writes ids in small letters, whatever the agent used
+    messageId = messageId?.toLowerCase();
     const order = await this.findOwn(agent, id);
     // Sent again after a lost answer: it is in the chat, whatever happened since
     if (messageId && (await this.chat.getMessages(id, agent.userId)).some((m) => m.id === messageId)) {
@@ -243,7 +245,14 @@ export class AgentsService {
     if (gigState(order) !== 'waiting_for_owner_approval') {
       throw new BadRequestException('Only a gig the owner has not paid for can be withdrawn. After that, only they can cancel it.');
     }
-    return this.describe(await this.orders.cancelOrder(id, agent.userId, { onlyUnpaid: true }));
+    try {
+      return this.describe(await this.orders.cancelOrder(id, agent.userId, { onlyUnpaid: true }));
+    } catch (error) {
+      // The owner cancelled it in between: not the "paid in the meantime" that the refusal may say
+      const now = await this.findOwn(agent, id);
+      if (now.status !== OrderStatus.CANCELLED) throw error;
+      return this.describe(now);
+    }
   }
 
   private async findOwn(agent: AgentKey, id: string): Promise<Order> {
