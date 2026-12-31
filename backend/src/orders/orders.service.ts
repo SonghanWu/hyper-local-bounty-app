@@ -1646,14 +1646,15 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       if (!helper || (await this.usersService.knowsReturnedPayout(helper.id, payout.id))) return null;
       this.logger.warn(`PAYOUT_RETURNED helper=${helper.id} cents=${payout.amount}`);
       const amount = `$${(payout.amount / 100).toFixed(2)}`;
+      const next = paydayAfter(new Date().toISOString().slice(0, 7));
       const message =
         `Your bank returned your payout of ${amount}. The money is safe in your Stripe balance. ` +
-        `Open Wallet and check your bank details; we pay it out again on ${paydayAfter(new Date().toISOString().slice(0, 7))}.`;
+        `Open Wallet and check your bank details; we pay it out again on ${next}.`;
       let mail: number | null = null;
       if (helper.deletedAt) {
         await this.tellTeam(
           "A deleted helper's payout was returned",
-          `The bank returned a payout of ${amount} to a helper who has deleted their account. The money is in their Stripe balance and is paid out again on the 1st of next month, which fails again if the bank account is closed.\n\nStripe account: ${stripeAccountId}\nPayout: ${payout.id}`,
+          `The bank returned a payout of ${amount} to a helper who has deleted their account. The money is in their Stripe balance and is paid out again on ${next}, which fails again if the bank account is closed.\n\nStripe account: ${stripeAccountId}\nPayout: ${payout.id}`,
         );
       } else {
         mail = await this.holdPayoutMail(manager, helper, message, PAYOUT_RETURNED);
