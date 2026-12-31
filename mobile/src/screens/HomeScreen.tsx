@@ -94,7 +94,8 @@ export default function HomeScreen({ navigation }: Props) {
       // The phone may have found itself before the connection was up
       locationService.reportLatest().then((isKnown) => {
         if (starting.current || AppState.currentState === 'background') return;
-        if (!locationRef.current) locate();
+        // They asked for nothing just now, so no question about location either
+        if (!locationRef.current) locate(false);
         else if (!isKnown) locateAgain();
       });
       loadRules();

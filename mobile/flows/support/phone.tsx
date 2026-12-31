@@ -595,6 +595,10 @@ export class Phone {
     await this.until(() => websocketService.getConnectionStatus(), 'for the live connection');
   }
 
+  async isCutOff() {
+    await this.until(() => !websocketService.getConnectionStatus(), 'to lose the live connection');
+  }
+
   async until(done: () => boolean, what: string) {
     const deadline = Date.now() + PATIENCE_MS;
     for (;;) {
