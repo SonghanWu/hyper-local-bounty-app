@@ -1582,7 +1582,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return this.findOrderById(orderId);
   }
 
-  async cancelOrder(orderId: string, userId: string, { onlyUnpaid = false } = {}): Promise<Order> {
+  async cancelOrder(orderId: string, userId: string, { onlyUnpaid = false, onlyOpen = false } = {}): Promise<Order> {
     let reopened: Order | null = null;
     let notify: OrderUpdate | null = null;
 
@@ -1608,6 +1608,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
 
       const isRequester = order.requesterId === userId;
+      if (onlyOpen && order.status === OrderStatus.ACCEPTED) {
+        throw new ConflictException('Someone has just taken this gig');
+      }
 
       if (isRequester && order.status === OrderStatus.ACCEPTED && !this.cancelRequestExpired(order)) {
         if (order.doneAt) {
@@ -1802,10 +1805,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         continue;
       }
       try {
-        await this.cancelOrder(id, userId);
+        // Of their own gigs only open ones: someone who took it meanwhile is not asked to cancel
+        await this.cancelOrder(id, userId, { onlyOpen: !helps });
         (helps ? reopened : removed).push(id);
       } catch (error) {
-        failed.push(`${id}: ${error.message}`);
+        if (error instanceof ConflictException) taken.push(gig);
+        else failed.push(`${id}: ${error.message}`);
       }
     }
     return { removed, reopened, failed, taken };
