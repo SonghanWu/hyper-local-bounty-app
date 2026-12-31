@@ -3,6 +3,18 @@ import { InjectDataSource } from '@nestjs/typeorm';
 import { DataSource } from 'typeorm';
 import { RedisService } from './redis/redis.service';
 
+/** The watchdog waits 10 s for the whole answer. */
+const CHECK_WAIT_MS = 3000;
+
+/** A connection can be open with nobody at the other end. */
+function inTime(check: Promise<unknown>): Promise<unknown> {
+  let timer: NodeJS.Timeout;
+  const late = new Promise((_, reject) => {
+    timer = setTimeout(() => reject(new Error(`no answer within ${CHECK_WAIT_MS} ms`)), CHECK_WAIT_MS);
+  });
+  return Promise.race([check, late]).finally(() => clearTimeout(timer));
+}
+
 export interface DeepHealthResult {
   healthy: boolean;
   body: object;
@@ -51,7 +63,7 @@ export class AppService {
     const checks: Record<string, { status: string }> = {};
 
     try {
-      await this.dataSource.query('SELECT 1');
+      await inTime(this.dataSource.query('SELECT 1'));
       checks.database = { status: 'ok' };
     } catch (error) {
       this.logger.error(`Deep health check: database: ${error.message}`);
@@ -59,7 +71,7 @@ export class AppService {
     }
 
     try {
-      await this.redisService.getClient().ping();
+      await inTime(this.redisService.getClient().ping());
       checks.redis = { status: 'ok' };
     } catch (error) {
       this.logger.error(`Deep health check: redis: ${error.message}`);

@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  HttpException,
   Injectable,
   Logger,
   NotFoundException,
@@ -8,7 +9,7 @@ import {
   OnModuleDestroy,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, EntityManager, In, IsNull, LessThanOrEqual, Not } from 'typeorm';
+import { Repository, DataSource, EntityManager, FindOptionsWhere, In, IsNull, LessThanOrEqual, Not } from 'typeorm';
 import { Order, OrderPaymentStatus, OrderStatus } from './order.entity';
 import { withAgentNote } from '../agents/agent-policy';
 import { CreateOrderDto, DESCRIPTION_MAX } from './dto/create-order.dto';
@@ -691,7 +692,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     if (await this.ordersRepository.existsBy({ id: orderId, paymentStatus: OrderPaymentStatus.PAID })) {
       await this.paymentsService.refreshPayoutsEnabled(helperId);
     }
-    await this.dataSource.transaction(async (manager) => {
+    const work = this.dataSource.transaction(async (manager) => {
       // Locks the row, so of several helpers only the first gets it
       const order = await this.lockOrder(manager, orderId);
 
@@ -755,6 +756,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
       await manager.save(order);
     });
+    await this.orSavedAnyway(work, { id: orderId, helperId, status: OrderStatus.ACCEPTED });
 
     // Load relations for response
     const updatedOrder = await this.findOrderById(orderId);
@@ -865,7 +867,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /** The helper says the work is done. */
   async markDone(orderId: string, helperId: string): Promise<Order> {
     let notify: OrderUpdate;
-    await this.dataSource.transaction(async (manager) => {
+    const doneAt = new Date();
+    const work = this.dataSource.transaction(async (manager) => {
       const order = await this.lockOrder(manager, orderId);
       if (order.helperId !== helperId) {
         throw new BadRequestException('Only the helper can mark this gig as done');
@@ -882,7 +885,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       if (order.doneAt) {
         throw new BadRequestException('You already marked this gig as done');
       }
-      order.doneAt = new Date();
+      order.doneAt = doneAt;
       await manager.save(Order, order);
       notify = {
         to: order.requesterId,
@@ -894,8 +897,29 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         },
       };
     });
+    await this.orSavedAnyway(work, { id: orderId, helperId, doneAt });
     this.notifyOrderUpdate(notify, { email: true });
     return this.findOrderById(orderId);
+  }
+
+  /**
+   * The connection can break after the database has saved everything, but before
+   * it could say so. Then nobody would be told, as a second try finds it done.
+   */
+  private async orSavedAnyway(work: Promise<void>, saved: FindOptionsWhere<Order>): Promise<void> {
+    try {
+      await work;
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      // The other connections of the pool usually broke with it
+      for (let i = 0; i < 3; i++) {
+        const isSaved = await this.ordersRepository.existsBy(saved).catch(() => null);
+        if (isSaved) return;
+        if (isSaved === false) break;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      throw error;
+    }
   }
 
   /** The requester objects to work the helper marked as done. */
