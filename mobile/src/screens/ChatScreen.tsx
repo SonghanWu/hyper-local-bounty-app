@@ -48,7 +48,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
   const [userName, setUserName] = useState<string>('');
   const outbox = useRef<ChatOutbox | null>(null);
   const [loading, setLoading] = useState(true);
-  const [failed, setFailed] = useState(false);
+  const [failed, setFailed] = useState<false | 'unreachable' | 'refused'>(false);
   const [attempt, setAttempt] = useState(0);
   const [draft, setDraft] = useState(chatDrafts.get(orderId) ?? '');
   /** The chat component empties its field once, when it first appears. */
@@ -247,10 +247,12 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         chatSocket.on('connect_error', (error) => {
           console.error('Chat connection error:', error.message);
         });
-      } catch (error) {
+      } catch (error: any) {
         console.error('Failed to initialize chat:', error);
-        if (!closed) setFailed(true);
-        broken = true;
+        // They dropped out on another phone, or came from an old notification
+        const refused = [403, 404].includes(error.response?.status);
+        if (!closed) setFailed(refused ? 'refused' : 'unreachable');
+        broken = !refused;
       } finally {
         if (!closed) setLoading(false);
       }
@@ -319,6 +321,17 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     );
   }
 
+  if (failed === 'refused') {
+    return (
+      <View style={styles.screen}>
+        <Message
+          icon="chatbubble-ellipses-outline"
+          title="This chat isn't yours any more"
+          body="Only the two people in a gig can read its chat, and you are no longer one of them."
+        />
+      </View>
+    );
+  }
   if (failed) {
     return (
       <View style={styles.screen}>
