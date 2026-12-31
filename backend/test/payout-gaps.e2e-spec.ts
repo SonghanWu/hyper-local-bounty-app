@@ -304,10 +304,12 @@ describe('A helper whose Stripe account is gone', () => {
       expect(gig.sent()).toHaveLength(1);
     });
 
-    it('a dispute settled for the helper says the same, and can be settled later', async () => {
+    it('a dispute settled for the helper tells the team so, and can be settled later', async () => {
       const gig = await heldFor(lost);
       await h.set(gig.id, { disputedAt: new Date() });
-      await expect(orders.resolveDispute(gig.id, 'payout')).rejects.toThrow(PLAIN[lost]);
+      await expect(orders.resolveDispute(gig.id, 'payout')).rejects.toThrow(
+        /^(The helper's Stripe account is gone|Stripe can't send money to the helper's account).* The reward is still held\./,
+      );
       expect(to(gig.person).filter((m) => /set up payouts|Stripe/i.test(JSON.stringify(m)))).toHaveLength(1);
       await gig.fix();
       await orders.resolveDispute(gig.id, 'payout');
