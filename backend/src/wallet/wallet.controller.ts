@@ -1,3 +1,4 @@
+import { isUUID } from 'class-validator';
 import {
   Controller,
   Get,
@@ -82,6 +83,10 @@ export class WalletController {
 
     if (!toUserId || !amount) {
       throw new BadRequestException('toUserId and amount are required');
+    }
+
+    if (!isUUID(toUserId)) {
+      throw new BadRequestException('toUserId must be a user id');
     }
 
     if (fromUserId === toUserId) {

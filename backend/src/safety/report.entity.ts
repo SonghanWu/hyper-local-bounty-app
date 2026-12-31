@@ -49,6 +49,10 @@ export class Report {
   @Column({ type: 'text', nullable: true })
   details: string;
 
+  /** The gig's or the message's words at that moment: a gig can be edited afterwards. */
+  @Column({ type: 'text', nullable: true })
+  content: string | null;
+
   @Column({ type: 'varchar', length: 16, default: ReportStatus.OPEN })
   status: ReportStatus;
 

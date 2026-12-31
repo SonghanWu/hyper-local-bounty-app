@@ -361,17 +361,21 @@ export class WalletService {
       return; // Nothing meaningful to record (and NOT NULL amount would fail)
     }
     try {
-      await this.transactionRepository.save(
-        this.transactionRepository.create({
-          fromUserId,
-          toUserId,
-          amount: fromCents(cents),
-          type: TransactionType.TRANSFER,
-          status: TransactionStatus.FAILED,
-          orderId,
-          failureReason: error?.message,
-        }),
-      );
+      await this.transactionRepository.manager.transaction(async (manager) => {
+        // In the order of a transfer, so the two can't wait for each other
+        await manager.query('SELECT id FROM users WHERE id IN ($1, $2) ORDER BY id FOR KEY SHARE', [fromUserId, toUserId]);
+        await manager.save(
+          manager.create(Transaction, {
+            fromUserId,
+            toUserId,
+            amount: fromCents(cents),
+            type: TransactionType.TRANSFER,
+            status: TransactionStatus.FAILED,
+            orderId,
+            failureReason: error?.message,
+          }),
+        );
+      });
     } catch (logError) {
       console.error('❌ Failed to log failed transaction:', logError);
     }

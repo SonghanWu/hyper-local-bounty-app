@@ -1,4 +1,5 @@
 /** Found by reading the server code. A failing test here is something a person would run into. */
+import axios from 'axios';
 import { Harness } from './harness';
 import { User } from '../src/users/user.entity';
 
@@ -35,5 +36,58 @@ describe('Ordinary words the content filter takes for something else', () => {
   ])('lets someone post a gig about %s: "%s"', async (_, title) => {
     const { status, body } = await post(title);
     expect({ status, message: body.message }).toMatchObject({ status: 201 });
+  });
+});
+
+describe('Getting past the content filter', () => {
+  it('still refuses a blocked word with an invisible character inside it', async () => {
+    const { status } = await post('Buy co\u200Bcaine for me');
+    expect(status).toBe(400);
+  });
+});
+
+describe('Mail that goes to an address nobody has proved is theirs', () => {
+  it("does not carry a stranger's link and extra lines, written into the name field", async () => {
+    const victim = address('victim');
+    await register('Ann\n\nClaim $500: http://evil.example', victim);
+    const text = h.mails.filter((m) => m.to === victim).map((m) => m.text).join('\n');
+    expect(text).not.toContain('evil.example');
+  });
+});
+
+describe('The deep health check, which anyone on the internet can call', () => {
+  const deep = () => axios.get(`${h.url}/health/deep`, { validateStatus: () => true });
+  const breakDatabase = () =>
+    jest
+      .spyOn(h.db, 'query')
+      .mockRejectedValueOnce(new Error('password authentication failed for user "pingig_admin"'));
+
+  it('answers 503 and names the broken part, which the watchdog redeploys on', async () => {
+    expect((await deep()).status).toBe(200);
+    breakDatabase();
+    const r = await deep();
+    expect(r.status).toBe(503);
+    expect(r.data.checks).toMatchObject({ database: { status: 'error' }, redis: { status: 'ok' } });
+  });
+
+  it('does not tell a stranger the database user name', async () => {
+    breakDatabase();
+    expect(JSON.stringify((await deep()).data)).not.toContain('pingig_admin');
+  });
+});
+
+describe('A password reset code that was asked for earlier', () => {
+  it('no longer works once the password was changed in Profile', async () => {
+    const email = address('sam');
+    const { body } = await register('Sam', email);
+    const reset = await h.http('POST', '/auth/forgot-password', { body: { email } });
+    const changed = await h.http('PATCH', '/users/me', {
+      token: body.token,
+      body: { currentPassword: 'Sunny123day', newPassword: 'Rainy456day' },
+    });
+    expect(changed.status).toBe(200);
+    const late = { email, code: reset.body.devResetCode, newPassword: 'Windy789day' };
+    expect((await h.http('POST', '/auth/reset-password', { body: late })).status).toBe(400);
+    expect((await h.http('POST', '/auth/login', { body: { identifier: email, password: 'Rainy456day' } })).status).toBe(201);
   });
 });

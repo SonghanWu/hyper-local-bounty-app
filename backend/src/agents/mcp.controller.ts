@@ -1,4 +1,4 @@
-import { All, Controller, HttpException, Logger, OnModuleDestroy, Req, Res, UseGuards } from '@nestjs/common';
+import { All, BadRequestException, Controller, HttpException, Logger, MethodNotAllowedException, OnModuleDestroy, Req, Res, UseGuards } from '@nestjs/common';
 import { createMcpHandler, McpServer } from '@modelcontextprotocol/server';
 import type { Request as ExpressRequest, Response as ExpressResponse } from 'express';
 import { Readable } from 'stream';
@@ -39,23 +39,28 @@ export class McpController implements OnModuleDestroy {
 
   @All()
   async serve(@Req() req: ExpressRequest, @Res() res: ExpressResponse, @CurrentAgent() agent: AgentKey) {
+    // The ones MCP knows; fetch's Request refuses some of the others
+    if (!['GET', 'POST', 'DELETE'].includes(req.method)) throw new MethodNotAllowedException();
     const gone = new AbortController();
     res.on('close', () => gone.abort());
     const headers = new Headers();
     for (const [name, value] of Object.entries(req.headers)) headers.set(name, String(value));
-    const hasBody = !['GET', 'HEAD'].includes(req.method);
-    const answer = await this.handler.fetch(
-      new Request('http://localhost/mcp', {
+    const hasBody = req.method !== 'GET';
+    let request: Request;
+    try {
+      request = new Request('http://localhost/mcp', {
         method: req.method,
         headers,
         body: hasBody ? JSON.stringify(req.body ?? {}) : undefined,
         signal: gone.signal,
-      }),
-      {
-        authInfo: { token: '', clientId: agent.id, scopes: [], extra: { agent } },
-        ...(hasBody && { parsedBody: req.body }),
-      },
-    );
+      });
+    } catch {
+      throw new BadRequestException('This request is nested too deeply');
+    }
+    const answer = await this.handler.fetch(request, {
+      authInfo: { token: '', clientId: agent.id, scopes: [], extra: { agent } },
+      ...(hasBody && { parsedBody: req.body }),
+    });
     res.status(answer.status);
     answer.headers.forEach((value, name) => res.setHeader(name, value));
     if (!answer.body) return res.end();
