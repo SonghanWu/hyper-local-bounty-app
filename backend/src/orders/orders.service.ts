@@ -1439,9 +1439,14 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             : order.stripeTransferReversalId
               ? "The chargeback was lost. The helper's share had been taken back, so PinGig loses only its fee and Stripe's dispute fee. Decide whether to pay the helper for work already done."
               : 'The chargeback was lost after the helper was paid. PinGig bears the loss.';
+          // Cancelled by an earlier loss or a refund, before anybody was paid
+          const nobodyPaid = !ours && order.paymentStatus === OrderPaymentStatus.REFUNDED && !order.stripeTransferId;
+          if (nobodyPaid) {
+            mail = `The chargeback was lost on a gig that was already cancelled. Nobody was paid. Check in the Stripe dashboard what PinGig still holds.`;
+          }
           if (stillOwed) {
             mail = `The chargeback over ${partOf} was lost on a payment whose refund had failed. The requester is still owed the other ${dollars(restCents)}: arrange a way to return it.`;
-          } else if (partOf) {
+          } else if (partOf && !nobodyPaid) {
             mail = ours
               ? `The chargeback was lost, so the requester has ${partOf} back and the order is cancelled. PinGig still holds the other ${dollars(restCents)}: refund it in the Stripe dashboard${order.helperId ? ', or decide whether to pay the helper for work already done' : ''}.`
               : `The chargeback over ${partOf} was lost after the helper was paid. PinGig bears the loss.`;
@@ -2148,7 +2153,13 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     }
     if (outcome === 'payout') {
       // Whoever is on it now: there is no screen here that could show an earlier helper
-      await this.confirmAndPay(orderId, order.requesterId, order.helperId);
+      await this.confirmAndPay(orderId, order.requesterId, order.helperId).catch((error) => {
+        if (!(error instanceof HelperCannotBePaid)) throw error;
+        // Its own words are for the requester, on whose behalf this pays
+        throw new BadRequestException(
+          `${error.gone ? "The helper's Stripe account is gone, so they have to set up payouts again" : "Stripe can't send money to the helper's account right now"}. The reward is still held. Once that is sorted out, run the same command again.`,
+        );
+      });
     } else {
       await surely(this.dataSource, async (manager) => {
         const locked = await this.lockOrder(manager, orderId);
