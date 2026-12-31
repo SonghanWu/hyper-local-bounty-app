@@ -148,7 +148,10 @@ export default function HomeScreen({ navigation }: Props) {
     setIsTracking(false);
   };
 
+  /** Counts taps on the switch: finding the phone takes a while, and they may have changed their mind. */
+  const sharingChoice = useRef(0);
   const stopSharing = () => {
+    sharingChoice.current++;
     locationService.stopSharing();
     setIsTracking(false);
     setWantsAlerts(false);
@@ -237,7 +240,11 @@ export default function HomeScreen({ navigation }: Props) {
       stopSharing();
       return;
     }
+    const choice = ++sharingChoice.current;
+    // At once, or it looks as if the tap did nothing
+    setIsTracking(true);
     const success = await locationService.startTracking();
+    if (choice !== sharingChoice.current) return;
     setIsTracking(success);
     if (!success) {
       Alert.alert('Location not available', 'Check location access in Settings.');

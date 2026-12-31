@@ -34,6 +34,8 @@ export interface DeviceState {
   locationOn: boolean;
   /** Apps following the phone as it moves. */
   watchers: Set<(position: unknown) => void>;
+  /** Milliseconds until a watch is running, as on a phone that is busy. */
+  watchStartsAfter: number;
   /** Notification channels made (Android). */
   channels: string[];
   /** Notifications the app showed by itself. */
@@ -101,6 +103,7 @@ jest.mock('./device-state', () => ({
     locationCanAskAgain: true,
     locationOn: true,
     watchers: new Set(),
+    watchStartsAfter: 0,
     channels: [],
     notified: [],
     exits: 0,
@@ -247,6 +250,7 @@ jest.mock('expo-location', () => {
       onLocation: (p: unknown) => void,
     ) => {
       if (device.os === 'android' && device.locationAllowed) await switchedOn(options);
+      if (device.watchStartsAfter) await new Promise((resolve) => setTimeout(resolve, device.watchStartsAfter));
       if (device.locationOn && device.locationAllowed) onLocation(position());
       device.watchers.add(onLocation);
       return { remove: () => void device.watchers.delete(onLocation) };
