@@ -54,6 +54,7 @@ interface OrderDetail {
   /** PinGig took it down */
   removedAt?: string | null;
   chargebackAt?: string | null;
+  bankReturnedCents?: number | null;
   isDemo?: boolean;
   completedAt?: string;
   requester: {
@@ -558,7 +559,13 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     notices.push({
       title: 'The dispute is settled',
       body:
-        `${order.status === 'COMPLETED' ? 'The helper was paid.' : 'The requester was refunded.'} ` +
+        `${
+          order.status === 'COMPLETED'
+            ? 'The helper was paid.'
+            : order.bankReturnedCents != null
+              ? `The requester's bank returned $${(order.bankReturnedCents / 100).toFixed(2)} to them.`
+              : 'The requester was refunded.'
+        } ` +
         'If PinGig decided this and you disagree, write to team@pin-gig.com within 7 days of the decision.',
     });
   }

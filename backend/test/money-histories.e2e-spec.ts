@@ -372,8 +372,10 @@ async function history(seed: number, log: string[]) {
       if (paid && charged) {
         const shownBack = paid.some((t: any) => t.type === 'REFUND');
         if (back === charged && !o.refundFailedAt) must(shownBack, "the requester's wallet misses the refund");
-        // A part returned after the payout shows as the whole reward: known
         else if (!back) must(!shownBack, "the requester's wallet shows a refund that never came");
+        const sum = paid.reduce((s: number, t: any) => s + (t.type === 'REFUND' ? Math.round(t.amount * 100) : 0), 0);
+        // To the cent what Stripe returned. A failed refund is told in words instead
+        if (!gig.refundFailed) must(sum === back, `the requester's wallet shows ${sum} back, Stripe returned ${back}`);
       }
       for (const person of helpers) {
         const account = (await userNow(person.id)).stripeAccountId;
@@ -476,8 +478,65 @@ describe('Found by the histories', () => {
       return mine.reduce((s, t) => s + t.amount, 0) - back.reduce((s, r) => s + r.amount, 0);
     };
     const mail = () => h.mails.filter((m) => m.text.includes(id)).map((m) => m.text).join('\n');
-    return { id, requester, account, intent, complete, dispute, held, mail };
+    return { id, requester, helper, account, intent, complete, dispute, held, mail };
   };
+
+  /** What the requester's Wallet says about this gig, in cents. */
+  const walletOf = async (person: User, id: string) => {
+    const as = await h.db.getRepository(User).findOneByOrFail({ id: person.id });
+    const { body } = await h.http('GET', '/orders/my-orders', { as });
+    const rows: any[] = paymentsFromOrders(body.orders, person.id, 15).filter((t: any) => t.orderId === id);
+    const sum = (type: string) => rows.filter((t) => t.type === type).reduce((s, t) => s + Math.round(t.amount * 100), 0);
+    return { paid: sum('ESCROW_HOLD'), back: sum('REFUND'), earned: sum('ESCROW_RELEASE'), takenBack: sum('TRANSFER') };
+  };
+  const told = (person: User) => h.mails.filter((m) => m.to === person.email).map((m) => m.text).join('\n');
+
+  it('shows only the part the bank returned after the payout', async () => {
+    const gig = await paidOut();
+    await gig.complete();
+    await gig.dispute('created', 1, 999);
+    expect(await gig.dispute('lost', 1, 999)).toBe(200);
+
+    expect(await walletOf(gig.requester, gig.id)).toMatchObject({ paid: 2000, back: 999 });
+    // Nothing was taken from the helper, on Stripe's books or in their Wallet
+    expect(gig.held()).toBe(1700);
+    expect(await walletOf(gig.helper, gig.id))
+      .toMatchObject({ earned: 1700, takenBack: 0 });
+  });
+
+  it('shows the part the bank returned of a held payment, then what the team refunded too', async () => {
+    const gig = await paidOut();
+    await gig.dispute('created', 1, 999);
+    expect(await gig.dispute('lost', 1, 999)).toBe(200);
+
+    expect(await walletOf(gig.requester, gig.id)).toMatchObject({ paid: 2000, back: 999 });
+    // Taken down when the chargeback opened, so this is the news of the money
+    expect(told(gig.requester)).toContain('returned $9.99 of the $20.00');
+    expect(told(gig.requester)).not.toContain('has been refunded');
+
+    const charge = { ...stripe.charges.get(gig.intent.latest_charge), amount_refunded: 501, refunded: false };
+    expect(await post(h, { type: 'charge.refunded', object: charge })).toBe(200);
+    expect(await walletOf(gig.requester, gig.id)).toMatchObject({ paid: 2000, back: 1500 });
+  });
+
+  it('adds up two lost chargebacks of a part each', async () => {
+    const gig = await paidOut();
+    await gig.complete();
+    for (const [n, amount] of [[1, 999], [2, 501]]) {
+      await gig.dispute('created', n, amount);
+      expect(await gig.dispute('lost', n, amount)).toBe(200);
+    }
+
+    expect(await walletOf(gig.requester, gig.id)).toMatchObject({ paid: 2000, back: 1500 });
+  });
+
+  it('shows a part refunded in Stripe before the helper was paid', async () => {
+    const gig = await paidOut();
+    const charge = { ...stripe.charges.get(gig.intent.latest_charge), amount_refunded: 501, refunded: false };
+    expect(await post(h, { type: 'charge.refunded', object: charge })).toBe(200);
+    await gig.complete();
+    expect(await walletOf(gig.requester, gig.id)).toMatchObject({ paid: 2000, back: 501 });
+  });
 
   it('keeps what a failed refund still owes when the bank returns only a part', async () => {
     const gig = await paidOut();

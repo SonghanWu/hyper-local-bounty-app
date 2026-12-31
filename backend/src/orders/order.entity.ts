@@ -183,6 +183,14 @@ export class Order {
   @Column({ nullable: true })
   completedAt: Date;
 
+  // What the bank returned by chargeback, if only a part of the reward; empty means all of it
+  @Column({ type: 'int', nullable: true })
+  bankReturnedCents: number | null;
+
+  // What Stripe says was refunded on the payment so far
+  @Column({ type: 'int', nullable: true })
+  refundedCents: number | null;
+
   // PinGig took it down because it breaks the rules (scripts/moderate)
   @Column({ type: 'timestamp', nullable: true })
   removedAt: Date | null;

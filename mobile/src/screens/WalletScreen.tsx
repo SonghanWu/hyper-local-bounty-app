@@ -101,12 +101,17 @@ function paymentsFromOrders(orders: any[], userId: string, feePercentage: number
         createdAt: o.createdAt,
       };
       const cameBack = (o.paymentStatus === 'REFUNDED' && !o.refundFailedAt) || o.returnedAt;
-      if (!cameBack) return [payment];
+      // Only a part, if the bank or a refund in Stripe returned less than the reward
+      const part = (o.bankReturnedCents ?? 0) + (o.refundFailedAt ? 0 : (o.refundedCents ?? 0));
+      const whole = cameBack && o.bankReturnedCents == null;
+      const back = whole ? base.amount : Math.min(base.amount, part / 100);
+      if (!back) return [payment];
       return [
         {
           ...payment,
           id: `${o.id}-refund`,
           type: 'REFUND',
+          amount: back,
           fromUserId: null,
           toUserId: userId,
           description: `Refunded: ${o.title}`,
