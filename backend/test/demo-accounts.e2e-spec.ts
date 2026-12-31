@@ -65,6 +65,20 @@ it('a tester posts a free order that only other testers see, from anywhere', asy
   expect((await h.http('POST', `/orders/${order.id}/accept`, { as: real })).status).toBe(400);
 });
 
+it('one that PinGig took down stays down', async () => {
+  const { id } = (await post(testerA)).body.order;
+  await h.orders.removeGig(id);
+  const again = await h.http('PUT', `/orders/${id}`, { as: testerA, body: { title: 'Back again' } });
+  expect(again).toMatchObject({ status: 400, body: { message: expect.stringContaining('PinGig took this gig down') } });
+  expect(await nearby(testerB)).not.toContain(id);
+
+  // Their own change of mind can still be undone
+  const own = (await post(testerA)).body.order;
+  await h.http('POST', `/orders/${own.id}/cancel`, { as: testerA });
+  expect((await h.http('PUT', `/orders/${own.id}`, { as: testerA, body: { title: 'Back again' } })).status).toBe(200);
+  expect(await nearby(testerB)).toContain(own.id);
+});
+
 it('App Review orders stay out of testers’ reach, and keep the distance limit', async () => {
   const order = (await post(reviewA, NYC)).body.order;
   expect(order).toMatchObject({ isDemo: true, demoGroup: 'review' });

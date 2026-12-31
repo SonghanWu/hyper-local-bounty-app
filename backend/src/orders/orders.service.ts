@@ -1503,6 +1503,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
 
       const wasCancelled = order.status === OrderStatus.CANCELLED;
+      if (order.removedAt) {
+        throw new BadRequestException("PinGig took this gig down, so it can't be opened again. Questions: team@pin-gig.com.");
+      }
 
       if (order.paymentStatus !== OrderPaymentStatus.NOT_REQUIRED) {
         // A card payment is fixed: the reward can't change and a cancelled
@@ -1763,6 +1766,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         );
       }
       const paid = order.paymentStatus === OrderPaymentStatus.PAID;
+      order.removedAt = new Date();
       await this.refundAndCancel(manager, order, null);
       const message = `PinGig took down "${order.title}" because it breaks our rules${paid ? ', and the reward was refunded' : ''}. Questions: team@pin-gig.com.`;
       updates = [order.requesterId, order.helperId]

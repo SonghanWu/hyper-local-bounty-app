@@ -142,6 +142,7 @@ describe('a gig is removed', () => {
     expect(out).toContain(ann.phone.device.pushToken);
     ann.phone.device.tapNotification(id);
     await ann.phone.sees('Cancelled');
+    await ann.phone.sees('Taken down by PinGig');
     expect(ann.phone.hasButton('Cancel gig')).toBe(false);
   });
 

@@ -86,6 +86,14 @@ async function answerAlert(label: string) {
   await act(async () => buttons.find((b: any) => b.text === label).onPress());
 }
 
+it('says why a gig that PinGig took down is over', async () => {
+  // Also when the two of them were in a dispute, which is not what ended it
+  await open('ben', { status: 'CANCELLED', paymentStatus: 'REFUNDED', removedAt: NOW, cancelRequestedAt: NOW, cancelDeclinedAt: NOW });
+  screen.getByText('Taken down by PinGig');
+  screen.getByText(/breaks our rules, so it was cancelled and the reward refunded/);
+  expect(screen.queryByText('The dispute is settled')).toBeNull();
+});
+
 describe('Buttons shown', () => {
   const REQUEST = { cancelRequestedAt: NOW };
   const DECLINED = { cancelRequestedAt: NOW, cancelDeclinedAt: NOW };
@@ -106,6 +114,8 @@ describe('Buttons shown', () => {
     ['helper, work done', 'ben', DONE, ['Cancel gig', /^Chat with/]],
     ['requester, problem reported', 'ann', DISPUTED, ["Confirm it's done", /^Chat with/]],
     ['requester, completed', 'ann', { status: 'COMPLETED', paymentStatus: 'PAID_OUT' }, [/^Chat with/]],
+    ['requester, unpaid kind, cancelled', 'ann', { status: 'CANCELLED', paymentStatus: 'NOT_REQUIRED' }, ['Edit and reopen']],
+    ['requester, unpaid kind, taken down', 'ann', { status: 'CANCELLED', paymentStatus: 'NOT_REQUIRED', removedAt: NOW }, []],
     ['requester, cancelled and refunded', 'ann', { status: 'CANCELLED', paymentStatus: 'REFUNDED' }, []],
   ])('%s', async (_, as, changes, expected) => {
     await open(as, changes);

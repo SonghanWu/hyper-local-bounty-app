@@ -60,7 +60,11 @@ describe('Taking a gig down', () => {
     await clear();
     expect((await moderate('remove-gig', order.id)).code).toBe(0);
     await isRefunded(order);
-    for (const who of [ann, ben]) expect(mailed(who)).toEqual([expect.stringContaining('took down')]);
+    for (const who of [ann, ben]) {
+      expect(mailed(who)).toEqual([expect.stringContaining('took down')]);
+      const { body } = await h.http('GET', `/orders/${order.id}`, { as: who });
+      expect(body.order).toMatchObject({ status: 'CANCELLED', removedAt: expect.any(String) });
+    }
   });
 
   it('work that is done is not taken from the helper: the script says what to do instead', async () => {
