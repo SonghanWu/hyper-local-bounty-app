@@ -1,5 +1,6 @@
 import * as bcrypt from 'bcrypt';
 import { createHash, randomUUID } from 'crypto';
+import { Client } from 'pg';
 import { io, Socket } from 'socket.io-client';
 import { AddUsersLowerEmailIndex1805000000000 as M1805 } from '../src/migrations/1805000000000-AddUsersLowerEmailIndex';
 import { AddAiClaimedAt1806000000000 as M1806 } from '../src/migrations/1806000000000-AddAiClaimedAt';
@@ -29,11 +30,23 @@ const gig = (i: number) => uid(`order${i}`);
 const CITY = { latitude: 40.78, longitude: -73.87 };
 const PASSWORD = 'Sunny123day';
 
+/** A year takes longer to write than the server lets any of its own statements take. */
+async function unhurried() {
+  const { host, port, username, password, database } = h.db.options as any;
+  const client = new Client({ host, port, user: username, password, database, options: '-c TimeZone=UTC' });
+  await client.connect();
+  return client;
+}
+async function vacuum() {
+  const client = await unhurried();
+  await client.query('VACUUM ANALYZE');
+  await client.end();
+}
+
 /** Users 1-15000 post gigs (user 1 a great many), 15001-20000 help. */
 async function aYear() {
   const hash = await bcrypt.hash(PASSWORD, 10);
-  const run = h.db.createQueryRunner();
-  await run.connect();
+  const run = await unhurried();
   await run.query(`CREATE OR REPLACE FUNCTION pg_temp.uid(seed text) RETURNS uuid LANGUAGE sql IMMUTABLE AS
     $$ SELECT overlay(overlay(md5(seed) placing '4' from 13) placing '8' from 17)::uuid $$`);
   await run.query(
@@ -96,8 +109,8 @@ async function aYear() {
     SELECT pg_temp.uid('user' || (100 + i)), pg_temp.uid('user' || (16000 + i % 4000)) FROM generate_series(1, 5000) i`);
   await run.query(`UPDATE orders SET "unsentTeamMail" = 'Payment problem: refunded' || chr(10) || chr(10) || 'Order: ' || id
                    WHERE id IN (pg_temp.uid('order500'), pg_temp.uid('order50000'), pg_temp.uid('order99999'))`);
-  await run.release();
-  await h.db.query('VACUUM ANALYZE');
+  await run.end();
+  await vacuum();
 }
 
 const empty = () => h.db.query('TRUNCATE users, orders, chat_messages, transactions, reports, user_blocks CASCADE');
@@ -115,7 +128,7 @@ beforeAll(async () => {
 afterAll(async () => {
   open.splice(0).forEach((s) => s.disconnect());
   await empty();
-  await h.db.query('VACUUM ANALYZE');
+  await vacuum();
   await h.stop();
 });
 

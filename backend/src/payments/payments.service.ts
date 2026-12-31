@@ -72,7 +72,7 @@ export class PaymentsService implements OnModuleInit {
   onOrderPaid?: (order: Order) => Promise<void>;
   onPaymentIssue?: (issue: PaymentIssue) => Promise<void>;
   onLateRefundRefused?: (orderId: string, error: Error) => Promise<void>;
-  onPayoutSent?: (helper: User, amountCents: number) => Promise<void>;
+  onPayoutSent?: (helper: User, amountCents: number, key: string) => Promise<void>;
   onPayoutReturned?: (stripeAccountId: string, payout: { id: string; amount: number }) => Promise<void>;
 
   constructor(
@@ -423,7 +423,7 @@ export class PaymentsService implements OnModuleInit {
         await this.gw.createPayout(helper.stripeAccountId, available, `${key}-${now.getUTCHours()}-${available}`);
         paid += 1;
         if (!helper.deletedAt) {
-          this.onPayoutSent?.(helper, available).catch((error) =>
+          this.onPayoutSent?.(helper, available, key).catch((error) =>
             this.logger.error(`Could not tell helper ${helper.id} of their payout: ${error.message}`),
           );
         }

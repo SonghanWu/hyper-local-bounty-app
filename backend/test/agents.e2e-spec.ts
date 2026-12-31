@@ -72,8 +72,10 @@ describe('an agent hires a person', () => {
     // Nobody but the owner knows of it, and the owner was told
     expect((await nearby(helper)).map((o) => o.id)).not.toContain(id);
     expect((await h.http('POST', `/orders/${id}/accept`, { as: helper })).status).toBe(400);
-    const mail = h.mails.find((m) => m.to === owner.email);
-    expect(mail.text).toContain('Your AI agent "Claude" wants to post "Is the pharmacy open?" for $15.00');
+    // It is sent after the agent has its answer
+    const mail = () => h.mails.find((m) => m.to === owner.email);
+    for (let i = 0; i < 100 && !mail(); i++) await new Promise((r) => setTimeout(r, 50));
+    expect(mail().text).toContain('Your AI agent "Claude" wants to post "Is the pharmacy open?" for $15.00');
 
     await pay(owner, id);
     const seen = (await nearby(helper)).find((o) => o.id === id);

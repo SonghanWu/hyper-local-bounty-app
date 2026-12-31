@@ -90,8 +90,12 @@ describe('A monthly payout', () => {
   it('is announced by push and mail with the amount, once', async () => {
     await earn(100);
     const day = firstOfNextMonth();
-    await h.payments.payOutHelpers(day);
-    await h.payments.payOutHelpers(day);
+    // Two servers at once, neither seeing the other's payout yet
+    const unseen = jest.spyOn(h.stripe, 'hasPayout').mockResolvedValue(false);
+    const available = jest.spyOn(h.stripe, 'getAvailableBalanceCents').mockImplementation(async (id) => (id === ben.stripeAccountId ? 8500 : 0));
+    await Promise.all([h.payments.payOutHelpers(day), h.payments.payOutHelpers(day)]);
+    unseen.mockRestore();
+    available.mockRestore();
     await settle();
     expect(pushes.filter((p) => p.to === ben.id)).toEqual([
       expect.objectContaining({ title: 'Payout sent', body: expect.stringContaining('$85.00'), data: { type: 'PAYOUT_SENT' } }),

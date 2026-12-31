@@ -150,7 +150,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         `Late payment not refunded for order ${orderId}`,
         `The requester's card was charged after they had cancelled, and Stripe refuses the refund: ${error.message}\n\nStripe repeats the event for a few days, and PinGig tries again each time. If it is still not refunded after that, refund it in the Stripe dashboard.`,
       );
-    this.paymentsService.onPayoutSent = (helper, cents) => this.tellOfPayout(helper, cents);
+    this.paymentsService.onPayoutSent = (helper, cents, key) => this.tellOfPayout(helper, cents, key);
     this.paymentsService.onPayoutReturned = (account, payout) => this.handlePayoutReturned(account, payout);
   }
 
@@ -1390,7 +1390,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /** Money on its way to the bank. The wallet only shows what was earned. */
-  private async tellOfPayout(helper: User, cents: number): Promise<void> {
+  private async tellOfPayout(helper: User, cents: number, key: string): Promise<void> {
+    // Two servers can both make the payout: Stripe gives the second one the first one's answer
+    if (!(await this.claimNotice(this.dataSource.manager, `told of ${key}`))) return;
     const message =
       `PinGig sent $${(cents / 100).toFixed(2)} to your bank. It usually arrives within a few business days, ` +
       'and we tell you if your bank returns it.';
