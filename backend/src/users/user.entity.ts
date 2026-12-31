@@ -118,6 +118,11 @@ export class User {
   @Column({ type: 'timestamp', nullable: true })
   deletedAt: Date | null;
 
+  // Set by the team (scripts/moderate): no login works until it is lifted
+  @Column({ type: 'timestamp', nullable: true })
+  @Exclude()
+  suspendedAt: Date | null;
+
   @CreateDateColumn()
   createdAt: Date;
 
@@ -152,7 +157,7 @@ export class User {
 
   /** Whether a token issued at `iat` (seconds, from the JWT) may still be used. */
   acceptsTokenFrom(iat: number): boolean {
-    if (this.deletedAt) return false;
+    if (this.deletedAt || this.suspendedAt) return false;
     // iat has no milliseconds, so compare whole seconds
     return !this.sessionsValidFrom || iat >= Math.floor(new Date(this.sessionsValidFrom).getTime() / 1000);
   }
@@ -169,6 +174,7 @@ export class User {
       passwordResetSentAt,
       passwordResetAttempts,
       sessionsValidFrom,
+      suspendedAt,
       ...profile
     } = this;
     return { ...profile, demo: demoGroupOf(this.email) !== null };

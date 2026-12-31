@@ -3,6 +3,7 @@ import {
   UnauthorizedException,
   ConflictException,
   BadRequestException,
+  ForbiddenException,
 } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { User } from '../users/user.entity';
@@ -101,6 +102,9 @@ export class AuthService {
     const account = (!identifier.includes('@') && (normalizePhone(identifier) as string)) || identifier;
     const user = await this.rateLimit.login(account, ip, () => this.findByPassword(identifier, password));
     if (!user) throw new UnauthorizedException('Invalid credentials');
+    if (user.suspendedAt) {
+      throw new ForbiddenException('This account is suspended. Questions: team@pin-gig.com.');
+    }
 
     // Generate JWT token
     const token = this.jwtService.sign(user.tokenPayload(askedAt));

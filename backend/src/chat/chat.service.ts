@@ -61,6 +61,10 @@ export class ChatService {
       throw new ForbiddenException('You cannot message this user');
     }
     const { manager } = this.ordersRepository;
+    // On a connection from before
+    if (await manager.existsBy(User, { id: senderId, suspendedAt: Not(IsNull()) })) {
+      throw new ForbiddenException('This account is suspended. Questions: team@pin-gig.com.');
+    }
     if (await manager.existsBy(User, { id: otherUserId, deletedAt: Not(IsNull()) })) {
       throw new BadRequestException("They deleted their account, so they can't get messages any more.");
     }

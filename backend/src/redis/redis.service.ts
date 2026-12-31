@@ -1,5 +1,6 @@
 import { Injectable, OnModuleDestroy, OnModuleInit } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
+import { atMost } from '../common/at-most';
 import { createClient, RedisClientOptions, RedisClientType } from 'redis';
 
 export const redisOptions = (config: ConfigService): RedisClientOptions => ({
@@ -31,7 +32,8 @@ export class RedisService implements OnModuleInit, OnModuleDestroy {
   }
 
   async onModuleDestroy() {
-    await this.client.quit();
+    // It waits for an answer, which a dead connection never gives
+    await atMost(2000, this.client.quit());
   }
 
   getClient(): RedisClientType {

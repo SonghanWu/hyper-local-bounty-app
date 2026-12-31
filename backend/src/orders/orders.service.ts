@@ -1,6 +1,7 @@
 import {
   BadRequestException,
   ConflictException,
+  HttpException,
   Injectable,
   Logger,
   NotFoundException,
@@ -8,7 +9,7 @@ import {
   OnModuleDestroy,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { Repository, DataSource, EntityManager, In, IsNull, LessThanOrEqual, Not } from 'typeorm';
+import { Repository, DataSource, EntityManager, FindOptionsWhere, In, IsNull, LessThanOrEqual, Not } from 'typeorm';
 import { Order, OrderPaymentStatus, OrderStatus } from './order.entity';
 import { withAgentNote } from '../agents/agent-policy';
 import { CreateOrderDto, DESCRIPTION_MAX } from './dto/create-order.dto';
@@ -691,7 +692,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     if (await this.ordersRepository.existsBy({ id: orderId, paymentStatus: OrderPaymentStatus.PAID })) {
       await this.paymentsService.refreshPayoutsEnabled(helperId);
     }
-    await this.dataSource.transaction(async (manager) => {
+    const work = this.dataSource.transaction(async (manager) => {
       // Locks the row, so of several helpers only the first gets it
       const order = await this.lockOrder(manager, orderId);
 
@@ -755,6 +756,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
       await manager.save(order);
     });
+    await this.orSavedAnyway(work, { id: orderId, helperId, status: OrderStatus.ACCEPTED });
 
     // Load relations for response
     const updatedOrder = await this.findOrderById(orderId);
@@ -865,7 +867,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /** The helper says the work is done. */
   async markDone(orderId: string, helperId: string): Promise<Order> {
     let notify: OrderUpdate;
-    await this.dataSource.transaction(async (manager) => {
+    const doneAt = new Date();
+    const work = this.dataSource.transaction(async (manager) => {
       const order = await this.lockOrder(manager, orderId);
       if (order.helperId !== helperId) {
         throw new BadRequestException('Only the helper can mark this gig as done');
@@ -882,7 +885,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       if (order.doneAt) {
         throw new BadRequestException('You already marked this gig as done');
       }
-      order.doneAt = new Date();
+      order.doneAt = doneAt;
       await manager.save(Order, order);
       notify = {
         to: order.requesterId,
@@ -894,8 +897,29 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         },
       };
     });
+    await this.orSavedAnyway(work, { id: orderId, helperId, doneAt });
     this.notifyOrderUpdate(notify, { email: true });
     return this.findOrderById(orderId);
+  }
+
+  /**
+   * The connection can break after the database has saved everything, but before
+   * it could say so. Then nobody would be told, as a second try finds it done.
+   */
+  private async orSavedAnyway(work: Promise<void>, saved: FindOptionsWhere<Order>): Promise<void> {
+    try {
+      await work;
+    } catch (error) {
+      if (error instanceof HttpException) throw error;
+      // The other connections of the pool usually broke with it
+      for (let i = 0; i < 3; i++) {
+        const isSaved = await this.ordersRepository.existsBy(saved).catch(() => null);
+        if (isSaved) return;
+        if (isSaved === false) break;
+        await new Promise((resolve) => setTimeout(resolve, 500));
+      }
+      throw error;
+    }
   }
 
   /** The requester objects to work the helper marked as done. */
@@ -1653,6 +1677,66 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return this.findOrderById(orderId);
   }
 
+  /** The team takes a gig down after a report (scripts/moderate). Waits for the messages, as the script exits afterwards. */
+  async removeGig(orderId: string): Promise<Order> {
+    let updates: OrderUpdate[] = [];
+    await this.paymentsService.moneyTransaction(async (manager) => {
+      const order = await this.lockOrder(manager, orderId);
+      if (order.status !== OrderStatus.PENDING && order.status !== OrderStatus.ACCEPTED) {
+        throw new BadRequestException(`This gig is already ${order.status.toLowerCase()}`);
+      }
+      if (order.doneAt) {
+        throw new BadRequestException(
+          order.disputedAt
+            ? `The helper says the work is done, so decide who gets the money: ${settleCommand(orderId)}`
+            : 'The helper says the work is done. It ends by itself when the requester answers, or 72 hours after that.',
+        );
+      }
+      const paid = order.paymentStatus === OrderPaymentStatus.PAID;
+      await this.refundAndCancel(manager, order, null);
+      const message = `PinGig took down "${order.title}" because it breaks our rules${paid ? ', and the reward was refunded' : ''}. Questions: team@pin-gig.com.`;
+      updates = [order.requesterId, order.helperId]
+        .filter(Boolean)
+        .map((to) => ({ to, payload: { orderId, title: order.title, status: 'CANCELLED', message } }));
+    });
+    await Promise.all(updates.map((update) => this.notifyOrderUpdate(update, { email: true })));
+    return this.findOrderById(orderId);
+  }
+
+  /**
+   * What nobody has taken is cancelled and refunded, and gigs they were going
+   * to help with are open to others again: without a login they can't mark them
+   * done. Work that is done is still paid, and a helper of theirs may finish.
+   */
+  async closeGigsOfSuspended(userId: string) {
+    const gigs = await this.ordersRepository.find({
+      where: [
+        { requesterId: userId, status: In([OrderStatus.PENDING, OrderStatus.ACCEPTED]) },
+        { helperId: userId, status: OrderStatus.ACCEPTED },
+      ],
+      order: { createdAt: 'ASC' },
+    });
+    const removed: string[] = [];
+    const reopened: string[] = [];
+    const failed: string[] = [];
+    const taken: Order[] = [];
+    for (const gig of gigs) {
+      const { id } = gig;
+      const helps = gig.helperId === userId;
+      if (gig.status === OrderStatus.ACCEPTED && (!helps || gig.doneAt)) {
+        taken.push(gig);
+        continue;
+      }
+      try {
+        await this.cancelOrder(id, userId);
+        (helps ? reopened : removed).push(id);
+      } catch (error) {
+        failed.push(`${id}: ${error.message}`);
+      }
+    }
+    return { removed, reopened, failed, taken };
+  }
+
   /**
    * Settle a dispute, by the judge or by hand (scripts/resolve-dispute), and
    * tell both people. Waits for those messages, as the script exits afterwards.
@@ -1816,7 +1900,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /** What a message about a gig says is true until one of these changes. */
   private async stateOf(orderId: string): Promise<string> {
     const o = await this.ordersRepository.findOneByOrFail({ id: orderId });
-    return JSON.stringify([o.status, o.helperId, o.doneAt, o.disputedAt, o.cancelRequestedAt, o.cancelDeclinedAt, o.chargebackAt, o.refundFailedAt]);
+    const unpaid = o.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT;
+    return JSON.stringify([o.status, unpaid, o.helperId, o.doneAt, o.disputedAt, o.cancelRequestedAt, o.cancelDeclinedAt, o.chargebackAt, o.refundFailedAt]);
   }
 
   /** Tried again after an outage, unless the gig has moved on or it is too late to matter. */

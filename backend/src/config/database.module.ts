@@ -1,6 +1,7 @@
 import { Module } from '@nestjs/common';
 import { TypeOrmModule } from '@nestjs/typeorm';
 import { ConfigModule, ConfigService } from '@nestjs/config';
+import { poolOptions } from './pg-client';
 
 @Module({
   imports: [
@@ -17,9 +18,7 @@ import { ConfigModule, ConfigService } from '@nestjs/config';
         entities: [__dirname + '/../**/*.entity{.ts,.js}'],
         synchronize: configService.get<string>('NODE_ENV') === 'development',
         logging: configService.get<string>('NODE_ENV') === 'development',
-        // Fail a request that can't get a connection instead of leaving it waiting forever
-        // and keep times in UTC, as the columns have no time zone, whatever the database is set to
-        extra: { connectionTimeoutMillis: 10_000, options: '-c TimeZone=UTC' },
+        extra: poolOptions,
         ssl: configService.get<string>('NODE_ENV') === 'production'
           ? { rejectUnauthorized: false }
           : false,
