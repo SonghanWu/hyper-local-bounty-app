@@ -14,8 +14,8 @@ import { Order, OrderStatus } from '../orders/order.entity';
 import { isReviewDemoEmail } from '../orders/review-demo';
 import { stampsFor } from './stamps';
 
-/** A request that was on its way while the account was deleted must not write anything back. */
-const stillHere = (id: string) => ({ id, deletedAt: IsNull() });
+/** A request that was on its way while the account was deleted or suspended must not write anything back. */
+const stillHere = (id: string) => ({ id, deletedAt: IsNull(), suspendedAt: IsNull() });
 
 @Injectable()
 export class UsersService {

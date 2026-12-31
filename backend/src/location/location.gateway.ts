@@ -161,8 +161,7 @@ export class LocationGateway
 
   // Send notification to a specific user (for order acceptance)
   sendOrderAcceptedNotification(userId: string, orderData: any) {
-    // No socket server when running as a script (scripts/resolve-dispute)
-    this.server?.to(userId).emit('order_accepted', orderData);
+    this.server.to(userId).emit('order_accepted', orderData);
     console.log(`📨 Sent order acceptance notification to user ${userId}`);
   }
 }

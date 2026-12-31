@@ -2,6 +2,7 @@ import { io, Socket } from 'socket.io-client';
 import { ChatService } from '../src/chat/chat.service';
 import { Order, OrderPaymentStatus, OrderStatus } from '../src/orders/order.entity';
 import { User } from '../src/users/user.entity';
+import { UsersService } from '../src/users/users.service';
 import { Harness, stripeError } from './harness';
 import { compileScripts, runScript } from './run-script';
 
@@ -142,15 +143,10 @@ describe('Suspending an account', () => {
     await isRefunded(order);
   });
 
-  it('a chat that was open cannot be written in any more', async () => {
+  it('a message that was on its way is refused', async () => {
     const order = await h.acceptedOrder(ann, ben);
-    const socket = io(`${h.url}/chat`, { auth: { token: h.token(ben) }, forceNew: true, transports: ['websocket'] });
-    sockets.push(socket);
-    await new Promise((r) => socket.once('connect', () => r(null)));
     await moderate('suspend', ben.id);
-    const answer = await socket.timeout(5000).emitWithAck('send_message', { orderId: order.id, message: 'Still here' });
-    expect(answer.error).toContain('suspended');
-    expect(await h.get(ChatService).getMessages(order.id, ann.id)).toEqual([]);
+    await expect(h.get(ChatService).saveMessage(order.id, ben.id, 'Still here')).rejects.toThrow();
   });
 
   it('gets no more alerts, and posting, accepting and an AI agent stop', async () => {
@@ -184,3 +180,76 @@ it.each([[[]], [['remove-gig']], [['remove-gig', 'abc']], [['ban', 'x@y.z']], [[
     expect(run.out).toMatch(/Usage|No such account/);
   },
 );
+
+describe('Phones that are connected to the running server', () => {
+  const connect = async (path: string, user: User) => {
+    const socket = io(`${h.url}${path}`, { auth: { token: h.token(user) }, forceNew: true, reconnection: false, transports: ['websocket'] });
+    sockets.push(socket);
+    await new Promise((r) => socket.once('connect', () => r(null)));
+    return socket;
+  };
+
+  it('a suspended person is hung up on, and gets no message or position through', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    const [chat, live] = [await connect('/chat', ben), await connect('', ben)];
+    await chat.timeout(5000).emitWithAck('join_chat', { orderId: order.id });
+    const heard: string[] = [];
+    chat.on('new_message', (m) => heard.push(m.message));
+    expect((await moderate('suspend', ben.id)).code).toBe(0);
+    await settle();
+    expect([chat.connected, live.connected]).toEqual([false, false]);
+    await expect(h.get(ChatService).saveMessage(order.id, ann.id, 'Door code 4711')).rejects.toThrow();
+    expect(heard).toEqual([]);
+  });
+
+  it('the open gig page of the poster hears that the gig was removed', async () => {
+    const order = await h.paidOrder(ann);
+    const live = await connect('', ann);
+    const news = new Promise<any>((r) => live.once('order_accepted', r));
+    await moderate('remove-gig', order.id);
+    expect(await news).toMatchObject({ orderId: order.id, status: 'CANCELLED' });
+  });
+});
+
+describe('A suspended helper', () => {
+  it('leaves the gig to others with the money still held, and the requester is told', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    await clear();
+    const run = await moderate('suspend', ben.id);
+    expect(run).toMatchObject({ code: 0, out: expect.stringContaining(`Gig ${order.id}: open again`) });
+    expect(await h.order(order.id)).toMatchObject({ status: OrderStatus.PENDING, helperId: null, paymentStatus: OrderPaymentStatus.PAID });
+    expect(mailed(ann)).toEqual([expect.stringContaining('dropped out')]);
+    expect(h.refundsFor(order)).toEqual([]);
+    const cat = await h.user('Cat');
+    await h.orders.acceptOrder(order.id, cat.id);
+  });
+
+  it('is still paid for work that was done before', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    await h.orders.markDone(order.id, ben.id);
+    expect((await moderate('suspend', ben.id)).out).toContain(`Gig ${order.id} ("Carry boxes") is under way`);
+    await h.orders.completeOrder(order.id, ann.id);
+    expect(h.transfersFor(order)).toHaveLength(1);
+  });
+
+  it('can not store a position any more', async () => {
+    await moderate('suspend', ben.id);
+    await h.get(UsersService).updateUserLocation(ben.id, { lastLatitude: 40.8, lastLongitude: -73.9 } as any);
+    expect((await h.db.getRepository(User).findOneByOrFail({ id: ben.id })).lastLatitude).toBeNull();
+  });
+});
+
+it('someone waiting for a row that another request holds is told to try again, and nothing is saved later', async () => {
+  const order = await h.paidOrder(ann);
+  const holder = h.db.createQueryRunner();
+  await holder.startTransaction();
+  await holder.query('SELECT 1 FROM orders WHERE id = $1 FOR UPDATE', [order.id]);
+  try {
+    await expect(h.http('POST', `/orders/${order.id}/accept`, { as: ben })).rejects.toThrow(/Try again in a minute.*503/);
+  } finally {
+    await holder.rollbackTransaction();
+    await holder.release();
+  }
+  await settle();
+  expect(await h.order(order.id)).toMatchObject({ status: OrderStatus.PENDING, helperId: null });
+});

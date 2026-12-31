@@ -2,6 +2,9 @@ import { Client } from 'pg';
 
 /** The app gives up after 15 s (chat after 10 s), and its first query should not take all of that. */
 const QUERY_WAIT_MS = 8000;
+/** The database itself gives up a little earlier, so that nothing is saved after the phone was told it failed. */
+const LOCK_WAIT_MS = 7000;
+const STATEMENT_MS = 7500;
 /** Far longer than Stripe is given within a transaction; ends one whose server is gone. */
 const IDLE_IN_TRANSACTION_MS = 120_000;
 
@@ -28,5 +31,5 @@ export const poolOptions = {
   query_timeout: QUERY_WAIT_MS,
   keepAlive: true,
   // Times are kept in UTC, as the columns have no time zone, whatever the database is set to
-  options: `-c TimeZone=UTC -c idle_in_transaction_session_timeout=${IDLE_IN_TRANSACTION_MS}`,
+  options: `-c TimeZone=UTC -c lock_timeout=${LOCK_WAIT_MS} -c statement_timeout=${STATEMENT_MS} -c idle_in_transaction_session_timeout=${IDLE_IN_TRANSACTION_MS}`,
 };

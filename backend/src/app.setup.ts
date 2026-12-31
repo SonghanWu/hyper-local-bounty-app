@@ -1,6 +1,8 @@
 import { BadRequestException, ValidationError, ValidationPipe } from '@nestjs/common';
+import { HttpAdapterHost } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { RedisIoAdapter } from './redis/redis-io.adapter';
+import { BusyFilter } from './common/busy.filter';
 import { StripNulPipe } from './common/strip-nul.pipe';
 
 /** One readable string: the app shows `message` in a native alert, which can't take an array. */
@@ -23,6 +25,8 @@ export function configureApp(app: NestExpressApplication) {
     origin: true,
     credentials: true,
   });
+
+  app.useGlobalFilters(new BusyFilter(app.get(HttpAdapterHost).httpAdapter));
 
   // Enable validation pipes globally
   app.useGlobalPipes(

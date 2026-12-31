@@ -9,11 +9,10 @@
  * Refunds real money when Stripe is live. In production, run it as a one-off ECS
  * task with this command, like the migration task in deploy.yml.
  */
-import { NestFactory } from '@nestjs/core';
 import { isUUID } from 'class-validator';
-import { AppModule } from '../app.module';
 import { OrdersService } from '../orders/orders.service';
 import { UsersService } from '../users/users.service';
+import { startForScript } from './start';
 
 const ACTIONS = ['remove-gig', 'suspend', 'unsuspend', 'delete-account'];
 
@@ -22,7 +21,7 @@ async function main() {
   if (!ACTIONS.includes(action) || !target || (action === 'remove-gig' && !isUUID(target))) {
     throw new Error('Usage: moderate remove-gig <orderId> | suspend|unsuspend|delete-account <userId|email>');
   }
-  const app = await NestFactory.createApplicationContext(AppModule, { logger: ['error', 'warn'] });
+  const app = await startForScript();
   try {
     const orders = app.get(OrdersService);
     const users = app.get(UsersService);
@@ -46,8 +45,9 @@ async function main() {
     } else {
       await users.suspend(user.id);
       console.log(`Account ${user.id} suspended`);
-      const { removed, failed, taken } = await orders.closeGigsOfSuspended(user.id);
+      const { removed, reopened, failed, taken } = await orders.closeGigsOfSuspended(user.id);
       for (const id of removed) console.log(`Gig ${id}: cancelled`);
+      for (const id of reopened) console.log(`Gig ${id}: open again, someone else can take it`);
       for (const { id, title } of taken) {
         console.log(`Gig ${id} ("${title}") is under way with someone else and goes on. To end it: remove-gig ${id}`);
       }

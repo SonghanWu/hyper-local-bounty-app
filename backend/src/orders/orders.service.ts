@@ -1703,7 +1703,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return this.findOrderById(orderId);
   }
 
-  /** What nobody has taken is cancelled and refunded. A gig under way involves someone else, so it goes on. */
+  /**
+   * What nobody has taken is cancelled and refunded, and gigs they were going
+   * to help with are open to others again: without a login they can't mark them
+   * done. Work that is done is still paid, and a helper of theirs may finish.
+   */
   async closeGigsOfSuspended(userId: string) {
     const gigs = await this.ordersRepository.find({
       where: [
@@ -1713,17 +1717,24 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       order: { createdAt: 'ASC' },
     });
     const removed: string[] = [];
+    const reopened: string[] = [];
     const failed: string[] = [];
-    for (const { id, status } of gigs) {
-      if (status !== OrderStatus.PENDING) continue;
+    const taken: Order[] = [];
+    for (const gig of gigs) {
+      const { id } = gig;
+      const helps = gig.helperId === userId;
+      if (gig.status === OrderStatus.ACCEPTED && (!helps || gig.doneAt)) {
+        taken.push(gig);
+        continue;
+      }
       try {
         await this.cancelOrder(id, userId);
-        removed.push(id);
+        (helps ? reopened : removed).push(id);
       } catch (error) {
         failed.push(`${id}: ${error.message}`);
       }
     }
-    return { removed, failed, taken: gigs.filter((gig) => gig.status === OrderStatus.ACCEPTED) };
+    return { removed, reopened, failed, taken };
   }
 
   /**
