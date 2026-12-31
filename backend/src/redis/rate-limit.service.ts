@@ -81,7 +81,7 @@ export class RateLimitService {
   }
 
   /** Whether the owner of this account logged in from this address lately. */
-  private async isKnown(account: string, ip: string): Promise<boolean> {
+  async isKnown(account: string, ip: string): Promise<boolean> {
     return !!(await this.ask((client) => client.get(this.knownKey(account, ip))));
   }
 

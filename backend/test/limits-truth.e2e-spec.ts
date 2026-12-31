@@ -192,6 +192,32 @@ describe('Guessing a password or a code', () => {
     expect((await a.http('POST', '/auth/verify-email', { as: user, body: { code } })).status).toBe(200);
   });
 
+  it('mails one address ten reset codes a day at the usual pace, then one an hour', async () => {
+    const [{ email }, home] = [await signUp(), address()];
+    expect((await login(home, email)).status).toBe(201);
+    const users = a.db.getRepository(User);
+    /** Whether asking `minutes` after the last mail sends another one */
+    const mailedAfter = async (minutes: number, ip = address()) => {
+      await users.update({ email }, { passwordResetSentAt: new Date(Date.now() - minutes * 60_000) });
+      const { status, body } = await a.http('POST', '/auth/forgot-password', { ip, body: { email } });
+      expect(status).toBe(200);
+      return !!body.devResetCode;
+    };
+    // Mails that could not be sent don't use the day up
+    const down = jest.spyOn(a.get(MailService), 'send').mockRejectedValue(new Error('Down'));
+    try {
+      for (let i = 0; i < 12; i++) expect(await mailedAfter(2)).toBe(true);
+    } finally {
+      down.mockRestore();
+    }
+    for (let i = 0; i < 10; i++) expect(await mailedAfter(2)).toBe(true);
+    expect(await mailedAfter(2)).toBe(false);
+    expect(await mailedAfter(59)).toBe(false);
+    expect(await mailedAfter(61)).toBe(true);
+    // Where the owner logged in before, nothing changes
+    expect(await mailedAfter(2, home)).toBe(true);
+  });
+
   it('lets the owner in right after they reset the password', async () => {
     const [{ email }, ip] = [await signUp(), address()];
     // They forgot it, tried until told to stop, then asked for a code

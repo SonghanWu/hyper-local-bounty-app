@@ -13,6 +13,9 @@ import { demoGroupOf } from '../orders/review-demo';
 const CODE_TTL_MS = 15 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 60 * 1000;
 const MAX_ATTEMPTS = 5;
+/** Codes one address is mailed in a day at the pace above; after that one an hour */
+const MAX_MAILS_A_DAY = 10;
+const SLOW_COOLDOWN_MS = 60 * 60 * 1000;
 const WRONG_CODE = 'This code is wrong or has expired. Request a new one.';
 
 /**
@@ -48,28 +51,36 @@ export class PasswordResetService {
       .getOne();
   }
 
-  async sendCode(email: string): Promise<{ devCode?: string }> {
+  async sendCode(email: string, ip: string): Promise<{ devCode?: string }> {
     const user = await this.findUser(email);
     // A shared demo account's password stays as it is (see review-demo.ts).
     if (!user || demoGroupOf(user.email)) return {};
 
     const code = randomInt(0, 100_000_000).toString().padStart(8, '0');
+    const codeHash = this.hash(user.id, code);
     const now = Date.now();
+    const address = user.email.toLowerCase();
+    const counted = await this.rateLimit.withinDay('reset-mail', address, MAX_MAILS_A_DAY);
+    // Where they logged in before, the owner never has to wait longer
+    const usual = counted || (await this.isUsualPlace(user, ip));
     // Cooldown check and write in one statement, so parallel requests send one email
     const claim = await this.usersRepository
       .createQueryBuilder()
       .update(User)
       .set({
-        passwordResetCodeHash: this.hash(user.id, code),
+        passwordResetCodeHash: codeHash,
         passwordResetSentAt: new Date(now),
         passwordResetAttempts: 0,
       })
       .where('id = :id', { id: user.id })
       .andWhere('("passwordResetSentAt" IS NULL OR "passwordResetSentAt" <= :cutoff)', {
-        cutoff: new Date(now - RESEND_COOLDOWN_MS),
+        cutoff: new Date(now - (usual ? RESEND_COOLDOWN_MS : SLOW_COOLDOWN_MS)),
       })
       .execute();
-    if (!claim.affected) return {};
+    if (!claim.affected) {
+      if (counted) await this.rateLimit.giveBack('reset-mail', address);
+      return {};
+    }
 
     // Not awaited: a slower response would reveal that the account exists
     this.mailService
@@ -79,10 +90,18 @@ export class PasswordResetService {
         `${user.emailVerified ? `Hi ${user.name}` : 'Hi'},\n\nYour PinGig password reset code is ${code}.\n` +
           `It expires in 15 minutes.\n\nIf you didn't ask for this, you can ignore this email. Your password has not changed.`,
       )
-      .catch((error) =>
-        this.logger.error(`Failed to send password reset to user ${user.id}: ${error.message}`),
-      );
+      .catch(async (error) => {
+        this.logger.error(`Failed to send password reset to user ${user.id}: ${error.message}`);
+        // Mails that never left don't use the day up
+        if (counted) await this.rateLimit.giveBack('reset-mail', address);
+      });
     return this.exposeCodes ? { devCode: code } : {};
+  }
+
+  private async isUsualPlace(user: User, ip: string): Promise<boolean> {
+    return (
+      (await this.rateLimit.isKnown(user.email, ip)) || (!!user.phone && (await this.rateLimit.isKnown(user.phone, ip)))
+    );
   }
 
   /** Sets the new password; logins from before it stop working. */
