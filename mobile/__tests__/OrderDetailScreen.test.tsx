@@ -133,7 +133,7 @@ describe('Actions', () => {
     (payForOrder as jest.Mock).mockResolvedValue('canceled');
     await open('ann', { ...OPEN, paymentStatus: 'REQUIRES_PAYMENT' });
     await act(async () => fireEvent.press(screen.getByText('Pay $20.00 to publish')));
-    expect(payForOrder).toHaveBeenCalledWith('o1', expect.any(Function));
+    expect(payForOrder).toHaveBeenCalledWith('o1', expect.any(Function), 'Carry boxes');
     expect(alert).not.toHaveBeenCalled();
   });
 
