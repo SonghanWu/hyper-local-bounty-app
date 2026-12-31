@@ -13,6 +13,8 @@ const failed = new Set();
 MailService.prototype.send = async function (to, ...rest) {
   if (to.includes('unlucky') && !failed.has(to)) {
     failed.add(to);
+    // "slow-unlucky": only after sign-up has stopped waiting
+    if (to.includes('slow-unlucky')) await new Promise((resolve) => setTimeout(resolve, 4000));
     throw new Error('The mail service is down');
   }
   return send.call(this, to, ...rest);

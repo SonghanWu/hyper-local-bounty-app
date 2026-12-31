@@ -14,7 +14,7 @@ import App from '../../App';
 import api from '../../src/services/api';
 import locationService from '../../src/services/location.service';
 import geofencingService from '../../src/services/geofencing.service';
-import { forgetDrafts } from '../../src/services/chat-drafts';
+import { dropDraftsAside, forgetDrafts } from '../../src/services/chat-drafts';
 import { loginChanged } from '../../src/services/login';
 import notificationService from '../../src/services/notification.service';
 import { confirming } from '../../src/services/payments';
@@ -162,6 +162,7 @@ export class Phone {
     });
     geofencingService.stopAllMonitoring();
     forgetDrafts();
+    dropDraftsAside();
     // Nothing that was still on its way or waiting for a next try goes on
     loginChanged();
     const pushes = notificationService as any;

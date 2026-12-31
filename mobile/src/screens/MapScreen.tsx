@@ -43,6 +43,8 @@ const FALLBACK_REGION = {
 
 const RADIUS_OPTIONS = [500, 1000, 2000, 5000, 10000];
 const REFRESH_INTERVAL_MS = 10000;
+/** Android can't follow a phone whose location is switched off: then ask again this often. */
+const FOLLOW_AGAIN_MS = 5000;
 /** Moving less than this doesn't change which gigs are near. */
 const SAME_PLACE_METERS = 25;
 /** Pins closer than this cover each other however far one zooms in, so they are one pin. */
@@ -161,6 +163,7 @@ export default function MapScreen({ navigation }: Props) {
       let left = false;
       let isFollowing = false;
       let stopFollowing = () => {};
+      let again: ReturnType<typeof setTimeout>;
       const show = (location: UserLocation) => {
         if (left) return;
         locationRef.current = location;
@@ -176,12 +179,17 @@ export default function MapScreen({ navigation }: Props) {
       const follow = async () => {
         if (isFollowing) return;
         isFollowing = true;
+        clearTimeout(again);
         const stop = await locationService.follow((location) => {
           const known = locationRef.current;
           // Rougher than what is known, unless they really moved
           if (!known || distanceBetween(known, location) > Math.max(SAME_PLACE_METERS, location.accuracy ?? 0)) show(location);
         });
-        if (left) stop();
+        if (!stop) {
+          isFollowing = false;
+          clearTimeout(again);
+          if (!left) again = setTimeout(follow, FOLLOW_AGAIN_MS);
+        } else if (left) stop();
         else stopFollowing = stop;
       };
       const locate = async (byHand = false) => {
@@ -204,9 +212,12 @@ export default function MapScreen({ navigation }: Props) {
       locate();
       const appState = AppState.addEventListener('change', (state) => {
         if (state === 'active') locate();
+        // Coming back asks again
+        else if (state === 'background') clearTimeout(again);
       });
       return () => {
         left = true;
+        clearTimeout(again);
         stopFollowing();
         appState.remove();
       };

@@ -6,6 +6,7 @@ import { rememberMe } from '../services/me';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import { authApi } from '../services/api';
+import { takeDraftsBack } from '../services/chat-drafts';
 import { inWords } from '../utils/showError';
 import notificationService from '../services/notification.service';
 import { openLink, PRIVACY_URL, TERMS_URL } from '../utils/links';
@@ -67,6 +68,7 @@ export default function RegisterScreen({ navigation }: Props) {
 
       // The token is already saved by api.ts
       await rememberMe(response.user);
+      takeDraftsBack(response.user.id);
 
       notificationService.registerForPushNotifications().catch((error) => {
         console.error('Failed to register for push notifications:', error);

@@ -59,6 +59,26 @@ export function draftArrived(id: string): void {
   if (without !== lines) change(message.key, without.slice(1, -1));
 }
 
+/** Of someone whose login expired, out of reach until they are back. */
+let aside: { owner: string; drafts: [string, string][]; people: [string, string][] } | null = null;
+
+export function setDraftsAside(owner: string): void {
+  if (chatDrafts.size) aside = { owner, drafts: [...chatDrafts], people: [...chattingWith] };
+}
+
+/** Someone has logged in: theirs again if they are the same person, gone for good if not. */
+export function takeDraftsBack(userId: string): void {
+  if (aside?.owner === userId) {
+    aside.drafts.forEach(([key, text]) => chatDrafts.set(key, text));
+    aside.people.forEach(([orderId, person]) => chattingWith.set(orderId, person));
+  }
+  aside = null;
+}
+
+export function dropDraftsAside(): void {
+  aside = null;
+}
+
 export function forgetDrafts(): void {
   chatDrafts.clear();
   chattingWith.clear();

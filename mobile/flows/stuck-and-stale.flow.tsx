@@ -28,7 +28,9 @@ test('the map stops waiting for a phone that never answers, and the tabs keep wo
   await ben.sees("Can't find your location");
   await ben.doesNotSee('Getting your location');
   await ben.tap('Nearby');
-  await ben.sees('Turn on location');
+  // Nothing is wrong with their settings, so it doesn't send them there
+  await ben.sees("Can't find your location");
+  await ben.doesNotSee('Turn on location');
   await ben.tap('Map');
 
   // The phone has found itself by now
