@@ -519,7 +519,7 @@ export class Days {
   }
 
   noSpinner(phone: Phone) {
-    expect(phone.elements().filter((n) => (n.type as string) === 'ActivityIndicator')).toHaveLength(0);
+    expect(phone.elements().filter((n) => (n.type as string) === 'ActivityIndicator' || n.props.testID === 'loading')).toHaveLength(0);
   }
 
   /** Every list, the wallet, and the page of every gig this person can get to. */
