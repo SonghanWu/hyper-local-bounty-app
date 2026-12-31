@@ -11,6 +11,8 @@ export class Network {
   loss = 0;
   /** Some offices and schools only let ordinary requests through. */
   blocksWebSockets = false;
+  /** Connections look fine, but nothing gets through: from the phone ('up') or to it ('down'). */
+  swallows: 'up' | 'down' | null = null;
   private online = true;
   private readonly links = new Set<Socket>();
   private readonly server = net.createServer((phone) => this.relay(phone));
@@ -49,6 +51,7 @@ export class Network {
     for (const [from, to] of [[phone, backend], [backend, phone]]) {
       this.links.add(from);
       from.on('data', (data) => {
+        if (this.swallows === (from === phone ? 'up' : 'down')) return;
         if (this.blocksWebSockets && /^upgrade: websocket/im.test(data.toString('latin1'))) return from.destroy();
         setTimeout(() => !to.destroyed && to.write(data), this.delayMs);
       });

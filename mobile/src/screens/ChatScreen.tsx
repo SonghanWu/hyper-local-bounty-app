@@ -8,7 +8,17 @@ import { io, Socket } from 'socket.io-client';
 import { API_BASE_URL } from '../../config/api.config';
 import api, { authApi } from '../services/api';
 import websocketService, { RECONNECT_MS, socketAuth } from '../services/websocket.service';
-import { chatDrafts, onDraftReturned, returnToDraft } from '../services/chat-drafts';
+import {
+  chatDrafts,
+  chattingWith,
+  draftArrived,
+  draftKey,
+  idToSendAgain,
+  onDraftReturned,
+  returnToDraft,
+  returnUnconfirmed,
+} from '../services/chat-drafts';
+import { uuid } from '../utils/uuid';
 import { useFocusEffect } from '@react-navigation/native';
 import { openChat } from '../services/open-chat';
 import { ChatOutbox } from '../services/chat-outbox';
@@ -50,14 +60,35 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
   const [loading, setLoading] = useState(true);
   const [failed, setFailed] = useState<string | null>(null);
   const [attempt, setAttempt] = useState(0);
-  const [draft, setDraft] = useState(chatDrafts.get(orderId) ?? '');
+  /** Whom the field is for. */
+  const person = useRef(chattingWith.get(orderId) ?? '');
+  const [personId, setPersonId] = useState(person.current);
+  const [draft, setDraft] = useState(chatDrafts.get(draftKey(orderId, person.current)) ?? '');
+  const writeTo = useCallback(
+    (id: string) => {
+      chattingWith.set(orderId, id);
+      if (id === person.current) return;
+      const before = draftKey(orderId, person.current);
+      const key = draftKey(orderId, id);
+      // Written before it was known who is here
+      const early = !person.current && chatDrafts.get(before);
+      if (early) {
+        chatDrafts.delete(before);
+        returnToDraft(key, early);
+      }
+      person.current = id;
+      setPersonId(id);
+      setDraft(chatDrafts.get(key) ?? '');
+    },
+    [orderId],
+  );
   /** The chat component empties its field once, when it first appears. */
   const appearing = useRef(true);
   const keepDraft = (text: string) => {
     const first = appearing.current;
     appearing.current = false;
     if (first && !text) return;
-    chatDrafts.set(orderId, text);
+    chatDrafts.set(draftKey(orderId, person.current), text);
     setDraft(text);
   };
   useFocusEffect(
@@ -71,7 +102,12 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     }, [orderId, failed]),
   );
   // It may have been sent from here before the chat was left and opened again
-  useEffect(() => onDraftReturned(orderId, setDraft), [orderId]);
+  useEffect(() => {
+    const key = draftKey(orderId, personId);
+    // Something may have come back before this was listening
+    setDraft(chatDrafts.get(key) ?? '');
+    return onDraftReturned(key, setDraft);
+  }, [orderId, personId]);
   /** Cancelled, before this chat was opened or since: only to read. */
   const [isOver, setIsOver] = useState(false);
   const unanswered = useRef(0);
@@ -107,7 +143,10 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
 
   /** Add messages, newest first, each one once. */
   const addMessages = useCallback((added: any[]) => {
-    added.forEach((item) => outbox.current?.arrived(item.id));
+    added.forEach((item) => {
+      outbox.current?.arrived(item.id);
+      draftArrived(item.id);
+    });
     setMessages((previous) => {
       const byId = new Map(previous.map((message) => [message._id, message]));
       for (const item of added) {
@@ -144,6 +183,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
 
     /** The other person in this chat, for the report / block menu. */
     let myId = '';
+    let isMine = true;
     // An answer that took longer must not replace a newer one
     let asked = 0;
     let shown = 0;
@@ -157,6 +197,9 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         shown = request;
         setEarlier(order.earlierHelpers ?? []);
         if (other?.id) setOtherUser({ id: other.id, name: other.name });
+        isMine = order.requester?.id === myId;
+        const last = person.current || order.earlierHelpers?.[0]?.id;
+        if (other?.id || last) writeTo(other?.id ?? last);
         setIsOver(order.status === 'CANCELLED');
       } catch (e) {
         console.warn('Could not load order for chat menu', e);
@@ -186,7 +229,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       setLoading(true);
       setFailed(null);
       appearing.current = true;
-      setDraft(chatDrafts.get(orderId) ?? '');
+      setDraft(chatDrafts.get(draftKey(orderId, person.current)) ?? '');
       try {
         const userResponse = await api.get('/users/me');
         const currentUser = userResponse.data.user;
@@ -212,8 +255,20 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         // The app was closed before these got through: theirs to send again, or not
         outbox.current.leftBehind().then((left) => {
           if (login !== currentLogin()) return;
-          for (const { id, text } of left) {
-            if (!history.some((message) => message.id === id)) returnToDraft(orderId, text);
+          /** Kept by an older version of the app, without saying to whom. */
+          const forWhom: string[] = [];
+          for (const { id, text, to } of left) {
+            if (history.some((message) => message.id === id)) continue;
+            // A helper only ever writes to the requester. A requester may have had several helpers
+            const meant = to || (!isMine && person.current);
+            if (meant) returnUnconfirmed(draftKey(orderId, meant), id, text);
+            else forWhom.push(text);
+          }
+          if (forWhom.length) {
+            Alert.alert(
+              'Message not sent',
+              `About "${orderTitle}": this was not sent before the app closed. Write it again if it is still needed:\n\n${forWhom.join('\n')}`,
+            );
           }
         });
 
@@ -244,6 +299,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
           // A new helper may have taken over since this chat was opened
           if (message.senderId !== currentUser.id) {
             setOtherUser({ id: message.senderId, name: message.senderName });
+            writeTo(message.senderId);
           }
         });
         chatSocket.on('disconnect', (reason) => {
@@ -287,7 +343,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       if (unanswered.current) leaveWhenSent.current = leave;
       else leave();
     };
-  }, [orderId, attempt, addMessages]);
+  }, [orderId, attempt, addMessages, writeTo]);
 
   // Send message
   const onSend = useCallback(
@@ -296,7 +352,10 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       if (!text || !outbox.current) return;
       const login = currentLogin();
       unanswered.current += 1;
-      const result = await outbox.current.send(text);
+      const to = person.current;
+      const key = draftKey(orderId, to);
+      const id = idToSendAgain(key, text) ?? uuid();
+      const result = await outbox.current.send(text, to, id);
       unanswered.current -= 1;
       if (!unanswered.current) leaveWhenSent.current?.();
       if (result.status === 'sent') return;
@@ -306,15 +365,16 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       // They may be looking at something else by now
       const about = openChat.orderId === orderId ? '' : `About "${orderTitle}": `;
       if (result.status === 'unknown') {
-        // It may have arrived, so don't invite sending it twice
+        // It may have arrived or not: the words are kept, under the same id
+        if (!loggedOut) returnUnconfirmed(key, id, text);
         Alert.alert(
           'Slow connection',
-          `${about}We couldn't confirm that your message was sent. Check the chat before you send it again.`,
+          `${about}We couldn't confirm that your message was sent. It is back in the field: send it again if it isn't in the chat.`,
         );
         return;
       }
       // Put the text back in the field, after anything that is there already
-      if (!loggedOut) returnToDraft(orderId, text);
+      if (!loggedOut) returnToDraft(key, text);
       // Refused, e.g. by a block or the content filter: say so, or it looks sent
       Alert.alert(
         'Message not sent',
