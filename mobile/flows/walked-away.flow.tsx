@@ -445,7 +445,7 @@ test('a report sent and a message refused late, both while in another chat: each
     await openMyGig(ann, 'Bake a cake');
     await ann.tap('Report or block');
     await ann.answer('Options', 'Report');
-    await ann.answer('Why are you reporting this?', 'Spam');
+    await ann.answer('Why are you reporting this?', 'Harassment');
   });
   await ann.goHome();
   await openMyGig(ann, 'Buy candles');

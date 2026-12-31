@@ -83,9 +83,7 @@ test('a helper takes it while the owner is being asked "Cancel this gig?": told,
   await ann.dialogSays('Cancel this gig?');
   await openNearbyGig(ben, 'Rake the leaves');
   await accept(ben);
-  await ann.dialogSays('Gig updated');
-  await ann.answer('Gig updated');
-  await ann.answer('Cancel this gig?', 'Cancel gig');
+  await ann.answerWithNews('Gig updated', 'Cancel this gig?', 'Cancel gig');
   // They agreed to close an open gig, not to ask a helper
   expect((await ann.answer('Could not cancel this gig')).message).toMatch(/helper has just taken this gig/);
   await ann.tap('Cancel gig');

@@ -120,6 +120,10 @@ async function pair({ annsNetwork, bensNetwork }: { annsNetwork?: Network; bensN
   return { ann, ben, spot, annsEmail };
 }
 
+/** The other person's news, whether or not they have a question open. */
+const hear = (phone: Phone, open?: [string, string]) =>
+  open ? phone.answerWithNews('Gig updated', ...open) : phone.answer('Gig updated');
+
 /** A paid gig accepted by the helper; both are left on its page. */
 async function underway(ann: Phone, ben: Phone, title: string) {
   await ann.goHome();
@@ -134,19 +138,19 @@ async function underway(ann: Phone, ben: Phone, title: string) {
   return id;
 }
 
-async function markDone(ann: Phone, ben: Phone) {
+async function markDone(ann: Phone, ben: Phone, annsQuestion?: [string, string]) {
   await ben.tap('Mark as done');
   await ben.answer('Work finished?', 'Mark as done');
   await ben.sees('Waiting for confirmation');
-  await ann.answer('Gig updated');
+  await hear(ann, annsQuestion);
   await ann.sees('Is the work done?');
 }
 
-async function askToCancel(ann: Phone, ben: Phone) {
+async function askToCancel(ann: Phone, ben: Phone, bensQuestion?: [string, string]) {
   await ann.tap('Cancel gig');
   await ann.answer('Cancel this gig?', 'Cancel gig');
   await ann.answer('Cancellation requested');
-  await ben.answer('Gig updated');
+  await hear(ben, bensQuestion);
   await ben.sees('Cancellation requested');
 }
 
@@ -160,10 +164,10 @@ test('48 hours pass with the helper’s "Agree" question open and the requester 
   await ben.tap('Agree to cancel');
 
   happenedAt(id, 'cancelRequestedAt', ago(48 * HOUR + 1000));
-  for (const phone of [ann, tablet, ben]) {
+  for (const phone of [ann, tablet]) {
     expect((await phone.answer('Gig updated')).message).toBe(refunded('Wash the car'));
   }
-  await ben.answer('Agree to cancel?', 'Agree');
+  expect((await ben.answerWithNews('Gig updated', 'Agree to cancel?', 'Agree')).message).toBe(refunded('Wash the car'));
   await ben.answer('Could not cancel this gig');
   for (const phone of [ann, tablet, ben]) await shows(phone, 'Cancelled');
 
@@ -186,11 +190,9 @@ test('72 hours pass with "Confirm" open on one phone and "Drop out" on the other
   await ben.tap('Cancel gig');
 
   happenedAt(id, 'doneAt', ago(72 * HOUR + 1000));
-  expect((await ann.answer('Gig updated')).message).toBe(autoPaid('Rake the leaves'));
-  expect((await ben.answer('Gig updated')).message).toBe(youWerePaid('Rake the leaves'));
-  await ann.answer('Is the work done?', 'Complete');
+  expect((await ann.answerWithNews('Gig updated', 'Is the work done?', 'Complete')).message).toBe(autoPaid('Rake the leaves'));
   expect((await ann.answer('Could not complete this gig')).message).toBe('This gig is already completed.');
-  await ben.answer('Drop out of this gig?', 'Drop out');
+  expect((await ben.answerWithNews('Gig updated', 'Drop out of this gig?', 'Drop out')).message).toBe(youWerePaid('Rake the leaves'));
   expect((await ben.answer('Could not cancel this gig')).message).toBe('Cannot cancel a completed gig');
   await shows(ann, 'Completed');
   await shows(ben, 'Completed');
@@ -209,8 +211,7 @@ test('asking to cancel and marking it done cross each other, both ways round', a
   // Done first: the requester's question was already open
   const first = await underway(ann, ben, 'Hang a picture');
   await ann.tap('Cancel gig');
-  await markDone(ann, ben);
-  await ann.answer('Cancel this gig?', 'Cancel gig');
+  await markDone(ann, ben, ['Cancel this gig?', 'Cancel gig']);
   expect((await ann.answer('Could not cancel this gig')).message).toBe(
     'Your helper says the work is done. Confirm it or report a problem instead.',
   );
@@ -221,8 +222,7 @@ test('asking to cancel and marking it done cross each other, both ways round', a
   // Cancel first: the helper's question was already open
   const second = await underway(ann, ben, 'Move a sofa');
   await ben.tap('Mark as done');
-  await askToCancel(ann, ben);
-  await ben.answer('Work finished?', 'Mark as done');
+  await askToCancel(ann, ben, ['Work finished?', 'Mark as done']);
   expect((await ben.answer('Could not mark this gig as done')).message).toBe('Answer the cancellation request first');
   await ben.sees('Agree to cancel');
   expect(actions(ben)).toEqual(['Agree to cancel', 'Chat with Ann', 'Decline']);
@@ -357,8 +357,7 @@ test('"Drop out" is open when the requester asks to cancel: refunded once, not r
   await ann.tap('Cancel gig');
   await ann.answer('Cancel this gig?', 'Cancel gig');
   await ann.answer('Cancellation requested');
-  await ben.answer('Gig updated');
-  await ben.answer('Drop out of this gig?', 'Drop out');
+  await ben.answerWithNews('Gig updated', 'Drop out of this gig?', 'Drop out');
   expect((await ben.answer('Could not cancel this gig')).message).toMatch(/requester has just asked to cancel/);
   await ben.tap('Agree to cancel');
   await ben.answer('Agree to cancel?', 'Agree');
@@ -384,8 +383,7 @@ test('the helper drops out after "Mark as done", just as the requester confirms'
   await ben.tap('Cancel gig');
   await ben.answer('Drop out of this gig?', 'Drop out');
   await ben.answer('You dropped out');
-  await ann.answer('Gig updated');
-  await ann.answer('Is the work done?', 'Complete');
+  await ann.answerWithNews('Gig updated', 'Is the work done?', 'Complete');
   expect((await ann.answer('Could not complete this gig')).message).toBe('Nobody has accepted this gig yet.');
   await ann.sees('Open');
   await ann.doesNotSee('Is the work done?');

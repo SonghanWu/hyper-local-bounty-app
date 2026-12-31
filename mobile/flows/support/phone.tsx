@@ -385,6 +385,22 @@ export class Phone {
     return dialog!;
   }
 
+  /**
+   * News that arrives under an open question: an iPhone shows it on top, Android
+   * keeps it for after the answer. Returns the news.
+   */
+  async answerWithNews(news: string, question: Match, button: string) {
+    await this.until(() => this.news().some((n) => n.title === news), `the news ${news}`);
+    if (device.os === 'android') {
+      await this.answer(question, button);
+      return this.answer(news);
+    }
+    let read = await this.answer(news);
+    while (device.dialogs[device.dialogs.length - 1]?.title === news) read = await this.answer(news);
+    await this.answer(question, button);
+    return read;
+  }
+
   /** All they get to read: on Android the later ones follow once the first is answered. */
   news(): Array<{ title: string; message?: string }> {
     return [...device.dialogs, ...alertsWaiting()];

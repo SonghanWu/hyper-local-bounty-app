@@ -11,7 +11,7 @@ const eventually = async (done: () => boolean) => {
   for (let i = 0; i < 200 && !done(); i++) await sleep(100);
   expect(done()).toBe(true);
 };
-const titles = (phone: Phone) => phone.device.dialogs.map((dialog) => dialog.title);
+const titles = (phone: Phone) => phone.news().map((dialog) => dialog.title);
 const field = (phone: Phone): string | undefined =>
   phone.elements().find((n) => n.props.placeholder === 'Type a message')?.props.value;
 

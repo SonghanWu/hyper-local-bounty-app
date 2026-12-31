@@ -83,7 +83,7 @@ test('a clumsy sign-up: each mistake is explained, then autofill with spaces wor
   await phone.type('Password', 'Another456day');
   await phone.type('Confirm password', 'Another456day');
   await phone.tap('Create account');
-  await phone.sees('Email already registered');
+  await phone.sees(/^Email already registered/);
 
   const email = emailFor('Bo', 'example.com');
   await fillInAccount(phone, `${email} `, 'Bo ');
@@ -130,7 +130,7 @@ test('code late, wrong and expired, app killed half way, then a first gig up to 
   await postGig(ann, 'First job');
   await openNearbyGig(ben, 'First job');
   await ben.tap(/^Accept for \$/);
-  await ben.answer('Accept this gig?', 'Accept');
+  expect((await ben.answer('Accept this gig?', 'Accept')).message).toMatch(/^You receive \$\d+\.\d\d after PinGig's 15% fee\. The requester is told/);
   const sent = mailsTo(email);
   await ben.answer('Verify your email first', 'Send code');
   await ben.sees('Check your email');

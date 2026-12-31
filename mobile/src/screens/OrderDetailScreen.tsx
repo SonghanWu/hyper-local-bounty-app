@@ -203,7 +203,11 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const handleAcceptOrder = async () => {
     if (!order) return;
 
-    Alert.alert('Accept this gig?', 'The requester is told that you are on it.', [
+    const earns =
+      isPaidOrder && helperEarns && payments
+        ? `You receive ${helperEarns} after PinGig's ${payments.platformFeePercentage}% fee. `
+        : '';
+    Alert.alert('Accept this gig?', `${earns}The requester is told that you are on it.`, [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Accept',

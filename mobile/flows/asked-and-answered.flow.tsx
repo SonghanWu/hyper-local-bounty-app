@@ -22,8 +22,7 @@ test('a helper takes the gig while "Cancel this gig?" is open: nothing is done u
   await ann.tap('Cancel gig');
   await openNearbyGig(ben, 'Water the plants');
   await accept(ben);
-  await ann.answer('Gig updated');
-  await ann.answer('Cancel this gig?', 'Cancel gig');
+  await ann.answerWithNews('Gig updated', 'Cancel this gig?', 'Cancel gig');
 
   expect((await ann.answer('Could not cancel this gig')).message).toMatch(/helper has just taken this gig/);
   expect(row(id)).toMatchObject({ status: 'ACCEPTED', cancelRequestedAt: null });
@@ -39,8 +38,7 @@ test('the requester asks to cancel while "Drop out of this gig?" is open: the gi
   await accept(ben);
   await ben.tap('Cancel gig');
   await ann.call('post', `/orders/${id}/cancel`);
-  await ben.answer('Gig updated');
-  await ben.answer('Drop out of this gig?', 'Drop out');
+  await ben.answerWithNews('Gig updated', 'Drop out of this gig?', 'Drop out');
 
   expect((await ben.answer('Could not cancel this gig')).message).toMatch(/requester has just asked to cancel/);
   expect(row(id).status).toBe('ACCEPTED');

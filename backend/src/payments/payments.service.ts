@@ -507,6 +507,7 @@ export class PaymentsService implements OnModuleInit {
     let paid = 0;
     let failed = 0;
     let busy = false;
+    const noted: Promise<void>[] = [];
     for (const helper of helpers) {
       if (isTooLate()) break;
       try {
@@ -553,7 +554,7 @@ export class PaymentsService implements OnModuleInit {
           continue;
         }
         paid += 1;
-        if (!helper.deletedAt) this.tellPayoutSent(helper, available, key);
+        if (!helper.deletedAt) noted.push(this.tellPayoutSent(helper, available, key));
         this.logger.log(`Monthly payout of $${(available / 100).toFixed(2)} to helper ${helper.id}`);
       } catch (caught) {
         let error = caught;
@@ -580,12 +581,14 @@ export class PaymentsService implements OnModuleInit {
         this.logger.error(`Monthly payout failed for helper ${helper.id}: ${error.message}`);
       }
     }
+    // The caller marks the month as done: not before each helper's news is saved
+    await Promise.all(noted);
     return { paid, failed, errors, ...(busy && { busy }) };
   }
 
-  /** Not waited for: the other helpers' payouts go on meanwhile. */
-  private tellPayoutSent(helper: User, cents: number, key: string): void {
-    this.onPayoutSent?.(helper, cents, key).catch((error) =>
+  /** Waited for at the end only: the other helpers' payouts go on meanwhile. */
+  private async tellPayoutSent(helper: User, cents: number, key: string): Promise<void> {
+    await this.onPayoutSent?.(helper, cents, key).catch((error) =>
       this.logger.error(`Could not tell helper ${helper.id} of their payout: ${error.message}`),
     );
   }

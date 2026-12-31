@@ -112,8 +112,8 @@ test.each(questions)('taken down while %s: refused in plain words, nothing left 
 
   await takeDown(id);
   // A stranger reading the gig isn't told; the two people in it are
-  if (taken) await phone.answer('Gig updated');
-  await phone.answer(question, yes);
+  if (taken) await phone.answerWithNews('Gig updated', question, yes);
+  else await phone.answer(question, yes);
   expect((await phone.answer(refused)).message).toMatch(/cancelled|accepted gig/i);
   if (taken) {
     await phone.sees('Cancelled');
@@ -135,13 +135,22 @@ test('"Is the work done?" is up while the helper drops out and another takes the
   await ann.dialogSays('Is the work done?');
 
   // The phone is put down with the question up
+  // An iPhone shows each piece of news over the question; Android holds it until that is answered
+  const onTop = async () => {
+    if (ann.device.os === 'ios') await ann.answer('Gig updated');
+  };
   await ben.call('post', `/orders/${id}/cancel`);
-  await ann.answer('Gig updated');
+  await onTop();
   await cat.call('post', `/orders/${id}/accept`);
-  await ann.answer('Gig updated');
+  await onTop();
   await ann.sees('Chat with Cat');
 
-  await ann.answer('Is the work done?', 'Complete');
+  if (ann.device.os === 'ios') await ann.answer('Is the work done?', 'Complete');
+  else {
+    await ann.answerWithNews('Gig updated', 'Is the work done?', 'Complete');
+    // The second piece of news waits behind the first
+    await ann.answer('Gig updated');
+  }
   expect((await ann.answer('Could not complete this gig')).message).toMatch(/someone else/i);
   expect(row(id)).toMatchObject({ status: 'ACCEPTED', paymentStatus: 'PAID' });
 
@@ -159,6 +168,8 @@ test('the team takes the gig down while the reasons for a report are up: the rep
   await ben.answer('Options', 'Report');
 
   await takeDown(id);
+  // Android's alerts hold three buttons, so this reason is on the second page
+  if (ben.device.os === 'android') await ben.answer('Why are you reporting this?', 'More…');
   await ben.answer('Why are you reporting this?', 'Scam or fraud');
   await ben.answer('Report sent');
   expect(database('SELECT reason FROM reports WHERE "orderId" = $1', [id])).toEqual([{ reason: 'SCAM' }]);

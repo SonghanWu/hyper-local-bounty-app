@@ -181,8 +181,7 @@ describe('Mail that is down for a while', () => {
     const order = await h.acceptedOrder(ann, ben);
     const queue = () => h.db.getRepository(UnsentMail).countBy({ userId: ben.id });
     h.mails.length = 0;
-    // One hiccup: neither the gig nor the helper can be read just then
-    jest.spyOn(h.db.getRepository(Order), 'findOneByOrFail').mockRejectedValueOnce(hiccup());
+    // One hiccup, once the gig and its news are saved
     jest.spyOn(h.get(UsersService), 'findById').mockRejectedValueOnce(hiccup());
     await h.orders.cancelOrder(order.id, ann.id);
     await until(async () => (await queue()) === 1);
