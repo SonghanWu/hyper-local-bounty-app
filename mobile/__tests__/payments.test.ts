@@ -34,7 +34,7 @@ beforeEach(() => {
 
 describe('payForOrder', () => {
   it('opens the sheet for this order and reports success', async () => {
-    expect(await payments.payForOrder('o1', () => true)).toBe('paid');
+    expect(await payments.payForOrder('o1', () => true, 'Gig')).toBe('paid');
     expect(api.post).toHaveBeenCalledWith('/payments/orders/o1/payment-sheet');
     expect(stripe.initStripe).toHaveBeenCalledWith(expect.objectContaining({ publishableKey: 'pk_1' }));
     expect(stripe.initPaymentSheet).toHaveBeenCalledWith(
@@ -51,7 +51,7 @@ describe('payForOrder', () => {
     api.get
       .mockRejectedValueOnce(new Error('offline'))
       .mockResolvedValueOnce({ data: { order: { paymentStatus: 'REQUIRES_PAYMENT' } } });
-    expect(await payments.payForOrder('o1', () => true)).toBe('paid');
+    expect(await payments.payForOrder('o1', () => true, 'Gig')).toBe('paid');
     expect(api.get).toHaveBeenCalledTimes(3);
     expect(api.get).toHaveBeenCalledWith('/orders/o1', expect.anything());
   });
@@ -62,7 +62,7 @@ describe('payForOrder', () => {
         new Promise((_resolve, reject) => setTimeout(() => reject(new Error('timeout')), timeout)),
     );
     const start = Date.now();
-    expect(await payments.payForOrder('o1', () => true)).toBe('confirming');
+    expect(await payments.payForOrder('o1', () => true, 'Gig')).toBe('confirming');
     expect(Date.now() - start).toBeLessThan(10000);
     expect(payments.isConfirming('o1')).toBe(true);
     expect(payments.isConfirming('o2')).toBe(false);
@@ -70,26 +70,26 @@ describe('payForOrder', () => {
 
   it('stays quiet when the user closes the sheet', async () => {
     stripe.presentPaymentSheet.mockResolvedValue({ error: { code: 'Canceled', message: 'x' } });
-    expect(await payments.payForOrder('o1', () => true)).toBe('canceled');
+    expect(await payments.payForOrder('o1', () => true, 'Gig')).toBe('canceled');
     expect(alert).not.toHaveBeenCalled();
   });
 
   it('shows why a card was declined', async () => {
     stripe.presentPaymentSheet.mockResolvedValue({ error: { code: 'Failed', message: 'Card declined' } });
-    expect(await payments.payForOrder('o1', () => true)).toBe('failed');
+    expect(await payments.payForOrder('o1', () => true, 'Gig')).toBe('failed');
     expect(alert).toHaveBeenCalledWith('Payment failed', 'Card declined');
   });
 
   it("shows the server's message and never opens the sheet when the server refuses", async () => {
     api.post.mockRejectedValue({ response: { data: { message: 'This order is already paid.' } } });
-    expect(await payments.payForOrder('o1', () => true)).toBe('failed');
+    expect(await payments.payForOrder('o1', () => true, 'Gig')).toBe('failed');
     expect(alert).toHaveBeenCalledWith('Payment failed', 'This order is already paid.');
     expect(stripe.presentPaymentSheet).not.toHaveBeenCalled();
   });
 
   it('never opens the sheet when it could not be set up', async () => {
     stripe.initPaymentSheet.mockResolvedValue({ error: { message: 'Bad key' } });
-    expect(await payments.payForOrder('o1', () => true)).toBe('failed');
+    expect(await payments.payForOrder('o1', () => true, 'Gig')).toBe('failed');
     expect(stripe.presentPaymentSheet).not.toHaveBeenCalled();
   });
 });

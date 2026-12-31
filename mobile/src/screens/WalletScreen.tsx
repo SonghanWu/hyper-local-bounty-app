@@ -191,6 +191,8 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
       setLoaded(true);
     } catch (error: any) {
       console.error('Failed to load wallet data:', error);
+      // A newer load has shown the wallet meanwhile
+      if (isOld()) return;
       setProblem(inWords(error));
       if (!quietly && navigation.isFocused()) showError("Couldn't load your wallet", error);
     } finally {

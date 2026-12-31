@@ -364,7 +364,7 @@ export default function HomeScreen({ navigation }: Props) {
           ? ' Notifications are off, so check My gigs to see when someone accepts.'
           : '';
         if (createdOrder.paymentStatus === 'REQUIRES_PAYMENT') {
-          const result = await payForOrder(createdOrder.id, navigation.isFocused);
+          const result = await payForOrder(createdOrder.id, navigation.isFocused, createdOrder.title);
           if (result === 'paid') {
             Alert.alert('Gig posted', `Payment received. Your gig is now visible to helpers nearby.${howToHear}`);
           } else if (result === 'confirming') {

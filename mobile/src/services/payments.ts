@@ -3,7 +3,7 @@ import { handleURLCallback, initStripe, initPaymentSheet, presentPaymentSheet } 
 import api from './api';
 import { currentLogin, ifStillOn } from './login';
 import { formSheet } from '../utils/formSheet';
-import { showError } from '../utils/showError';
+import { inWords, isLoginExpired, showError } from '../utils/showError';
 
 export interface PaymentsConfig {
   enabled: boolean;
@@ -92,7 +92,7 @@ async function waitUntilPaid(orderId: string): Promise<PayResult | null> {
 }
 
 /** Show Stripe's PaymentSheet for an unpaid order. */
-export async function payForOrder(orderId: string, isStillThere: () => boolean): Promise<PayResult> {
+export async function payForOrder(orderId: string, isStillThere: () => boolean, title: string): Promise<PayResult> {
   const login = currentLogin();
   try {
     const { data } = await api.post(`/payments/orders/${orderId}/payment-sheet`);
@@ -130,7 +130,11 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean):
     // Stripe's own words are meant for people, those of a failed request aren't
     // Nothing went wrong with their card if there was nothing left to pay
     const isPaidAlready = e.response?.data?.message?.startsWith?.('This gig is already paid');
-    showError(isPaidAlready ? 'Nothing to pay' : 'Payment failed', e, e.isAxiosError ? undefined : e.message);
+    if (!isLoginExpired(e)) {
+      const words = inWords(e, e.isAxiosError ? undefined : e.message);
+      // By now they may be looking at something else
+      Alert.alert(isPaidAlready ? 'Nothing to pay' : 'Payment failed', isStillThere() ? words : `About "${title}": ${words}`);
+    }
     return 'failed';
   }
 }

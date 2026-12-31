@@ -26,7 +26,10 @@ test('a card declined twice and a closed sheet, then two gigs paid in turn: each
     await ann.answer('Payment failed');
   }
   ann.device.card = 'cancel';
+  const sheets = ann.device.sheetsShown;
   await ann.tap(/^Pay /);
+  // Gone before the sheet has opened, it rightly never would
+  await ann.until(() => ann.device.sheetsShown > sheets, 'for the card sheet');
   await ann.goBack();
   await ann.tap('Wallet');
   await ann.sees('No payments yet');

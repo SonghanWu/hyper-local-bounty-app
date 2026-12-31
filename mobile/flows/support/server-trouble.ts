@@ -108,7 +108,10 @@ export class ServerTrouble {
     const forward = http.request(options, (answer) => {
       if (fault?.status) {
         answer.resume();
-        return void answer.on('end', () => fail(fault.status!));
+        return void answer.on('end', async () => {
+          await fault.until;
+          fail(fault.status!);
+        });
       }
       fault?.answered?.();
       setTimeout(async () => {

@@ -240,7 +240,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const handlePay = async () => {
     if (!order) return;
     setProcessingId(orderId);
-    const result = await payForOrder(order.id, isStillThere);
+    const result = await payForOrder(order.id, isStillThere, order.title);
     if (result === 'paid' || result === 'confirming') {
       await loadOrderDetail();
       tell(
