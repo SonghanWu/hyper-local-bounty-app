@@ -133,6 +133,7 @@ test('a chargeback holds the money until the bank decides', async () => {
   const charge = { id: 'dp_1', payment_intent: ann.device.lastPayment };
   await stripeEvent('charge.dispute.created', charge);
   await ben.answer('Gig updated');
+  await ann.answer('Gig updated');
   await markDone(ann, ben);
   await ann.sees('Payment on hold');
   await ben.sees('Payment on hold');

@@ -22,6 +22,8 @@ export type PaymentIssue = {
   paymentIntentId: string;
   /** Which chargeback, for telling a new one from a repeated event */
   disputeId?: string;
+  /** Of a payment refunded in part: how much so far */
+  refundedCents?: number;
 };
 
 /** Stripe said no, so trying again soon hardly helps, unlike after a lost connection. */
@@ -395,8 +397,9 @@ export class PaymentsService implements OnModuleInit {
    * servers: a payout empties the balance, and Stripe is asked first whether
    * there was one this month. Returns how many helpers were paid and how many failed.
    */
-  async payOutHelpers(now = new Date()): Promise<{ paid: number; failed: number }> {
-    if (!this.enabled) return { paid: 0, failed: 0 };
+  async payOutHelpers(now = new Date()): Promise<{ paid: number; failed: number; errors: string[] }> {
+    const errors: string[] = [];
+    if (!this.enabled) return { paid: 0, failed: 0, errors };
     const month = now.toISOString().slice(0, 7);
     const helpers = await this.dataSource
       .getRepository(User)
@@ -421,10 +424,12 @@ export class PaymentsService implements OnModuleInit {
         this.logger.log(`Monthly payout of $${(available / 100).toFixed(2)} to helper ${helper.id}`);
       } catch (error) {
         failed += 1;
+        const who = helper.deletedAt ? 'Deleted account' : `${helper.name} <${helper.email}>`;
+        errors.push(`${who}, Stripe account ${helper.stripeAccountId}: ${error.message}`);
         this.logger.error(`Monthly payout failed for helper ${helper.id}: ${error.message}`);
       }
     }
-    return { paid, failed };
+    return { paid, failed, errors };
   }
 
   async startOnboarding(user: User): Promise<string> {
@@ -507,7 +512,7 @@ export class PaymentsService implements OnModuleInit {
     const pi = object.payment_intent;
     const paymentIntentId = typeof pi === 'string' ? pi : pi?.id;
     const disputeId = kind.startsWith('chargeback') ? object.id : undefined;
-    if (paymentIntentId) await this.onPaymentIssue?.({ kind, paymentIntentId, disputeId });
+    if (paymentIntentId) await this.onPaymentIssue?.({ kind, paymentIntentId, disputeId, refundedCents: object.amount_refunded });
   }
 
   private async markPaid(orderId: string | undefined, paymentIntentId: string, chargeId: string | null) {

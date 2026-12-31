@@ -113,6 +113,7 @@ test('chargeback opened and won while both are on the page: pop-ups, notice, but
   const { id } = await bothOnPage(ann, ben, 'Held and freed');
   await chargeback(ann, id);
   expect((await ben.answer('Gig updated')).message).toMatch(/on hold.*pause the work/i);
+  expect((await ann.answer('Gig updated')).message).toMatch(/Your bank is reviewing.*helper was asked to pause/);
   await ann.tap('Chat with Ben');
   await ben.sees('Payment on hold');
   await ben.tap('Chat with Ann');
@@ -123,6 +124,7 @@ test('chargeback opened and won while both are on the page: pop-ups, notice, but
 
   await chargeback(ann, id, 'won');
   expect((await ben.answer('Gig updated')).message).toMatch(/no longer on hold/);
+  expect((await ann.answer('Gig updated')).message).toMatch(/finished its review.*can go on with the work/);
   await ben.doesNotSee('Payment on hold');
   await ann.goHome();
   await openMyGig(ann, 'Held and freed');
@@ -154,6 +156,7 @@ for (const [how, news] of [
     if (how === 'the chargeback is lost') {
       await chargeback(ann, id);
       await ben.answer('Gig updated');
+      await ann.answer('Gig updated');
       await ben.sees('Payment on hold');
     }
     await news(ann, id);
@@ -209,6 +212,7 @@ test('a cancellation request, then the bank steps in: the helper cannot give the
   await ben.answer('Gig updated');
   await chargeback(ann, id);
   await ben.answer('Gig updated');
+  await ann.answer('Gig updated');
   await ben.sees('Payment on hold');
   await ben.tap('Agree to cancel');
   await ben.answer('Agree to cancel?', 'Agree');
@@ -227,6 +231,7 @@ test('while the payment is on hold, the page does not promise money after a dead
   await ann.answer('Gig updated');
   await chargeback(ann, id);
   await ben.answer('Gig updated');
+  expect((await ann.answer('Gig updated')).message).not.toMatch(/pause/);
   await ben.sees('Payment on hold');
   await ann.goHome();
   await openMyGig(ann, 'Frozen after done');
