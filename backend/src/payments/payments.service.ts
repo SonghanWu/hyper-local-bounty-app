@@ -427,12 +427,13 @@ export class PaymentsService implements OnModuleInit {
   /**
    * Monthly payout to helpers' banks. Safe to run repeatedly and from several
    * servers: a payout empties the balance, and Stripe is asked first whether
-   * there was one this month. Returns how many helpers were paid and how many failed.
+   * there was one this month. Returns how many helpers were paid and how many failed,
+   * and `busy` if another server's payout was still on its way.
    */
   async payOutHelpers(
     now = new Date(),
     isTooLate = () => false,
-  ): Promise<{ paid: number; failed: number; errors: string[] }> {
+  ): Promise<{ paid: number; failed: number; errors: string[]; busy?: true }> {
     const errors: string[] = [];
     if (!this.enabled) return { paid: 0, failed: 0, errors };
     const month = now.toISOString().slice(0, 7);
@@ -450,6 +451,7 @@ export class PaymentsService implements OnModuleInit {
       .getMany();
     let paid = 0;
     let failed = 0;
+    let busy = false;
     for (const helper of helpers) {
       if (isTooLate()) break;
       try {
@@ -491,8 +493,12 @@ export class PaymentsService implements OnModuleInit {
         this.logger.log(`Monthly payout of $${(available / 100).toFixed(2)} to helper ${helper.id}`);
       } catch (caught) {
         let error = caught;
-        // Another server is making this very payout right now; if that fails, it counts it
-        if (error.code === 'idempotency_key_in_use') continue;
+        // Another server is making this very payout right now. It can still fail, also on a server
+        // that is just stopping, so the month is not done yet
+        if (error.code === 'idempotency_key_in_use') {
+          busy = true;
+          continue;
+        }
         // An account that is gone is news once, not a failed payout every month
         const gone = helper.stripePayoutsEnabled && !(await this.accountStatus(helper.stripeAccountId).catch(() => true));
         if (gone) {
@@ -510,7 +516,7 @@ export class PaymentsService implements OnModuleInit {
         this.logger.error(`Monthly payout failed for helper ${helper.id}: ${error.message}`);
       }
     }
-    return { paid, failed, errors };
+    return { paid, failed, errors, ...(busy && { busy }) };
   }
 
   /** Asks Stripe how it is now, and remembers it. */
