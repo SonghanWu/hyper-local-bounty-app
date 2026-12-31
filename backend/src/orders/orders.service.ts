@@ -687,20 +687,24 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   async findOrdersByUser(userId: string): Promise<Order[]> {
-    const mine = (statuses: OrderStatus[], take?: number) =>
-      this.ordersRepository.find({
-        where: [
-          { requesterId: userId, status: In(statuses) },
-          { helperId: userId, status: In(statuses) },
-        ],
-        relations: ['requester', 'helper'],
-        order: { createdAt: 'DESC' },
-        take,
-      });
-    const [open, closed] = await Promise.all([
-      mine([OrderStatus.PENDING, OrderStatus.ACCEPTED]),
-      mine([OrderStatus.COMPLETED, OrderStatus.CANCELLED], MAX_CLOSED_ORDERS),
-    ]);
+    // Both reads see the same moment: a gig that ends or reopens between them
+    // would otherwise be listed twice, or not at all
+    const [open, closed] = await this.dataSource.transaction('REPEATABLE READ', async (manager) => {
+      const mine = (statuses: OrderStatus[], take?: number) =>
+        manager.find(Order, {
+          where: [
+            { requesterId: userId, status: In(statuses) },
+            { helperId: userId, status: In(statuses) },
+          ],
+          relations: ['requester', 'helper'],
+          order: { createdAt: 'DESC' },
+          take,
+        });
+      return [
+        await mine([OrderStatus.PENDING, OrderStatus.ACCEPTED]),
+        await mine([OrderStatus.COMPLETED, OrderStatus.CANCELLED], MAX_CLOSED_ORDERS),
+      ];
+    });
     return [...open, ...closed].sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
   }
 

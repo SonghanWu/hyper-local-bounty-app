@@ -444,6 +444,8 @@ export class PaymentsService implements OnModuleInit {
         }
         this.logger.log(`Monthly payout of $${(available / 100).toFixed(2)} to helper ${helper.id}`);
       } catch (error) {
+        // Another server is making this very payout right now; if that fails, it counts it
+        if (error.code === 'idempotency_key_in_use') continue;
         failed += 1;
         const who = helper.deletedAt ? 'Deleted account' : `${helper.name} <${helper.email}>`;
         errors.push(`${who}, Stripe account ${helper.stripeAccountId}: ${error.message}`);
