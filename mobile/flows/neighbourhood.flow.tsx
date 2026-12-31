@@ -364,7 +364,7 @@ class Neighbourhood {
 
   /** Nothing keeps turning. */
   private async noSpinner(d: Device) {
-    const spinning = () => d.phone.elements().some((n) => (n.type as string) === 'ActivityIndicator');
+    const spinning = () => d.phone.elements().some((n) => (n.type as string) === 'ActivityIndicator' || n.props.testID === 'loading');
     for (let i = 0; i < 100 && spinning(); i++) await d.phone.rest();
     if (spinning()) throw new Error(`${d.holder} is left waiting:\n  ${d.phone.lines().join('\n  ')}`);
   }

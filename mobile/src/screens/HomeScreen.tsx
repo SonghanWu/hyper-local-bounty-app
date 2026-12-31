@@ -19,7 +19,8 @@ import { distanceBetween } from '../utils/distance';
 import { followMyGigs } from '../utils/followGig';
 import { formatRelativeTime } from '../utils/dateFormatter';
 import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
-import { Button, Choices, GigRow, Loading, Message } from '../components/ui';
+import { StreetScene } from '../components/loading/LoadingScene';
+import { Button, Choices, GigRow, Message } from '../components/ui';
 import { colors, fonts, type } from '../theme';
 import { inWords, isAnswerLost, isLoginExpired, showError } from '../utils/showError';
 import { useReload } from '../utils/useReload';
@@ -370,7 +371,7 @@ export default function HomeScreen({ navigation }: Props) {
 
   const emptyState = () => {
     const isLoaded = !!gigs && gigsRadius === searchRadius;
-    if (isStarting && !isLoaded) return <Loading label="Looking for gigs near you" />;
+    if (isStarting && !isLoaded) return <StreetScene label="Looking for gigs near you" />;
     if (!isConnected && !isStarting) {
       return (
         <Message
@@ -401,7 +402,7 @@ export default function HomeScreen({ navigation }: Props) {
         </Message>
       );
     }
-    if (!isLoaded) return <Loading label="Looking for gigs near you" />;
+    if (!isLoaded) return <StreetScene label="Looking for gigs near you" />;
     return (
       <Message
         icon="compass-outline"

@@ -200,7 +200,7 @@ const onScreenNow = (phone: Phone) => {
   }
 };
 const onLogin = (phone: Phone) => phone.reads('New to PinGig?');
-const spinning = (phone: Phone) => phone.elements().some((n) => (n.type as string) === 'ActivityIndicator');
+const spinning = (phone: Phone) => phone.elements().some((n) => (n.type as string) === 'ActivityIndicator' || n.props.testID === 'loading');
 
 class Walk {
   private readonly roll: (sides: number) => number;
