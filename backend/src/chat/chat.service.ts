@@ -84,10 +84,23 @@ export class ChatService {
 
     this.moderationService.assertClean(message);
 
-    const chatMessage = this.chatMessagesRepository.create({ id, orderId, senderId, message });
     try {
-      // Not save(), which would overwrite a message that has this id
-      await this.chatMessagesRepository.insert(chatMessage);
+      const chatMessage = await manager.transaction(async (tx) => {
+        // The gig may have changed since we looked: hold it still while saving. The sender first, as whoever changes both does
+        await tx.findOne(User, { where: { id: senderId }, lock: { mode: 'for_key_share' } });
+        const now = await tx.findOne(Order, { where: { id: orderId }, lock: { mode: 'pessimistic_read' } });
+        if (now.helperId !== order.helperId) {
+          if (senderId === order.requesterId) throw new RecipientGone();
+          throw new ForbiddenException('You can only send messages in gigs you are involved in');
+        }
+        if (now.status === OrderStatus.CANCELLED) {
+          throw new BadRequestException('This gig was cancelled, so its chat is closed.');
+        }
+        const created = tx.create(ChatMessage, { id, orderId, senderId, message });
+        // Not save(), which would overwrite a message that has this id
+        await tx.insert(ChatMessage, created);
+        return created;
+      });
       void this.tellReader(order, senderId, otherUserId);
       return chatMessage;
     } catch (error) {
