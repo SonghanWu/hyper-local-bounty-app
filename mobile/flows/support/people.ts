@@ -1,4 +1,4 @@
-import { mailedCode, phoneFor, stripeEvent, type Phone } from '.';
+import { database, mailedCode, phoneFor, stripeEvent, type Phone } from '.';
 
 export const PASSWORD = 'Sunny123day';
 
@@ -6,12 +6,24 @@ type Spot = { latitude: number; longitude: number };
 /** Where people who haven't taken a gig see it. */
 export const publicSpot: (exact: Spot) => Spot = require('../../../backend/dist/orders/public-spot').publicSpot;
 
+const taken: Spot[] = [];
+
 /**
  * A spot of its own for each test, so nobody sees another test's gigs. Gigs
- * posted right there look to others as if they are exactly there.
+ * posted right there look to others as if they are exactly there. A quarter
+ * of a degree is some 20 km, twice the widest search.
  */
 export function somewhere(): Spot {
-  return publicSpot({ latitude: 25 + Math.random() * 20, longitude: -120 + Math.random() * 40 });
+  const gigs = database('SELECT DISTINCT latitude::float, longitude::float FROM orders WHERE latitude BETWEEN 24 AND 46');
+  for (let tries = 1; ; tries++) {
+    const spot = publicSpot({ latitude: 25 + Math.random() * 20, longitude: -120 + Math.random() * 40 });
+    const isNear = (other: Spot) =>
+      Math.abs(other.latitude - spot.latitude) < 0.25 && Math.abs(other.longitude - spot.longitude) < 0.25;
+    // A database kept from many runs may have no room left
+    if (tries < 1000 && [...gigs, ...taken].some((other) => isNear(other as Spot))) continue;
+    taken.push(spot);
+    return spot;
+  }
 }
 
 export const emailFor = (name: string, domain = 'test.com') =>

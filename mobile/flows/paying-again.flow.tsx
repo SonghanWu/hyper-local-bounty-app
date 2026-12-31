@@ -69,7 +69,7 @@ test('cancelled on another phone, then "Pay" here: the page shows it is cancelle
 
   ann.device.card = 'pay';
   await ann.tap(/^Pay /);
-  await ann.answer('Payment failed');
+  await ann.answer('Nothing to pay');
   expect(ann.device.sheetsShown).toBe(1);
   await ann.sees('Cancelled');
   expect(ann.hasButton(/^Pay /)).toBe(false);

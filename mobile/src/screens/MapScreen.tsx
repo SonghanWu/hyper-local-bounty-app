@@ -43,6 +43,8 @@ const FALLBACK_REGION = {
 
 const RADIUS_OPTIONS = [500, 1000, 2000, 5000, 10000];
 const REFRESH_INTERVAL_MS = 10000;
+/** Android can't follow a phone whose location is switched off: then ask again this often. */
+const FOLLOW_AGAIN_MS = 5000;
 /** Moving less than this doesn't change which gigs are near. */
 const SAME_PLACE_METERS = 25;
 /** Pins closer than this cover each other however far one zooms in, so they are one pin. */
@@ -117,8 +119,13 @@ export default function MapScreen({ navigation }: Props) {
         // Every pin is a native view, so the same ones aren't drawn again
         setNearbyOrders((shown) => (JSON.stringify(shown) === JSON.stringify(orders) ? shown : orders));
         setPinsRadius(searched);
-        // A gig that is gone doesn't open its card by itself if it comes back
-        setSelectedIds((ids) => ids.filter((id) => orders.some((order) => order.id === id)));
+        // The card is of a pin, also for what is new there. A gig that is gone
+        // doesn't open it by itself if it comes back
+        setSelectedIds((ids) =>
+          groupBySpot(orders)
+            .filter((group) => group.ids.some((id) => ids.includes(id)))
+            .flatMap((group) => group.ids),
+        );
       }
     } catch (error: any) {
       if (isOutdated()) return;
@@ -150,11 +157,13 @@ export default function MapScreen({ navigation }: Props) {
   // Each time the map opens or the app comes back: the phone may have moved, or
   // location may have been allowed in Settings
   const asked = useRef(false);
+  const tryAgain = useRef(() => {});
   useFocusEffect(
     useCallback(() => {
       let left = false;
       let isFollowing = false;
       let stopFollowing = () => {};
+      let again: ReturnType<typeof setTimeout>;
       const show = (location: UserLocation) => {
         if (left) return;
         locationRef.current = location;
@@ -170,33 +179,45 @@ export default function MapScreen({ navigation }: Props) {
       const follow = async () => {
         if (isFollowing) return;
         isFollowing = true;
+        clearTimeout(again);
         const stop = await locationService.follow((location) => {
           const known = locationRef.current;
           // Rougher than what is known, unless they really moved
           if (!known || distanceBetween(known, location) > Math.max(SAME_PLACE_METERS, location.accuracy ?? 0)) show(location);
         });
-        if (left) stop();
+        if (!stop) {
+          isFollowing = false;
+          clearTimeout(again);
+          if (!left) again = setTimeout(follow, FOLLOW_AGAIN_MS);
+        } else if (left) stop();
         else stopFollowing = stop;
       };
-      const locate = async () => {
+      const locate = async (byHand = false) => {
         const isFirst = !asked.current;
         asked.current = true;
         const hasPermission = await (isFirst ? locationService.requestPermissions() : locationService.isAllowed());
         if (!left) setIsDenied(!hasPermission);
         if (hasPermission) {
-          await locationService.locate(show, isFirst);
+          await locationService.locate(show, isFirst || byHand);
           if (!left) follow();
         } else if (isFirst) {
           Alert.alert('Turn on location', 'Enable location access to see nearby gigs on the map.');
         }
         setIsLoadingLocation(false);
       };
+      tryAgain.current = () => {
+        setIsLoadingLocation(true);
+        locate(true);
+      };
       locate();
       const appState = AppState.addEventListener('change', (state) => {
         if (state === 'active') locate();
+        // Coming back asks again
+        else if (state === 'background') clearTimeout(again);
       });
       return () => {
         left = true;
+        clearTimeout(again);
         stopFollowing();
         appState.remove();
       };
@@ -341,6 +362,7 @@ export default function MapScreen({ navigation }: Props) {
         {!currentLocation && isDenied && (
           <Button label="Open Settings" onPress={() => Linking.openSettings()} />
         )}
+        {!currentLocation && !isDenied && <Button label="Try again" onPress={() => tryAgain.current()} />}
 
         {selected.length > 0 && (
           <View style={[styles.floating, styles.selected]}>

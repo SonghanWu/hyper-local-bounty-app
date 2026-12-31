@@ -166,7 +166,7 @@ test('location switched off after writing: told, nothing lost, posted where they
   await write(ann, 'Feed the cat', 'Twice a day over the weekend');
   ann.device.locationOn = false;
   await ann.tap('Continue to payment');
-  await ann.answer("Can't find your exact location");
+  await ann.answer('Location is off');
   await stillWritten(ann, 'Feed the cat', 'Twice a day over the weekend');
   expect(await posted(ann)).toEqual([]);
 

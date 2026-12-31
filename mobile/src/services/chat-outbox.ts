@@ -8,11 +8,12 @@ const SEND_TIMEOUT_MS = 10000;
 const CONNECT_TIMEOUT_MS = 8000;
 
 /** 'unknown': it left the phone, but nothing came back in time. */
-export type SendResult = { status: 'sent' | 'offline' | 'unknown' } | { status: 'refused'; reason: string };
+export type SendResult = { status: 'sent' | 'offline' | 'unknown' } | { status: 'refused'; reason: string; gone?: boolean };
 
 interface Outgoing {
   id: string;
   text: string;
+  to?: string;
   /** Handed to the current connection. */
   onItsWay: boolean;
   timer: ReturnType<typeof setTimeout>;
@@ -44,11 +45,12 @@ export class ChatOutbox {
     socket.on('disconnect', startOver);
   }
 
-  send(text: string): Promise<SendResult> {
+  send(text: string, to?: string, id: string = uuid()): Promise<SendResult> {
     return new Promise((resolve) => {
       const message: Outgoing = {
-        id: uuid(),
+        id,
         text,
+        to,
         onItsWay: false,
         timer: setTimeout(() => message.finish({ status: 'offline' }), CONNECT_TIMEOUT_MS),
         finish: (result) => {
@@ -60,13 +62,13 @@ export class ChatOutbox {
         },
       };
       this.waiting.push(message);
-      unsentMessages.keep({ id: message.id, orderId: this.orderId, text });
+      unsentMessages.keep({ id, orderId: this.orderId, text, to });
       this.flush();
     });
   }
 
   /** Messages from before the app was closed, which nobody is sending any more. */
-  async leftBehind(): Promise<Array<{ id: string; text: string }>> {
+  async leftBehind(): Promise<Array<{ id: string; text: string; to?: string }>> {
     return unsentMessages.take(this.orderId, (id) => this.waiting.some((message) => message.id === id));
   }
 
@@ -83,9 +85,11 @@ export class ChatOutbox {
       message.timer = setTimeout(() => message.finish({ status: 'unknown' }), SEND_TIMEOUT_MS);
       this.socket.emit(
         'send_message',
-        { id: message.id, orderId: this.orderId, message: message.text },
-        (response: { error?: string }) =>
-          message.finish(response.error ? { status: 'refused', reason: response.error } : { status: 'sent' }),
+        { id: message.id, orderId: this.orderId, message: message.text, to: message.to || undefined },
+        (response: { error?: string; gone?: boolean }) =>
+          message.finish(
+            response.error ? { status: 'refused', reason: response.error, gone: response.gone } : { status: 'sent' },
+          ),
       );
     }
   }

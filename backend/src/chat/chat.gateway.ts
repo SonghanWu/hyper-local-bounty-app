@@ -14,7 +14,7 @@ import { JwtService } from '@nestjs/jwt';
 import { admitSocket } from '../auth/socket-login';
 import { isUUID } from 'class-validator';
 import { ChatMessage } from './chat-message.entity';
-import { ChatService } from './chat.service';
+import { ChatService, RecipientGone } from './chat.service';
 import { UsersService } from '../users/users.service';
 import { RateLimitService } from '../redis/rate-limit.service';
 import { cleanText } from '../common/clean-text.decorator';
@@ -30,6 +30,8 @@ interface SendMessagePayload {
   id?: string;
   orderId: string;
   message: string;
+  /** Whom it was written to. Older apps don't send it. */
+  to?: string;
 }
 
 interface TypingPayload {
@@ -184,13 +186,13 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
       return { error: 'Unauthorized' };
     }
 
-    const { id, orderId, message } = data ?? ({} as any);
+    const { id, orderId, message, to } = data ?? ({} as any);
 
     // Validate message
     if (!isUUID(orderId)) {
       return { error: 'Invalid order' };
     }
-    if (id !== undefined && !isUUID(id)) {
+    if ((id !== undefined && !isUUID(id)) || (to !== undefined && !isUUID(to))) {
       return { error: 'Invalid message' };
     }
     const text = cleanText(message);
@@ -203,7 +205,7 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
 
     try {
       await this.rateLimit.countRequest('chat', userId, 300);
-      const savedMessage = await this.post(orderId, userId, text, id);
+      const savedMessage = await this.post(orderId, userId, text, id, to);
 
       console.log(`💬 Message sent in room ${orderId} by user ${userId}`);
 
@@ -215,13 +217,16 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     } catch (error) {
       console.error('Failed to send message:', error.message);
       // What we refused says why; anything else is our trouble, not words for a phone
-      return { error: error instanceof HttpException ? error.message : 'PinGig could not send your message. Try again in a moment.' };
+      return {
+        error: error instanceof HttpException ? error.message : 'PinGig could not send your message. Try again in a moment.',
+        ...(error instanceof RecipientGone ? { gone: true } : {}),
+      };
     }
   }
 
   /** Saves a message and shows it to whoever has the chat open. */
-  async post(orderId: string, userId: string, text: string, id?: string): Promise<ChatMessage> {
-    const savedMessage = await this.chatService.saveMessage(orderId, userId, text, id);
+  async post(orderId: string, userId: string, text: string, id?: string, to?: string): Promise<ChatMessage> {
+    const savedMessage = await this.chatService.saveMessage(orderId, userId, text, id, to);
     // It is in the chat now: failing to show it live must not say it was not sent, or it gets written twice
     try {
       const readers = await this.chatService.getReaders(savedMessage);

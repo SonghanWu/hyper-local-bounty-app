@@ -21,6 +21,8 @@ export class MailService {
   private readonly driver: 'ses' | 'log';
   private readonly from: string;
   private readonly ses?: SESv2Client;
+  /** Mails that an outage kept back while the database could not take them either. */
+  private unsaved: Array<Omit<UnsentMail, 'id'>> = [];
 
   constructor(
     config: ConfigService,
@@ -44,16 +46,8 @@ export class MailService {
     const since = new Date();
     this.sendPasswordChanged(user, 'The password of your PinGig account was just changed').catch(async (error) => {
       this.logger.error(`Could not mail user ${user.id} about their new password: ${error.message}`);
-      await this.dataSource
-        .getRepository(UnsentMail)
-        .insert({
-          userId: user.id,
-          orderId: null,
-          state: PASSWORD_CHANGED,
-          message: `The password of your PinGig account was changed on ${since.toUTCString()}`,
-          since,
-        })
-        .catch((e) => this.logger.error(`Could not save that mail for user ${user.id}: ${e.message}`));
+      const message = `The password of your PinGig account was changed on ${since.toUTCString()}`;
+      await this.keepForLater({ userId: user.id, orderId: null, state: PASSWORD_CHANGED, message, since });
     });
   }
 
@@ -64,6 +58,20 @@ export class MailService {
       `Hi ${user.name},\n\n${what}, and every other phone was logged out.\n\n` +
         `If this wasn't you, tap "Forgot password?" in the app right away to set a new one, and write to team@pin-gig.com.`,
     );
+  }
+
+  /** For the sweep of OrdersService, which sends it once mail is back. */
+  async keepForLater(mail: Omit<UnsentMail, 'id'>): Promise<void> {
+    try {
+      await this.dataSource.getRepository(UnsentMail).insert(mail);
+    } catch (error) {
+      this.logger.error(`Could not save a mail for user ${mail.userId}: ${error.message}`);
+      this.unsaved.push(mail);
+    }
+  }
+
+  async saveKept(): Promise<void> {
+    for (const mail of this.unsaved.splice(0)) await this.keepForLater(mail);
   }
 
   async send(to: string, subject: string, text: string): Promise<void> {

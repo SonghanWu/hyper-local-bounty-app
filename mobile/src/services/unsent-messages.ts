@@ -6,6 +6,8 @@ interface Unsent {
   id: string;
   orderId: string;
   text: string;
+  /** Whom it was written to. Older versions of the app didn't keep this. */
+  to?: string;
 }
 
 /** What can be read of it: the stored text may be damaged or from another version of the app. */

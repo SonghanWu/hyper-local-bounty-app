@@ -4,7 +4,7 @@ import locationService from './location.service';
 import websocketService from './websocket.service';
 import notificationService from './notification.service';
 import { authApi } from './api';
-import { chatDrafts } from './chat-drafts';
+import { dropDraftsAside, forgetDrafts, setDraftsAside } from './chat-drafts';
 import { unfinishedGig } from './unfinished-gig';
 import { unsentMessages } from './unsent-messages';
 import { loginChanged } from './login';
@@ -24,7 +24,9 @@ export async function clearSession({ expired = false } = {}) {
   await locationService.stopTracking();
   geofencingService.stopAllMonitoring();
   websocketService.disconnect();
-  chatDrafts.clear();
+  if (owner) setDraftsAside(owner);
+  else if (!expired) dropDraftsAside();
+  forgetDrafts();
   interruptedEdits.clear();
   // The login first, so whoever closes the app now stays logged out. A storage
   // that is full or fails must not stop the rest

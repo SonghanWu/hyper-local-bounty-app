@@ -2,6 +2,7 @@ import { Injectable, Logger } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { Expo, ExpoPushMessage, ExpoPushTicket } from 'expo-server-sdk';
 import { In, Repository } from 'typeorm';
+import { atMost } from '../common/at-most';
 import { MailService } from '../mail/mail.service';
 import { RedisService } from '../redis/redis.service';
 import { User } from '../users/user.entity';
@@ -12,6 +13,7 @@ const WAITING = 'push:receipts';
 const READY_AFTER_MS = 15 * 60 * 1000;
 const GONE_AFTER_MS = 23 * 60 * 60 * 1000;
 const AT_ONCE = 300;
+const REDIS_WAIT_MS = 1000;
 
 /**
  * Expo's first answer only says that it took a push. Whether Apple or Google
@@ -35,10 +37,12 @@ export class PushReceiptsService {
       ticket?.status === 'ok' && ticket.id ? [{ score: Date.now(), value: `${ticket.id} ${messages[i].to}` }] : [],
     );
     if (!members.length) return;
+    const failed = (error: Error) => this.logger.warn(`Push receipts will not be read: ${error.message}`);
     try {
-      await this.redisService.getClient().zAdd(WAITING, members);
+      // Redis can take a command and never answer
+      await atMost(REDIS_WAIT_MS, this.redisService.getClient().zAdd(WAITING, members), failed);
     } catch (error) {
-      this.logger.warn(`Push receipts will not be read: ${error.message}`);
+      failed(error);
     }
   }
 

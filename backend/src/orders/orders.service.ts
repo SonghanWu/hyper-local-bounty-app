@@ -28,6 +28,7 @@ import { ModerationService } from '../moderation/moderation.service';
 import { MAX_SHIFT_METERS, PUBLIC_SPOT_SQL, publicSpot } from './public-spot';
 import { SafetyService, BLOCKED_USER_IDS_SQL } from '../safety/safety.service';
 import { UsersService } from '../users/users.service';
+import { RedisService } from '../redis/redis.service';
 import { MailService, PASSWORD_CHANGED } from '../mail/mail.service';
 import { isRefusal, PaymentIssue, PaymentsService } from '../payments/payments.service';
 import { ChatMessage } from '../chat/chat-message.entity';
@@ -66,9 +67,17 @@ const DISPUTE_REMINDER_MS = 3 * 24 * 60 * 60 * 1000;
 const MAIL_AGAIN_MS = 24 * 60 * 60 * 1000;
 /** Of the 25 seconds that main.ts gives everything. */
 const STOP_WAIT_MS = 10_000;
+/** A payday that is running when the server is told to stop goes on this long. */
+const PAYOUTS_WHILE_STOPPING_MS = 5_000;
 /** For everything that keeps failing: a reminder to the team this often. */
 const REMIND_TEAM = '7 days';
+const PAYOUT_RETURNED = 'Your PinGig payout was returned';
+const PAYOUT_NOT_SENT = 'Your PinGig payout could not be sent';
 const NOT_AVAILABLE = 'This gig is no longer available';
+/** Which helper the requester's gig page last showed, for apps that don't say so when they confirm. */
+const shownHelperKey = (orderId: string) => `gig:shown-helper:${orderId}`;
+const SHOWN_HELPER_SECONDS = 90 * 24 * 60 * 60;
+const REDIS_WAIT_MS = 1000;
 /** Between two pieces of news in unsentTeamMail. */
 const NEXT_NEWS = '\n\n=====\n\n';
 const CANCEL_SWEEP_MS = numberSetting('CANCEL_SWEEP_SECONDS', 600, { min: 1 }) * 1000;
@@ -122,11 +131,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /** The dispute this server is asking the model about. */
   private reviewing: { id: string; aiClaimedAt: Date } | null = null;
   private isStopping = false;
-  /** Mails that an outage kept back while the database could not take them either. */
-  private unsaved: Array<Omit<UnsentMail, 'id'>> = [];
+  /** When a shutdown has gone on so long that a new payout might be cut off halfway. */
+  private noPayoutsFrom = Infinity;
   /** The next sweep goes on after it, so that nobody waits behind addresses that are always refused. */
   private lastMailTried = 0;
-  /** Helpers being told of a payout right now. */
+  /** Pushes and payout news on their way, waited for before the process leaves. */
   private readonly telling = new Set<Promise<void>>();
   /** Month (YYYY-MM) whose helper payouts this server finished without errors. */
   private payoutsDoneFor: string | null = null;
@@ -145,6 +154,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     private paymentsService: PaymentsService,
     private usersService: UsersService,
     private mailService: MailService,
+    private redisService: RedisService,
   ) {
     // A Stripe-paid order becomes visible only once the payment succeeds,
     // so that is when nearby helpers get notified.
@@ -167,14 +177,18 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         `Late payment not refunded for order ${orderId}`,
         `The requester's card was charged after they had cancelled, and Stripe refuses the refund: ${error.message}\n\nStripe repeats the event for a few days, and PinGig tries again each time. If it is still not refunded after that, refund it in the Stripe dashboard.`,
       );
-    this.paymentsService.onPayoutSent = (helper, cents, key) => {
-      const telling = this.tellOfPayout(helper, cents, key);
-      this.telling.add(telling);
-      const done = () => void this.telling.delete(telling);
-      telling.then(done, done);
-      return telling;
-    };
+    this.paymentsService.onPayoutSent = (helper, cents, key) =>
+      this.waitForBeforeLeaving(this.tellOfPayout(helper, cents, key));
     this.paymentsService.onPayoutReturned = (account, payout) => this.handlePayoutReturned(account, payout);
+    this.paymentsService.onPayoutsOff = (helper, cents, month) => this.tellOfPayoutsOff(helper, cents, month);
+    this.paymentsService.onAccountGone = (helper, account, found) => this.tellOfGoneAccount(helper, account, found);
+  }
+
+  private waitForBeforeLeaving(telling: Promise<void>): Promise<void> {
+    this.telling.add(telling);
+    const done = () => void this.telling.delete(telling);
+    telling.then(done, done);
+    return telling;
   }
 
   onApplicationBootstrap() {
@@ -368,8 +382,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       this.payoutsDoneFor = month;
       return;
     }
-    const { paid, failed, errors } = await this.paymentsService.payOutHelpers(now);
+    const isTooLate = () => Date.now() >= this.noPayoutsFrom;
+    const { paid, failed, errors } = await this.paymentsService.payOutHelpers(now, isTooLate);
     if (paid || failed) this.logger.log(`Monthly payouts ${month}: ${paid} paid, ${failed} failed`);
+    // Cut short: the next server starts the month over
+    if (isTooLate()) return;
     let told = false;
     if (failed) {
       try {
@@ -396,6 +413,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   async onModuleDestroy() {
     clearInterval(this.sweepTimer);
     this.isStopping = true;
+    this.noPayoutsFrom = Date.now() + PAYOUTS_WHILE_STOPPING_MS;
     await this.running.get('Order deadlines');
     // Nobody tells them again, so their mails leave before the process does
     await atMost(STOP_WAIT_MS, Promise.allSettled(this.telling));
@@ -661,6 +679,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     if (!order) throw new NotFoundException(NOT_AVAILABLE);
     if (order.requesterId === viewerId) {
       const earlierHelpers = await this.findEarlierHelpers(order);
+      if (order.helperId) await this.noteShownHelper(order.id, order.helperId);
       // lastHelper is for apps from before earlierHelpers
       return Object.assign(order, { earlierHelpers, ...(!order.helperId && { lastHelper: earlierHelpers[0] ?? null }) });
     }
@@ -683,6 +702,24 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       stripeChargeId: undefined,
       stripeTransferId: undefined,
     });
+  }
+
+  private async noteShownHelper(orderId: string, helperId: string): Promise<void> {
+    await this.fromRedis(() =>
+      this.redisService.getClient().set(shownHelperKey(orderId), helperId, { EX: SHOWN_HELPER_SECONDS }),
+    );
+  }
+
+  /** Without Redis, or with a slow one, gigs are shown and confirmed all the same. */
+  private async fromRedis<T>(ask: () => Promise<T>): Promise<T | undefined> {
+    let answer: T | undefined;
+    const failed = (error: Error) => this.logger.warn(`Shown helper not kept: ${error.message}`);
+    try {
+      await atMost(REDIS_WAIT_MS, ask().then((a) => void (answer = a)), failed);
+    } catch (error) {
+      failed(error);
+    }
+    return answer;
   }
 
   /** Who wrote to the requester and then dropped out, latest first, so they can still be blocked. */
@@ -838,6 +875,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   private async confirmAndPay(orderId: string, userId: string, seenHelperId?: string): Promise<Order> {
+    // Older apps don't say who was on the screen, so the server goes by what it last sent there
+    const onScreen =
+      seenHelperId ?? (await this.fromRedis(() => this.redisService.getClient().get(shownHelperKey(orderId))));
     // Lock the order row so two concurrent "complete" requests cannot both
     // pay the helper, and do the payment and the status change in ONE DB
     // transaction so money never moves without the order being COMPLETED.
@@ -860,8 +900,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         );
       }
 
-      // The helper dropped out and another took it while the question was up. Older apps don't say
-      if (seenHelperId !== undefined && seenHelperId !== order.helperId) {
+      // The helper dropped out and another took it while the question was up
+      if (onScreen && onScreen !== order.helperId) {
         throw new BadRequestException('Someone else is helping with this gig now. See who it is before you confirm.');
       }
 
@@ -1038,6 +1078,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       order: { doneAt: 'ASC' },
     });
     for (const { id } of due) {
+      // The next server does the rest, rather than be cut off halfway
+      if (this.isStopping) return;
       try {
         const updates: OrderUpdate[] = [];
         await surely(this.dataSource, async (manager) => {
@@ -1310,7 +1352,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             );
           }
           if (order.paymentStatus === OrderPaymentStatus.PAID_OUT) {
-            order.returnedAt = new Date();
+            // Their Wallet shows it now, so their open screens have to hear of it
+            if (!order.returnedAt) {
+              const what = partOf ? `${partOf} you paid` : 'your payment';
+              tell(order.requesterId, 'REFUNDED', `Your bank returned ${what} for "${order.title}" to you.`);
+            }
+            order.returnedAt ??= new Date();
             if (order.stripeTransferReversalId) {
               tell(
                 order.helperId,
@@ -1337,6 +1384,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             mail = order.stripeTransferReversalId
               ? "The payment was refunded in Stripe while the helper's share was taken back. Decide whether to pay the helper for work already done."
               : 'The payment was refunded in Stripe although the helper was already paid.';
+            // Also so that their open screens show it
+            tell(order.requesterId, 'REFUNDED', `Your payment for "${order.title}" has been refunded.`);
           }
           break;
         case 'partly_refunded':
@@ -1445,7 +1494,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
   async retryTeamMails(): Promise<void> {
     const orders = await this.ordersRepository.find({ where: { unsentTeamMail: Not(IsNull()) }, order: { id: 'ASC' }, take: 20 });
-    for (const { id } of orders) await this.sendUnsentTeamMail(id);
+    for (const { id } of orders) {
+      if (this.isStopping) return;
+      await this.sendUnsentTeamMail(id);
+    }
   }
 
   /**
@@ -1485,13 +1537,79 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       helper.email &&
         this.mailPayout(helper, message).catch(async (error) => {
           this.logger.error(`Payout email failed for user ${helper.id}: ${error.message}`);
-          await this.keepForLater({ userId: helper.id, orderId: null, state: null, message, since: new Date() });
+          await this.mailService.keepForLater({ userId: helper.id, orderId: null, state: null, message, since: new Date() });
         }),
     ]);
   }
 
-  private mailPayout({ email, name }: User, message: string): Promise<void> {
-    return this.mailService.send(email, 'Your PinGig payout is on its way', `Hi ${name},\n\n${message}`);
+  private mailPayout({ email, name }: User, message: string, subject = 'Your PinGig payout is on its way'): Promise<void> {
+    return this.mailService.send(email, subject, `Hi ${name},\n\n${message}`);
+  }
+
+  /** Once a month, for the team and the helper. Throws while the team can't be told, to be tried again. */
+  private async tellOfPayoutsOff(helper: User, cents: number, month: string): Promise<void> {
+    const amount = `$${(cents / 100).toFixed(2)}`;
+    const isNews = await this.dataSource.transaction(async (manager) => {
+      const claimed = await manager.query(
+        `INSERT INTO team_notices (key) VALUES ($1) ON CONFLICT DO NOTHING RETURNING key`,
+        [`payouts off ${helper.stripeAccountId} ${month}`],
+      );
+      if (!claimed.length) return false;
+      const who = helper.deletedAt ? 'Deleted account' : `${helper.name} <${helper.email}>`;
+      await this.tellTeam(
+        'A helper cannot be paid out',
+        `${amount} is due for ${month}, but Stripe has switched off payouts for this account. The money stays in their Stripe balance.\n\n${who}\nStripe account: ${helper.stripeAccountId}`,
+      );
+      return true;
+    });
+    if (!isNews || helper.deletedAt) return;
+    const message =
+      `Your payout of ${amount} could not be sent, because Stripe has paused payouts to your bank. ` +
+      'The money is safe in your PinGig balance. Open Wallet to see what Stripe needs from you; we try again on the 1st of next month.';
+    const mail =
+      helper.email &&
+      this.mailPayout(helper, message, PAYOUT_NOT_SENT).catch(async (error) => {
+        this.logger.error(`Payout email failed for user ${helper.id}: ${error.message}`);
+        await this.mailService.keepForLater({ userId: helper.id, orderId: null, state: PAYOUT_NOT_SENT, message, since: new Date() });
+      });
+    const push = this.notificationsService
+      .sendToUser(helper.id, 'Payout not sent', message, { type: 'PAYOUTS_OFF' })
+      .catch((error) => this.logger.error(`Payout push failed: ${error.message}`));
+    await atMost(NEWS_WAIT_MS, Promise.all([push, mail]));
+  }
+
+  /**
+   * Once per account, for the team, and for the helper unless they are setting up
+   * payouts right now. Throws while the team can't be told, to be tried again.
+   */
+  private async tellOfGoneAccount(helper: User, account: string, found: 'at payday' | 'at setup'): Promise<void> {
+    const isNews = await this.dataSource.transaction(async (manager) => {
+      const claimed = await manager.query(
+        `INSERT INTO team_notices (key) VALUES ($1) ON CONFLICT DO NOTHING RETURNING key`,
+        [`account gone ${account}`],
+      );
+      if (!claimed.length) return false;
+      const who = helper.deletedAt ? 'Deleted account' : `${helper.name} <${helper.email}>`;
+      await this.tellTeam(
+        "A helper's Stripe account is gone",
+        `Stripe no longer knows this account, or no longer lets PinGig use it. The helper has to set up payouts again. Check in the Stripe dashboard whether money was left on the old account.\n\nHelper: ${who}\nOld Stripe account: ${account}`,
+      );
+      return true;
+    });
+    if (!isNews || found === 'at setup' || helper.deletedAt) return;
+    const message =
+      'Your payout account at Stripe can no longer be used. Open Wallet and set up payouts again. ' +
+      'Payments for gigs that are still waiting go to the new account. Questions: team@pin-gig.com.';
+    const mail =
+      helper.email &&
+      this.mailPayout(helper, message, PAYOUT_NOT_SENT).catch(async (error) => {
+        this.logger.error(`Payout email failed for user ${helper.id}: ${error.message}`);
+        await this.mailService.keepForLater({ userId: helper.id, orderId: null, state: PAYOUT_NOT_SENT, message, since: new Date() });
+      });
+    const push = this.notificationsService
+      .sendToUser(helper.id, 'Set up payouts again', message, { type: 'PAYOUTS_OFF' })
+      .catch((error) => this.logger.error(`Payout push failed: ${error.message}`));
+    await atMost(NEWS_WAIT_MS, Promise.all([push, mail]));
   }
 
   private async tellOfReturnedPayout(helper: User, amount: string, payoutId: string): Promise<void> {
@@ -1500,6 +1618,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       'Open Wallet and check your bank details; we pay it out again on the 1st of next month.';
     let told = false;
     let gaveUp = false;
+    let mailFailed = false;
     const heard = async () => {
       told = true;
       // Slower than Stripe waits, so its next try must find that they know
@@ -1511,11 +1630,19 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       .catch((error) => this.logger.error(`Payout push failed: ${error.message}`));
     const mail =
       helper.email &&
-      this.mailService
-        .send(helper.email, 'Your PinGig payout was returned', `Hi ${helper.name},\n\n${message}`)
+      this.mailPayout(helper, message, PAYOUT_RETURNED)
         .then(heard)
-        .catch((error) => this.logger.error(`Payout email failed: ${error.message}`));
-    await atMost(RETURNED_PAYOUT_WAIT_MS, Promise.all([push, mail]));
+        .catch((error) => {
+          mailFailed = true;
+          this.logger.error(`Payout email failed: ${error.message}`);
+        });
+    // Only if the push got through: otherwise Stripe's next try mails it
+    const both = Promise.all([push, mail]).then(async () => {
+      if (told && mailFailed) {
+        await this.mailService.keepForLater({ userId: helper.id, orderId: null, state: PAYOUT_RETURNED, message, since: new Date() });
+      }
+    });
+    await atMost(RETURNED_PAYOUT_WAIT_MS, both);
     gaveUp = !told;
     // Fails the webhook, so Stripe sends it again
     if (!told) throw new ConflictException('The helper could not be told yet');
@@ -1931,6 +2058,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       order: { cancelRequestedAt: 'ASC' },
     });
     for (const { id } of due) {
+      // The next server does the rest, rather than be cut off halfway
+      if (this.isStopping) return;
       try {
         const updates: OrderUpdate[] = [];
         await surely(this.dataSource, async (manager) => {
@@ -2020,7 +2149,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         orderId: update.payload.orderId,
       })
       .catch((error) => this.logger.error(`Order update push failed: ${error.message}`));
-    await Promise.all([push, mail]);
+    await this.waitForBeforeLeaving(Promise.all([push, mail]).then(() => undefined));
   }
 
   private async mailUpdate(update: OrderUpdate): Promise<void> {
@@ -2028,7 +2157,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     const { to: userId, payload: { orderId, message } } = update;
     await this.mailOrderUpdate(userId, message).catch(async (error) => {
       this.logger.error(`Order update email failed for user ${userId}: ${error.message}`);
-      await this.keepForLater({ userId, orderId, state: await state, message, since: new Date() });
+      await this.mailService.keepForLater({ userId, orderId, state: await state, message, since: new Date() });
     });
   }
 
@@ -2049,18 +2178,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return JSON.stringify([o.status, unpaid, o.helperId, o.doneAt, o.disputedAt, o.cancelRequestedAt, o.cancelDeclinedAt, o.chargebackAt, o.refundFailedAt]);
   }
 
-  private async keepForLater(mail: Omit<UnsentMail, 'id'>): Promise<void> {
-    try {
-      await this.dataSource.getRepository(UnsentMail).insert(mail);
-    } catch (error) {
-      this.logger.error(`Could not save a mail for user ${mail.userId}: ${error.message}`);
-      this.unsaved.push(mail);
-    }
-  }
-
   /** Tried again after an outage, by whichever server gets there, also one started since. */
   private async retryMails(): Promise<void> {
-    for (const mail of this.unsaved.splice(0)) await this.keepForLater(mail);
+    await this.mailService.saveKept();
     // Too late to matter, also while mail is still down
     await this.dataSource.query(
       `DELETE FROM unsent_mails WHERE id IN (SELECT id FROM unsent_mails WHERE since < $1 FOR UPDATE SKIP LOCKED)`,
@@ -2068,7 +2188,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     );
     // One address that is always refused must not hold up the others, but if mail is down they all fail
     let isFromTheStart = !this.lastMailTried;
-    for (let failures = 0; failures < 3; ) {
+    for (let failures = 0; failures < 3 && !this.isStopping; ) {
       const next = await this.sendNextUnsentMail(this.lastMailTried);
       this.lastMailTried = next?.id ?? 0;
       if (!next && isFromTheStart) return;
@@ -2103,7 +2223,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     const user = await this.usersService.findById(userId);
     if (!user?.email) return;
     if (state === PASSWORD_CHANGED) return this.mailService.sendPasswordChanged(user, message);
-    if (!orderId) return this.mailPayout(user, message);
+    // For payouts, the state is the subject where it is not "on its way"
+    if (!orderId) return this.mailPayout(user, message, state ?? undefined);
     // Without a state (the database was out too) a mail that may be old news beats none
     if (state !== null && (await this.stateOf(orderId)) !== state) return;
     const hours = Math.round((Date.now() - since.getTime()) / 3_600_000);

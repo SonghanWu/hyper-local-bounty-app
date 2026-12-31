@@ -128,7 +128,9 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean):
   } catch (e: any) {
     if (paidHere.has(orderId)) return 'paid meanwhile';
     // Stripe's own words are meant for people, those of a failed request aren't
-    showError('Payment failed', e, e.isAxiosError ? undefined : e.message);
+    // Nothing went wrong with their card if there was nothing left to pay
+    const isPaidAlready = e.response?.data?.message?.startsWith?.('This gig is already paid');
+    showError(isPaidAlready ? 'Nothing to pay' : 'Payment failed', e, e.isAxiosError ? undefined : e.message);
     return 'failed';
   }
 }

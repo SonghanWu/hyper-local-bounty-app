@@ -9,6 +9,8 @@ async function talking(requester: Phone, helper: Phone, title: string) {
   await openMyGig(requester, title);
   await requester.tap(`Chat with ${helper.owner}`);
   await helper.tap(`Chat with ${requester.owner}`);
+  // Open on both phones, not only on its way
+  for (const phone of [requester, helper]) await phone.type('Type a message', '');
 }
 
 /** The messages on screen, oldest first. */

@@ -13,6 +13,8 @@ export interface User {
 export interface AuthResponse {
   user: User;
   token: string;
+  /** False after a sign-up whose code could not be mailed. */
+  codeSent?: boolean;
 }
 
 export interface RegisterRequest {

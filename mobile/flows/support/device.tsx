@@ -48,7 +48,7 @@ export interface DeviceState {
   /** Meters. A few thousand when only the approximate location is shared. */
   accuracy: number;
   locationAllowed: boolean;
-  /** How long a fresh GPS fix takes. Indoors, often several seconds. */
+  /** How long a fresh GPS fix takes. Indoors, often several seconds. Infinity: the phone never answers. */
   gpsMs: number;
   /** The same for a rough position, which Wi-Fi can give sooner. Null: no sooner. */
   roughMs: number | null;
@@ -213,6 +213,7 @@ jest.mock('expo-location', () => {
     if (!device.locationAllowed) throw new Error('Location permission is not granted');
     await switchedOn(options);
     const ms = accuracy === 3 ? (device.roughMs ?? device.gpsMs) : device.gpsMs;
+    if (ms === Infinity) await new Promise(() => undefined);
     if (ms) await new Promise((resolve) => setTimeout(resolve, ms));
     return position();
   };
@@ -239,7 +240,9 @@ jest.mock('expo-location', () => {
       status: device.locationAllowed ? 'granted' : 'denied',
     }),
     getCurrentPositionAsync: fix,
+    hasServicesEnabledAsync: async () => device.locationOn,
     getLastKnownPositionAsync: async () =>
+      device.gpsMs === Infinity && !device.lastKnown ? new Promise(() => undefined) :
       device.locationOn &&
       device.locationAllowed &&
       // The app asks for nothing vaguer than 500 m
@@ -251,7 +254,7 @@ jest.mock('expo-location', () => {
     ) => {
       if (device.os === 'android' && device.locationAllowed) await switchedOn(options);
       if (device.watchStartsAfter) await new Promise((resolve) => setTimeout(resolve, device.watchStartsAfter));
-      if (device.locationOn && device.locationAllowed) onLocation(position());
+      if (device.locationOn && device.locationAllowed && device.gpsMs !== Infinity) onLocation(position());
       device.watchers.add(onLocation);
       return { remove: () => void device.watchers.delete(onLocation) };
     },

@@ -35,6 +35,12 @@ export type PaymentIssue = {
 export const isRefusal = (error: any): boolean =>
   error?.type === 'StripeInvalidRequestError' || error?.type === 'StripeCardError';
 
+/**
+ * Stripe's definite answer that there is no account by this id that we can use:
+ * https://docs.stripe.com/error-codes#account-invalid. Lost connections and outages look different.
+ */
+const isGoneAccount = (error: any): boolean => error?.code === 'account_invalid' && error?.statusCode === 403;
+
 const CHARGEBACK_HOLD =
   "The requester's bank is reviewing this payment, so it is on hold. Contact team@pin-gig.com if you need help.";
 
@@ -80,6 +86,10 @@ export class PaymentsService implements OnModuleInit {
   onLateRefund?: (order: Order) => void;
   onLateRefundRefused?: (orderId: string, error: Error) => Promise<void>;
   onPayoutSent?: (helper: User, amountCents: number, key: string) => Promise<void>;
+  /** A helper has money due, but Stripe has switched their payouts off. */
+  onPayoutsOff?: (helper: User, amountCents: number, month: string) => Promise<void>;
+  /** Throwing keeps the old account id, which is otherwise lost. */
+  onAccountGone?: (helper: User, stripeAccountId: string, found: 'at payday' | 'at setup') => Promise<void>;
   onPayoutReturned?: (stripeAccountId: string, payout: { id: string; amount: number }) => Promise<void>;
 
   constructor(
@@ -209,7 +219,17 @@ export class PaymentsService implements OnModuleInit {
       throw new BadRequestException('This gig is already paid. Reopen it to see the update.');
     }
     if (order.paymentIntentId !== pi.id) {
-      await this.dataSource.getRepository(Order).update(order.id, { paymentIntentId: pi.id });
+      // Not if it was cancelled while Stripe made the payment: it must not be charged
+      const { affected } = await this.dataSource
+        .getRepository(Order)
+        .update({ id: order.id, paymentStatus: OrderPaymentStatus.REQUIRES_PAYMENT }, { paymentIntentId: pi.id });
+      if (!affected) {
+        // A second tap gets the same payment, so it may be cancelled, or even paid, already
+        await this.gw.cancelPaymentIntent(pi.id).catch((error) => {
+          if (!isRefusal(error)) throw error;
+        });
+        throw new BadRequestException('This gig is already paid, or was cancelled. Reopen it to see the update.');
+      }
     }
     const ephemeralKey = await this.gw.createEphemeralKey(customerId);
     return {
@@ -310,7 +330,7 @@ export class PaymentsService implements OnModuleInit {
     const helper = await repo.findOne({ where: { id: helperId } });
     if (!helper?.stripeAccountId || helper.stripePayoutsEnabled) return;
     const status = await this.gw.getAccountStatus(helper.stripeAccountId);
-    if (status.payoutsEnabled) await repo.update(helper.id, { stripePayoutsEnabled: true });
+    if (status.payoutsEnabled) await this.savePayoutsEnabled(helper.id, helper.stripeAccountId, true);
   }
 
   async assertCanReceivePayouts(helperId: string, manager: EntityManager) {
@@ -409,7 +429,10 @@ export class PaymentsService implements OnModuleInit {
    * servers: a payout empties the balance, and Stripe is asked first whether
    * there was one this month. Returns how many helpers were paid and how many failed.
    */
-  async payOutHelpers(now = new Date()): Promise<{ paid: number; failed: number; errors: string[] }> {
+  async payOutHelpers(
+    now = new Date(),
+    isTooLate = () => false,
+  ): Promise<{ paid: number; failed: number; errors: string[] }> {
     const errors: string[] = [];
     if (!this.enabled) return { paid: 0, failed: 0, errors };
     const month = now.toISOString().slice(0, 7);
@@ -417,25 +440,48 @@ export class PaymentsService implements OnModuleInit {
       .getRepository(User)
       .createQueryBuilder('u')
       .where('u.stripeAccountId IS NOT NULL')
-      .andWhere('u.stripePayoutsEnabled = true')
+      // Switched off matters only if we ever sent them enough to be due
+      .andWhere(
+        `(u."stripePayoutsEnabled" OR (SELECT COALESCE(SUM(o."rewardAmount"), 0) FROM orders o
+          WHERE o."helperId" = u.id AND o."stripeTransferId" IS NOT NULL)
+          >= CASE WHEN u."deletedAt" IS NULL THEN :due ELSE 0.01 END)`,
+        { due: this.minPayoutCents / 100 },
+      )
       .getMany();
     let paid = 0;
     let failed = 0;
     for (const helper of helpers) {
+      if (isTooLate()) break;
       try {
+        // Money can't be sent for an account that Stripe no longer has
+        if (!helper.stripePayoutsEnabled && !(await this.accountStatus(helper.stripeAccountId))) continue;
         await this.gw.setManualPayouts(helper.stripeAccountId);
         const available = await this.gw.getAvailableBalanceCents(helper.stripeAccountId);
         // Someone who deleted their account can't earn the rest of the minimum
         if (available < (helper.deletedAt ? 1 : this.minPayoutCents)) continue;
+        if (!helper.stripePayoutsEnabled && !(await this.payoutsOn(helper))) {
+          await this.onPayoutsOff?.(helper, available, month);
+          continue;
+        }
         const key = `monthly-${helper.stripeAccountId}-${month}`;
         // Paid earlier today, and earned more since: that waits for next month
         if (await this.gw.hasPayout(helper.stripeAccountId, key)) continue;
         // Stripe repeats its first answer to a key, a refusal too, so a later try needs a new one
         const sent = `${key}-${now.getUTCDate()}-${now.getUTCHours()}-${available}`;
+        // The last moment to leave it to the next server
+        if (isTooLate()) break;
+        let off = false;
         await this.gw.createPayout(helper.stripeAccountId, available, sent).catch(async (error) => {
           // Made, with the answer lost: the next run would find nothing to pay, and nobody would tell them
-          if (!(await this.gw.hasPayout(helper.stripeAccountId, sent).catch(() => false))) throw error;
+          if (await this.gw.hasPayout(helper.stripeAccountId, sent).catch(() => false)) return;
+          // Switched off without our having heard of it
+          off = error.code === 'payouts_not_allowed' && !(await this.payoutsOn(helper));
+          if (!off) throw error;
         });
+        if (off) {
+          await this.onPayoutsOff?.(helper, available, month);
+          continue;
+        }
         paid += 1;
         if (!helper.deletedAt) {
           this.onPayoutSent?.(helper, available, key).catch((error) =>
@@ -443,9 +489,21 @@ export class PaymentsService implements OnModuleInit {
           );
         }
         this.logger.log(`Monthly payout of $${(available / 100).toFixed(2)} to helper ${helper.id}`);
-      } catch (error) {
+      } catch (caught) {
+        let error = caught;
         // Another server is making this very payout right now; if that fails, it counts it
         if (error.code === 'idempotency_key_in_use') continue;
+        // An account that is gone is news once, not a failed payout every month
+        const gone = helper.stripePayoutsEnabled && !(await this.accountStatus(helper.stripeAccountId).catch(() => true));
+        if (gone) {
+          try {
+            await this.onAccountGone?.(helper, helper.stripeAccountId, 'at payday');
+            await this.savePayoutsEnabled(helper.id, helper.stripeAccountId, false);
+            continue;
+          } catch (untold) {
+            error = untold;
+          }
+        }
         failed += 1;
         const who = helper.deletedAt ? 'Deleted account' : `${helper.name} <${helper.email}>`;
         errors.push(`${who}, Stripe account ${helper.stripeAccountId}: ${error.message}`);
@@ -455,15 +513,48 @@ export class PaymentsService implements OnModuleInit {
     return { paid, failed, errors };
   }
 
+  /** Asks Stripe how it is now, and remembers it. */
+  private async payoutsOn(helper: User): Promise<boolean> {
+    const { payoutsEnabled } = await this.gw.getAccountStatus(helper.stripeAccountId);
+    if (payoutsEnabled !== helper.stripePayoutsEnabled) {
+      await this.savePayoutsEnabled(helper.id, helper.stripeAccountId, payoutsEnabled);
+    }
+    return payoutsEnabled;
+  }
+
+  /** What Stripe said holds for that account only: they may have a new one by now. */
+  private async savePayoutsEnabled(id: string, stripeAccountId: string, stripePayoutsEnabled: boolean): Promise<void> {
+    await this.dataSource.getRepository(User).update({ id, stripeAccountId }, { stripePayoutsEnabled });
+  }
+
+  /** Null only if Stripe says the account is gone. */
+  private async accountStatus(accountId: string) {
+    try {
+      return await this.gw.getAccountStatus(accountId);
+    } catch (error) {
+      if (!isGoneAccount(error)) throw error;
+      return null;
+    }
+  }
+
   async startOnboarding(user: User): Promise<string> {
-    if (user.stripeAccountId) {
-      await this.gw.setManualPayouts(user.stripeAccountId);
+    let existing = user.stripeAccountId;
+    const status = existing && (await this.accountStatus(existing));
+    if (status) {
+      await this.gw.setManualPayouts(existing);
       // Once everything is filled in, the setup form has nothing left to change
-      const { detailsSubmitted } = await this.gw.getAccountStatus(user.stripeAccountId);
-      if (detailsSubmitted) return this.gw.createDashboardLink(user.stripeAccountId);
+      if (status.detailsSubmitted) return this.gw.createDashboardLink(existing);
+    } else if (existing) {
+      // Earlier transfers are still found by gig, so a new account can't be paid for them twice
+      this.logger.warn(`ACCOUNT_GONE helper=${user.id} account=${existing}`);
+      await this.onAccountGone?.(user, existing, 'at setup');
+      await this.dataSource
+        .getRepository(User)
+        .update({ id: user.id, stripeAccountId: existing }, { stripeAccountId: null, stripePayoutsEnabled: false });
+      existing = null;
     }
     const accountId =
-      user.stripeAccountId ??
+      existing ??
       (await this.createOnce(user.id, 'stripeAccountId', () =>
         this.gw.createExpressAccount(user.email, user.id),
       ));
@@ -471,14 +562,13 @@ export class PaymentsService implements OnModuleInit {
   }
 
   async refreshPayoutStatus(user: User) {
-    if (!user.stripeAccountId) return { connected: false, payoutsEnabled: false, detailsSubmitted: false };
-    const status = await this.gw.getAccountStatus(user.stripeAccountId);
+    const none = { connected: false, payoutsEnabled: false, detailsSubmitted: false };
+    if (!user.stripeAccountId) return none;
+    const status = (await this.accountStatus(user.stripeAccountId)) ?? none;
     if (status.payoutsEnabled !== user.stripePayoutsEnabled) {
-      await this.dataSource
-        .getRepository(User)
-        .update(user.id, { stripePayoutsEnabled: status.payoutsEnabled });
+      await this.savePayoutsEnabled(user.id, user.stripeAccountId, status.payoutsEnabled);
     }
-    return { connected: true, ...status };
+    return { connected: status !== none, ...status };
   }
 
   // ── Webhooks ────────────────────────────────────────────────────────

@@ -25,7 +25,7 @@ const change = (who: User) =>
   h.http('PATCH', '/users/me', { as: who, body: { currentPassword: OLD, newPassword: 'Rainy456day' } });
 
 describe('The mail about a new password', () => {
-  it('is sent once mail is back, and only once', async () => {
+  it.each([false, true])('is sent once mail is back, and only once (database out too: %s)', async (databaseToo) => {
     const dee = await member();
     const arrived: string[] = [];
     let down = true;
@@ -33,8 +33,14 @@ describe('The mail about a new password', () => {
       if (down) throw new Error('mail is down');
       if (to === dee.email) arrived.push(`${subject}\n${text}`);
     });
+    const real = h.db.getRepository.bind(h.db);
+    const out = jest.spyOn(h.db, 'getRepository').mockImplementation((entity: any) => {
+      if (!databaseToo || entity?.name !== 'UnsentMail') return real(entity);
+      return { insert: async () => Promise.reject(new Error('Connection terminated unexpectedly')) } as any;
+    });
     expect((await change(dee)).status).toBe(200);
     await settle();
+    out.mockRestore();
     await sweep(); // still down
     down = false;
     await sweep();
