@@ -275,6 +275,27 @@ look('tapping a coin on the street shows that gig, and the slider the helper\'s 
   await tab.close();
 });
 
+look('every coin on the street stands on something, at any width', async ({ browser, base }) => {
+  const floating = [];
+  for (const width of [390, 768, 1100, 1440, 1920]) {
+    const tab = await open(browser, base, '/', width, []);
+    await tab.addStyleTag({ content: '.pin, .bike { animation: none !important; } .bike { display: none; }' });
+    floating.push(...await tab.evaluate((wide) => {
+      const behind = ['#a9c9ef', '#8fd6b8', '#fff']; // the far houses, the hill and the clouds
+      document.querySelector('.street').scrollIntoView({ block: 'center', behavior: 'instant' });
+      const pins = [...document.querySelectorAll('.pin')].filter((pin) => pin.offsetWidth);
+      return pins.filter((pin) => {
+        const { left, width: across, bottom } = pin.getBoundingClientRect();
+        const under = document.elementFromPoint(left + across / 2, bottom + 3);
+        const fill = under?.closest('[fill]')?.getAttribute('fill');
+        return !under?.closest('.town') || !fill || behind.includes(fill);
+      }).map((pin) => `${pin.dataset.title} at ${wide}px`);
+    }, width));
+    await tab.close();
+  }
+  assert.deepEqual(floating, []);
+});
+
 look('tapping the mail address on the home page says it was copied', async ({ browser, base }) => {
   const tab = await open(browser, base, '/', 390, []);
   await tab.context().grantPermissions(['clipboard-read', 'clipboard-write']);
@@ -291,7 +312,7 @@ function serve() {
     const file = fileFor(new URL(request.url, 'http://site').pathname);
     // Browsers ask for an icon by themselves
     if (!file) return response.writeHead(request.url === '/favicon.ico' ? 204 : 404).end();
-    const type = { '.png': 'image/png', '.css': 'text/css', '.woff2': 'font/woff2' }[path.extname(file)] ?? 'text/html; charset=utf-8';
+    const type = { '.png': 'image/png', '.svg': 'image/svg+xml', '.css': 'text/css', '.woff2': 'font/woff2' }[path.extname(file)] ?? 'text/html; charset=utf-8';
     response.writeHead(200, { 'Content-Type': type }).end(fs.readFileSync(file));
   });
   return new Promise((resolve) => server.listen(0, '127.0.0.1', () => resolve(server)));

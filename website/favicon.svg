@@ -1,0 +1,9 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
+  <!-- The app icon made simple: a pin, a coin, and the hand that holds it. On dark tabs the colors swap. -->
+  <style>.pin{fill:#fff}.line{stroke:#012d50}@media (prefers-color-scheme:dark){.pin{fill:#012d50}.line{stroke:#fff}}</style>
+  <g class="line" fill="none" stroke-width="5.5" stroke-linecap="round" stroke-linejoin="round">
+    <path class="pin" d="M32 59 15.5 38A21 21 0 1 1 48.5 38Z"/>
+    <path d="M20 31.5C23.5 40.5 40.5 40.5 44 31.5"/>
+  </g>
+  <circle cx="32" cy="21.5" r="10" fill="#f9c80e"/>
+</svg>

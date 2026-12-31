@@ -209,8 +209,11 @@ test('pictures, the font and the favicon exist, and sized pictures keep their sh
       if (given) assert.ok(Math.abs(given[1] / given[2] - w / h) < 0.01, `${file}: ${src} is ${w}x${h}`);
       assert.match(tag, /\salt="/, `${file}: ${src} has no alt`);
     }
-    assert.ok(source(file).includes('rel="icon" href="/icon.png"'), `${file} has no favicon`);
+    for (const icon of ['favicon.png', 'favicon.svg']) assert.ok(source(file).includes(`rel="icon" href="/${icon}"`), `${file} has no ${icon}`);
   }
+  // Byte 25 of a PNG is its color type: 6 has transparency, so no white box around the logo
+  for (const icon of ['icon.png', 'favicon.png']) assert.equal(fs.readFileSync(path.join(SITE, icon))[25], 6, `${icon} is not transparent`);
+  assert.ok(fs.statSync(path.join(SITE, 'favicon.svg')).size > 0);
   assert.match(read('website/site.css'), /url\(\/figtree\.woff2\)/);
   assert.ok(fs.statSync(path.join(SITE, 'figtree.woff2')).size > 0);
 });
