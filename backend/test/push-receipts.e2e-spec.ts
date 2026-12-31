@@ -158,6 +158,23 @@ it('while Expo has trouble the receipts wait, but not longer than Expo keeps the
   expect(await waiting()).toBe(0);
 });
 
+it('a receipt that Expo does not have yet is asked for again, and holds up no other', async () => {
+  const [ann, ben] = [await person('Ann'), await person('Ben')];
+  await h.get(PushReceiptsService).expect([{ to: ann.token }], [{ status: 'ok', id: 'late' }]);
+  outcome.set(ann.token, 'DeviceNotRegistered');
+  outcome.set(ben.token, 'DeviceNotRegistered');
+  await push(ben);
+  await read(16);
+  expect(await ben.tokenNow()).toBeNull();
+  expect(await ann.tokenNow()).toBe(ann.token);
+  expect(await waiting()).toBe(1);
+
+  sent.set('late', ann.token);
+  await read(40);
+  expect(await ann.tokenNow()).toBeNull();
+  expect(await waiting()).toBe(0);
+});
+
 it('a busy day’s receipts are all read, 300 at a time', async () => {
   const messages = Array.from({ length: 700 }, (_, i) => ({ to: `ExponentPushToken[${i}]` }));
   const tickets = messages.map(({ to }) => {

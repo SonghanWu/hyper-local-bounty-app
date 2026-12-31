@@ -47,12 +47,10 @@ export class PushReceiptsService {
     await redis.zRemRangeByScore(WAITING, 0, now - GONE_AFTER_MS);
     const faults = new Map<string, string>();
     try {
-      for (;;) {
-        const due = await redis.zRangeByScoreWithScores(WAITING, 0, now - READY_AFTER_MS, {
-          LIMIT: { offset: 0, count: AT_ONCE },
-        });
+      for (let late = 0; ; ) {
+        const due = await redis.zRangeByScore(WAITING, 0, now - READY_AFTER_MS, { LIMIT: { offset: late, count: AT_ONCE } });
         if (!due.length) return;
-        const tokens = new Map(due.map(({ value }) => value.split(' ') as [string, string]));
+        const tokens = new Map(due.map((value) => value.split(' ') as [string, string]));
         // An error leaves them for the next run
         const receipts = await expo.getPushNotificationReceiptsAsync([...tokens.keys()]);
         const gone: string[] = [];
@@ -64,7 +62,10 @@ export class PushReceiptsService {
           else if (reason !== 'MessageRateExceeded') faults.set(reason, receipt.message);
         }
         if (gone.length) await this.usersRepository.update({ expoPushToken: In(gone) }, { expoPushToken: null });
-        await redis.zRem(WAITING, due.map(({ value }) => value));
+        // Expo leaves out what it has no receipt for yet: asked again next time
+        const read = due.filter((value) => receipts[value.split(' ')[0]]);
+        if (read.length) await redis.zRem(WAITING, read);
+        late += due.length - read.length;
       }
     } finally {
       for (const [reason, message] of faults) await this.tellTeam(reason, message);
