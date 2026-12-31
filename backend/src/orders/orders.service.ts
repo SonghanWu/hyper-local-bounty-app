@@ -1815,8 +1815,23 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
       try {
         // Of their own gigs only open ones: someone who took it meanwhile is not asked to cancel
-        await this.cancelOrder(id, userId, { onlyOpen: !helps });
+        const { paymentStatus } = await this.cancelOrder(id, userId, { onlyOpen: !helps });
         (helps ? reopened : removed).push(id);
+        if (!helps && paymentStatus === OrderPaymentStatus.REFUNDED) {
+          // They can't look it up any more. Waited for, as the script exits afterwards
+          await this.notifyOrderUpdate(
+            {
+              to: userId,
+              payload: {
+                orderId: id,
+                title: gig.title,
+                status: 'CANCELLED',
+                message: `Your account was suspended, so "${gig.title}" was cancelled and your payment refunded. It can take a few days to show up on your card.`,
+              },
+            },
+            { email: true },
+          );
+        }
       } catch (error) {
         if (error instanceof ConflictException) taken.push(gig);
         else failed.push(`${id}: ${error.message}`);
@@ -1983,7 +1998,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     await this.mailService.send(
       user.email,
       'News about your PinGig gig',
-      `Hi ${user.name},\n\n${payload.message}\n\n${note}Open the PinGig app and go to My gigs to see it.`,
+      `Hi ${user.name},\n\n${payload.message}\n\n${note}${user.suspendedAt ? 'Questions: team@pin-gig.com.' : 'Open the PinGig app and go to My gigs to see it.'}`,
     );
   }
 
