@@ -87,8 +87,9 @@ export class ChatService {
 
     try {
       const chatMessage = await manager.transaction(async (tx) => {
-        // The gig may have changed since we looked: hold it still while saving. The sender first, as whoever changes both does
-        await tx.findOne(User, { where: { id: senderId }, lock: { mode: 'for_key_share' } });
+        // All of this may have changed since we looked: hold it still while saving. The sender before the gig, as whoever changes both does
+        await this.safetyService.holdBlocks(tx, senderId, otherUserId);
+        const sender = await tx.findOne(User, { where: { id: senderId }, lock: { mode: 'for_key_share' } });
         const now = await tx.findOne(Order, { where: { id: orderId }, lock: { mode: 'pessimistic_read' } });
         if (now.helperId !== order.helperId) {
           if (senderId === order.requesterId) throw new RecipientGone();
@@ -96,6 +97,17 @@ export class ChatService {
         }
         if (now.status === OrderStatus.CANCELLED) {
           throw new BadRequestException('This gig was cancelled, so its chat is closed.');
+        }
+        if (await this.safetyService.isBlockedEitherWay(senderId, otherUserId, tx)) {
+          throw new ForbiddenException('You cannot message this user');
+        }
+        if (sender.suspendedAt) {
+          throw new ForbiddenException('This account is suspended. Questions: team@pin-gig.com.');
+        }
+        // After the gig: paying out locks the gig first, then the helper
+        const reader = await tx.findOne(User, { where: { id: otherUserId }, lock: { mode: 'for_key_share' } });
+        if (reader.deletedAt) {
+          throw new BadRequestException("They deleted their account, so they can't get messages any more.");
         }
         // An id of null would be written as such
         const created = tx.create(ChatMessage, { id: id ?? undefined, orderId, senderId, message });
