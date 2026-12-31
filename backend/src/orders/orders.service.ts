@@ -121,6 +121,8 @@ interface OrderUpdate {
   payload: { orderId: string; title: string; status: string; message: string };
   /** On a locked screen, if the message is not for everyone's eyes. */
   push?: string;
+  /** Held in unsent_mails, for news that is mailed too (see holdUpdateMail). */
+  mail?: number;
 }
 
 /** A gig that was taken for longer than this is announced again when its helper leaves. */
@@ -332,8 +334,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       return;
     }
     const appeal = 'If you think this is wrong, email team@pin-gig.com within 7 days.';
-    await this.resolveDispute(order.id, ruling.decision as 'refund' | 'payout', ruling.reason, appeal);
-    await this.queueTeamMail(this.dataSource.manager, order.id, `Dispute settled automatically\n\n${summary}`);
+    await this.resolveDispute(order.id, ruling.decision as 'refund' | 'payout', ruling.reason, appeal, `Dispute settled automatically\n\n${summary}`);
     await this.sendUnsentTeamMail(order.id);
   }
 
@@ -478,6 +479,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       // hidden from helpers until Stripe confirms it (see PaymentsService).
       this.paymentsService.assertRewardAllowed(createOrderDto.rewardAmount);
       let isNew = true;
+      let approval: OrderUpdate | null = null;
       const order = await surely(this.dataSource, async (manager) => {
         await this.usersService.lockActiveUser(manager, userId);
         const earlier = await this.findEarlierTry(manager, userId, createOrderDto.id);
@@ -486,7 +488,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           return earlier;
         }
         await agent?.assertAllowed(manager);
-        return manager.save(
+        const draft = await manager.save(
           Order,
           manager.create(Order, {
             ...createOrderDto,
@@ -497,21 +499,21 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             agentKeyId: agent?.keyId,
           }),
         );
-      });
-      if (agent && isNew) {
-        void this.notifyOrderUpdate(
-          {
+        if (agent) {
+          approval = {
             to: userId,
             payload: {
-              orderId: order.id,
-              title: order.title,
+              orderId: draft.id,
+              title: draft.title,
               status: 'NEEDS_APPROVAL',
-              message: `Your AI agent "${agent.name}" wants to post "${order.title}" for $${Number(order.rewardAmount).toFixed(2)}. Check it and pay to approve it, or cancel it. Nobody sees it until you pay.`,
+              message: `Your AI agent "${agent.name}" wants to post "${draft.title}" for $${Number(draft.rewardAmount).toFixed(2)}. Check it and pay to approve it, or cancel it. Nobody sees it until you pay.`,
             },
-          },
-          { email: true },
-        );
-      }
+          };
+          await this.holdUpdateMail(manager, approval);
+        }
+        return draft;
+      });
+      if (isNew) void this.notifyOrderUpdate(approval);
       return order;
     }
 
@@ -879,7 +881,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return order;
   }
 
-  private async confirmAndPay(orderId: string, userId: string, seenHelperId?: string): Promise<Order> {
+  private async confirmAndPay(
+    orderId: string,
+    userId: string,
+    seenHelperId?: string,
+    also?: (manager: EntityManager) => Promise<void>,
+  ): Promise<Order> {
     // Older apps don't say who was on the screen, so the server goes by what it last sent there
     const onScreen =
       seenHelperId ?? (await this.fromRedis(() => this.redisService.getClient().get(shownHelperKey(orderId))));
@@ -911,6 +918,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
 
       await this.payHelper(manager, order);
+      await also?.(manager);
     }).catch((error) => this.tellIfHelperCannotBePaid(error));
 
     return this.findOrderById(orderId);
@@ -1003,9 +1011,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           message: `Your helper finished "${order.title}". Confirm it or report a problem within 72 hours, or the helper is paid automatically.`,
         },
       };
+      await this.holdUpdateMail(manager, notify);
     });
     await this.orSavedAnyway(work, { id: orderId, helperId, doneAt });
-    this.notifyOrderUpdate(notify, { email: true });
+    this.notifyOrderUpdate(notify);
     return this.findOrderById(orderId);
   }
 
@@ -1060,8 +1069,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           message: `The requester reported a problem with "${order.title}", so payment is on hold. ${explain}; PinGig then reviews both sides and decides.`,
         },
       };
+      await this.holdUpdateMail(manager, notify);
     });
-    this.notifyOrderUpdate(notify, { email: true });
+    this.notifyOrderUpdate(notify);
     return this.findOrderById(orderId);
   }
 
@@ -1161,9 +1171,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             tell('COMPLETED', `The bank decided for us: your payment for "${order.title}" is back in your balance.`);
             news = 'The helper can be paid again, and was.';
           }
+          for (const update of updates) await this.holdUpdateMail(manager, update);
           await this.queueTeamMail(manager, id, `${news}\n\nOrder: ${id} ("${order.title}")\n${await this.people(order, manager)}`);
         }).catch((error) => this.tellIfHelperCannotBePaid(error));
-        updates.forEach((update) => this.notifyOrderUpdate(update, { email: true }));
+        updates.forEach((update) => this.notifyOrderUpdate(update));
         await this.sendUnsentTeamMail(id);
       } catch (error) {
         this.logger.error(`Paying the helper of order ${id} again failed, will retry: ${error.message}`);
@@ -1205,7 +1216,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     let found: Order | null = null;
     let lateWin = false;
     let cannotRepay: HelperCannotBePaid | null = null;
-    await surely(this.dataSource, async (manager) => {
+    const apply = async (manager: EntityManager) => {
       const order = await manager
         .createQueryBuilder(Order, 'o')
         .setLock('pessimistic_write')
@@ -1523,6 +1534,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         order.unsentTeamMail = [order.unsentTeamMail, news].filter(Boolean).join(NEXT_NEWS);
       }
       await manager.save(Order, order);
+    };
+    await surely(this.dataSource, async (manager) => {
+      await apply(manager);
+      // Also where apply returned early after it had something to tell
+      for (const update of updates) await this.holdUpdateMail(manager, update);
     });
     if (!found) {
       this.logger.warn(`Payment issue ${kind} for unknown payment ${paymentIntentId}`);
@@ -1535,7 +1551,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         `A chargeback for "${found.title}" ($${found.rewardAmount}) that was lost earlier is now marked as won in Stripe, so PinGig may have the money back. The app changes nothing by itself. Look at the payment in the Stripe dashboard and decide whether to pay the helper for work already done.\n\nStripe payment: ${paymentIntentId}`,
       );
     }
-    updates.forEach((update) => this.notifyOrderUpdate(update, { email: true }));
+    updates.forEach((update) => this.notifyOrderUpdate(update));
     if (cannotRepay) await this.paymentsService.tellCannotBePaid(cannotRepay);
     if (mail) {
       this.logger.warn(`PAYMENT_ISSUE ${kind} order=${found.id}`);
@@ -1649,10 +1665,13 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       return { mail: await this.holdPayoutMail(manager, helper, message, null) };
     });
     if (!news) return;
-    await Promise.all([
-      this.notificationsService.sendToUser(helper.id, 'Payout sent', message, { type: 'PAYOUT_SENT' }),
-      news.mail && this.sendHeld(news.mail),
-    ]);
+    // Not waited for: the payday only waits for the note above
+    void beforeLeaving(
+      Promise.all([
+        this.notificationsService.sendToUser(helper.id, 'Payout sent', message, { type: 'PAYOUT_SENT' }),
+        news.mail && this.sendHeld(news.mail),
+      ]),
+    ).catch((error) => this.logger.error(`Payout push failed: ${error.message}`));
   }
 
   private mailPayout({ email, name }: User, message: string, subject = 'Your PinGig payout is on its way'): Promise<void> {
@@ -1904,7 +1923,13 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   async cancelOrder(
     orderId: string,
     userId: string,
-    { onlyUnpaid = false, onlyOpen = false, expected = undefined as CancelOutcome | undefined } = {},
+    {
+      onlyUnpaid = false,
+      onlyOpen = false,
+      expected = undefined as CancelOutcome | undefined,
+      /** News for a requester who is not the one cancelling, if money goes back to them. */
+      ifRefunded = undefined as OrderUpdate | undefined,
+    } = {},
   ): Promise<Order> {
     let reopened: Order | null = null;
     let notify: OrderUpdate | null = null;
@@ -1988,6 +2013,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             message: `The requester wants to cancel "${order.title}". If you don't respond within 48 hours, it will be cancelled and refunded.`,
           },
         };
+        await this.holdUpdateMail(manager, notify);
       } else if (isRequester || order.cancelRequestedAt || order.disputedAt) {
         // Nobody has accepted, the helper ran out of time, or the helper backs out
         // of a cancellation or dispute (which gives the requester what they asked)
@@ -2045,10 +2071,14 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             message: `Your helper dropped out of "${order.title}". Other people can take it again.`,
           },
         };
+        await this.holdUpdateMail(manager, notify);
+      }
+      if (ifRefunded && order.paymentStatus === OrderPaymentStatus.REFUNDED) {
+        await this.holdUpdateMail(manager, ifRefunded);
       }
     });
 
-    this.notifyOrderUpdate(notify, { email: ['CANCEL_REQUESTED', 'PENDING'].includes(notify?.payload.status) });
+    this.notifyOrderUpdate(notify);
     if (reopened && !reopened.isDemo) {
       this.notifyNearbyHelpers(reopened, userId).catch((error) =>
         this.logger.error(`Could not announce order ${orderId} again: ${error.message}`),
@@ -2096,8 +2126,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           message: `Your helper declined to cancel "${order.title}". ${explain}; PinGig then reviews both sides and decides.`,
         },
       };
+      await this.holdUpdateMail(manager, notify);
     });
-    this.notifyOrderUpdate(notify, { email: notify?.payload.status === 'CANCEL_DECLINED' });
+    this.notifyOrderUpdate(notify);
     return this.findOrderById(orderId);
   }
 
@@ -2123,8 +2154,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       updates = [order.requesterId, order.helperId]
         .filter(Boolean)
         .map((to) => ({ to, payload: { orderId, title: order.title, status: 'CANCELLED', message } }));
+      for (const update of updates) await this.holdUpdateMail(manager, update);
     });
-    await Promise.all(updates.map((update) => this.notifyOrderUpdate(update, { email: true })));
+    await Promise.all(updates.map((update) => this.notifyOrderUpdate(update)));
     return this.findOrderById(orderId);
   }
 
@@ -2153,14 +2185,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         continue;
       }
       try {
-        // Of their own gigs only open ones: someone who took it meanwhile is not asked to cancel
-        const { status, paymentStatus } = await this.cancelOrder(id, userId, { onlyOpen: !helps });
-        // A helper leaving can also end the gig: a cancellation was waiting, or the bank holds the money
-        (status === OrderStatus.CANCELLED ? removed : reopened).push(id);
-        if (!helps && paymentStatus === OrderPaymentStatus.REFUNDED) {
-          // They can't look it up any more. Waited for, as the script exits afterwards
-          await this.notifyOrderUpdate(
-            {
+        // They can't look it up any more
+        const refunded: OrderUpdate | undefined = helps
+          ? undefined
+          : {
               to: userId,
               payload: {
                 orderId: id,
@@ -2168,10 +2196,13 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
                 status: 'CANCELLED',
                 message: `Your account was suspended, so "${gig.title}" was cancelled and your payment refunded. It can take a few days to show up on your card.`,
               },
-            },
-            { email: true },
-          );
-        }
+            };
+        // Of their own gigs only open ones: someone who took it meanwhile is not asked to cancel
+        const { status } = await this.cancelOrder(id, userId, { onlyOpen: !helps, ifRefunded: refunded });
+        // A helper leaving can also end the gig: a cancellation was waiting, or the bank holds the money
+        (status === OrderStatus.CANCELLED ? removed : reopened).push(id);
+        // Waited for, as the script exits afterwards. No mail held: nothing was refunded
+        if (refunded?.mail) await this.notifyOrderUpdate(refunded);
       } catch (error) {
         if (error instanceof ConflictException) taken.push(gig);
         else failed.push(`${id}: ${error.message}`);
@@ -2184,14 +2215,30 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
    * Settle a dispute, by the judge or by hand (scripts/resolve-dispute), and
    * tell both people. Waits for those messages, as the script exits afterwards.
    */
-  async resolveDispute(orderId: string, outcome: 'refund' | 'payout', reason = '', appeal = ''): Promise<Order> {
+  async resolveDispute(orderId: string, outcome: 'refund' | 'payout', reason = '', appeal = '', teamNews = ''): Promise<Order> {
     const order = await this.findOrderById(orderId);
     if (order.status !== OrderStatus.ACCEPTED || !(order.cancelDeclinedAt || order.disputedAt)) {
       throw new BadRequestException('This gig has no open dispute');
     }
+    const ruling = `PinGig reviewed the dispute about "${order.title}" and ${outcome === 'payout' ? 'paid the helper' : 'refunded the requester'}.`;
+    const payload = {
+      orderId,
+      title: order.title,
+      status: outcome === 'payout' ? 'COMPLETED' : 'CANCELLED',
+      message: [ruling, reason, appeal].filter(Boolean).join(' '),
+    };
+    // The reason can repeat what was said in the chat
+    const push = [ruling, appeal].filter(Boolean).join(' ');
+    let updates: OrderUpdate[] = [];
+    /** With the decision, so that no restart loses the news of it. */
+    const note = async (manager: EntityManager) => {
+      updates = [order.requesterId, order.helperId].map((to) => ({ to, payload, push }));
+      for (const update of updates) await this.holdUpdateMail(manager, update);
+      if (teamNews) await this.queueTeamMail(manager, orderId, teamNews);
+    };
     if (outcome === 'payout') {
       // Whoever is on it now: there is no screen here that could show an earlier helper
-      await this.confirmAndPay(orderId, order.requesterId, order.helperId).catch((error) => {
+      await this.confirmAndPay(orderId, order.requesterId, order.helperId, note).catch((error) => {
         if (!(error instanceof HelperCannotBePaid)) throw error;
         // Its own words are for the requester, on whose behalf this pays
         throw new BadRequestException(
@@ -2205,20 +2252,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           throw new BadRequestException('This gig was settled in the meantime');
         }
         await this.refundAndCancel(manager, locked, null);
+        await note(manager);
       });
     }
-    const ruling = `PinGig reviewed the dispute about "${order.title}" and ${outcome === 'payout' ? 'paid the helper' : 'refunded the requester'}.`;
-    const payload = {
-      orderId,
-      title: order.title,
-      status: outcome === 'payout' ? 'COMPLETED' : 'CANCELLED',
-      message: [ruling, reason, appeal].filter(Boolean).join(' '),
-    };
-    // The reason can repeat what was said in the chat
-    const push = [ruling, appeal].filter(Boolean).join(' ');
-    await Promise.all(
-      [order.requesterId, order.helperId].map((to) => this.notifyOrderUpdate({ to, payload, push }, { email: true })),
-    );
+    await Promise.all(updates.map((update) => this.notifyOrderUpdate(update)));
     return this.findOrderById(orderId);
   }
 
@@ -2320,9 +2357,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
    * In-app event plus a push, since the other person may not have the app open.
    * Also emailed when silence has consequences, as push may be turned off.
    */
-  private async notifyOrderUpdate(update: OrderUpdate | null, { email = false } = {}): Promise<void> {
+  private async notifyOrderUpdate(update: OrderUpdate | null): Promise<void> {
     if (!update) return;
-    const mail = email && this.mailUpdate(update);
     this.locationGateway.sendOrderAcceptedNotification(update.to, update.payload);
     const push = this.notificationsService
       .sendToUser(update.to, 'Gig update', update.push ?? update.payload.message, {
@@ -2330,16 +2366,14 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         orderId: update.payload.orderId,
       })
       .catch((error) => this.logger.error(`Order update push failed: ${error.message}`));
-    await beforeLeaving(Promise.all([push, mail]).then(() => undefined));
+    await beforeLeaving(Promise.all([push, update.mail && this.sendHeld(update.mail)]).then(() => undefined));
   }
 
-  private async mailUpdate(update: OrderUpdate): Promise<void> {
-    const state = this.stateOf(update.payload.orderId).catch(() => null);
+  /** Call it after the last change to the gig: the state saved here drops the mail once it is old news. */
+  private async holdUpdateMail(manager: EntityManager, update: OrderUpdate): Promise<void> {
     const { to: userId, payload: { orderId, message } } = update;
-    await this.mailOrderUpdate(userId, message).catch(async (error) => {
-      this.logger.error(`Order update email failed for user ${userId}: ${error.message}`);
-      await this.mailService.keepForLater({ userId, orderId, state: await state, message, since: new Date() });
-    });
+    const state = this.stateFrom(await manager.findOneByOrFail(Order, { id: orderId }));
+    update.mail = await this.holdMail(manager, { userId, orderId, state, message });
   }
 
   private async mailOrderUpdate(to: string, message: string, note = ''): Promise<void> {
