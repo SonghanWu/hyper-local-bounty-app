@@ -83,8 +83,8 @@ test('blocked from the chat in the middle of a gig, then unblocked: the talk car
   await ann.tap('Chat with Ben');
   await ann.sees('On the ladder');
   expect(ann.reads('Can you pass the cloth?')).toBe(false);
-  await chat(ann, 'Go away');
-  await ann.answer('Message not sent');
+  // Opened since the block: it says so instead of refusing after the fact
+  await ann.sees('No message can be sent in this chat.');
   await ann.goBack();
 
   await ann.goBack();

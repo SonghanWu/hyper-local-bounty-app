@@ -396,14 +396,14 @@ test('the same two people, a gig each way: two separate chats, and a block from 
 
   for (const title of ['Walk the dog', 'Put up a shelf']) {
     await openChat(ben, title, ann, title === 'Walk the dog' ? 'Helping' : 'Posted');
-    await chat(ben, `still on ${title}?`);
-    await ben.answer('Message not sent');
-    expect(typed(ben)).toBe(`still on ${title}?`);
+    await ben.sees('No message can be sent in this chat.');
   }
+  // Words typed before are still there
   await openChat(ann, 'Walk the dog', ben);
   expect(typed(ann)).toBe('dog draft');
   await ann.tap('send');
   await ann.answer('Message not sent');
+  expect(typed(ann)).toBe('dog draft');
   expect(ben.reads('dog draft')).toBe(false);
   await announced(ben, 1);
   await announced(ann, 1);

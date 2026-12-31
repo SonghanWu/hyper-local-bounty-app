@@ -19,10 +19,16 @@ export const justSentOne = (error: any): boolean =>
  * If the server refused because the email isn't verified, offer the code
  * screen (people can skip it at sign-up). Returns false for other errors.
  */
-export function handleEmailNotVerified(error: any, navigation: Navigation, elsewhere?: Elsewhere): boolean {
+export function handleEmailNotVerified(
+  error: any,
+  navigation: Navigation,
+  elsewhere?: Elsewhere,
+  // What is true of the gig they have left
+  words = { message: 'you can accept it once your email address is verified.', button: 'Open gig' },
+): boolean {
   if (error.response?.data?.error !== 'EMAIL_NOT_VERIFIED') return false;
   if (elsewhere) {
-    const { message, buttons } = leadBack(elsewhere, 'you can accept it once your email address is verified.');
+    const { message, buttons } = leadBack(elsewhere, words.message, words.button);
     Alert.alert('Verify your email first', message, buttons);
     return true;
   }

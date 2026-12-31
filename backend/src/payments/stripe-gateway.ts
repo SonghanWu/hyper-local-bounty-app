@@ -50,12 +50,15 @@ export interface PaymentGateway {
   createPayout(accountId: string, amountCents: number, idempotencyKey: string): Promise<string>;
   /** Was a payout made whose idempotency key starts like this? */
   hasPayout(accountId: string, keyStart: string): Promise<boolean>;
+  findPayoutCents(accountId: string, keyStart: string): Promise<number | null>;
   createExpressAccount(email: string | null, userId: string): Promise<string>;
   createAccountLink(accountId: string, refreshUrl: string, returnUrl: string): Promise<string>;
   /** The helper's own page at Stripe. Only there can they change their bank once their details are in. */
   createDashboardLink(accountId: string): Promise<string>;
   /** requirementsDue: Stripe is waiting for something that only its setup form takes. */
-  getAccountStatus(accountId: string): Promise<{ payoutsEnabled: boolean; detailsSubmitted: boolean; requirementsDue?: boolean }>;
+  getAccountStatus(
+    accountId: string,
+  ): Promise<{ payoutsEnabled: boolean; detailsSubmitted: boolean; requirementsDue?: boolean; transfersOff?: boolean }>;
   constructWebhookEvent(rawBody: Buffer, signature: string | undefined): Stripe.Event;
 }
 
@@ -210,6 +213,11 @@ export class StripeGateway implements PaymentGateway {
     return data.some((p) => p.metadata?.key?.startsWith(keyStart));
   }
 
+  async findPayoutCents(accountId: string, keyStart: string) {
+    const { data } = await this.stripe.payouts.list({ limit: 20 }, { stripeAccount: accountId });
+    return data.find((p) => p.status !== 'failed' && p.metadata?.key?.startsWith(keyStart))?.amount ?? null;
+  }
+
   async createExpressAccount(email: string | null, userId: string) {
     const a = await this.stripe.accounts.create({
       type: 'express',
@@ -247,7 +255,12 @@ export class StripeGateway implements PaymentGateway {
   async getAccountStatus(accountId: string) {
     const a = await this.stripe.accounts.retrieve(accountId);
     const due = [...(a.requirements?.currently_due ?? []), ...(a.requirements?.past_due ?? [])];
-    return { payoutsEnabled: !!a.payouts_enabled, detailsSubmitted: !!a.details_submitted, requirementsDue: due.length > 0 };
+    return {
+      payoutsEnabled: !!a.payouts_enabled,
+      detailsSubmitted: !!a.details_submitted,
+      requirementsDue: due.length > 0,
+      transfersOff: !!a.capabilities?.transfers && a.capabilities.transfers !== 'active',
+    };
   }
 
   constructWebhookEvent(rawBody: Buffer, signature: string | undefined) {
@@ -272,7 +285,7 @@ export class FakeStripeGateway implements PaymentGateway {
   readonly transfers: Array<{ id: string; amount: number; destination: string; orderId: string; afterReversalId?: string }> = [];
   readonly accounts = new Map<
     string,
-    { payoutsEnabled: boolean; detailsSubmitted?: boolean; requirementsDue?: boolean; manualPayouts?: boolean }
+    { payoutsEnabled: boolean; detailsSubmitted?: boolean; requirementsDue?: boolean; transfersOff?: boolean; manualPayouts?: boolean }
   >();
   readonly reversals: Array<{ id: string; transferId: string; orderId: string }> = [];
   readonly payouts: Array<{ accountId: string; amount: number; key: string }> = [];
@@ -387,6 +400,9 @@ export class FakeStripeGateway implements PaymentGateway {
   async hasPayout(accountId: string, keyStart: string) {
     return this.payouts.some((p) => p.accountId === accountId && p.key.startsWith(keyStart));
   }
+  async findPayoutCents(accountId: string, keyStart: string) {
+    return this.payouts.find((p) => p.accountId === accountId && p.key.startsWith(keyStart))?.amount ?? null;
+  }
   async createExpressAccount() {
     const id = `acct_fake_${randomUUID().slice(0, 8)}`;
     this.accounts.set(id, { payoutsEnabled: false, manualPayouts: true });
@@ -406,6 +422,7 @@ export class FakeStripeGateway implements PaymentGateway {
       // Stripe only pays out to accounts whose details are in
       detailsSubmitted: !!(a?.detailsSubmitted || a?.payoutsEnabled),
       requirementsDue: !!a?.requirementsDue,
+      transfersOff: !!a?.transfersOff,
     };
   }
   constructWebhookEvent(rawBody: Buffer) {
@@ -413,7 +430,7 @@ export class FakeStripeGateway implements PaymentGateway {
     const event = JSON.parse(rawBody.toString('utf8'));
     // They stand for something that happened at Stripe, so the answers given here must agree with them
     const at = event.created ?? Date.now() / 1000;
-    const { id, payment_intent, refunded, payouts_enabled, requirements } = event.data?.object ?? {};
+    const { id, payment_intent, refunded, payouts_enabled, requirements, capabilities } = event.data?.object ?? {};
     if (event.type === 'charge.refunded' && refunded) this.hear(payment_intent, at, true);
     if (event.type === 'refund.failed') this.hear(payment_intent, at, false);
     if (event.type === 'account.application.deauthorized') this.goneAccounts.add(event.account);
@@ -425,6 +442,7 @@ export class FakeStripeGateway implements PaymentGateway {
         // Details once given stay given
         detailsSubmitted: !!(payouts_enabled || before?.detailsSubmitted || before?.payoutsEnabled),
         requirementsDue: !!requirements?.currently_due?.length,
+        transfersOff: !!capabilities?.transfers && capabilities.transfers !== 'active',
       });
     }
     return event;

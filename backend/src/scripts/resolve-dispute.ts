@@ -8,12 +8,13 @@
  * Moves real money when Stripe is live. In production, run it as a one-off ECS
  * task with this command, like the migration task in deploy.yml.
  */
+import { isUUID } from 'class-validator';
 import { OrdersService } from '../orders/orders.service';
 import { startForScript } from './start';
 
 async function main() {
   const [orderId, outcome] = process.argv.slice(2);
-  if (!orderId || (outcome !== 'refund' && outcome !== 'payout')) {
+  if (!isUUID(orderId) || (outcome !== 'refund' && outcome !== 'payout')) {
     throw new Error('Usage: resolve-dispute <orderId> <refund|payout>');
   }
   const app = await startForScript();

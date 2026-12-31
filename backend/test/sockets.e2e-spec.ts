@@ -176,11 +176,14 @@ describe('Chat', () => {
   it('stops a flood of messages', async () => {
     const socket = await chat(ann);
     const answers = await Promise.all(
-      Array.from({ length: 320 }, (_, i) => ask(socket, 'send_message', { orderId: order.id, message: `${i}` })),
+      // About how many get through, not how fast this machine saves them
+      Array.from({ length: 320 }, (_, i) =>
+        socket.timeout(20_000).emitWithAck('send_message', { orderId: order.id, message: `${i}` }),
+      ),
     );
     expect(answers.filter((a) => a.success).length).toBeLessThanOrEqual(300);
     expect(answers.filter((a) => a.error).length).toBeGreaterThanOrEqual(20);
-  });
+  }, 30_000);
 });
 
 describe('Location sharing', () => {

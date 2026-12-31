@@ -75,7 +75,7 @@ test('the owner cancels while the helper is being asked "Accept this gig?"', asy
   await ben.doesNotSee('Water the plants');
 });
 
-test('a helper takes it while the owner is being asked "Cancel this gig?": both are told what happens', async () => {
+test('a helper takes it while the owner is being asked "Cancel this gig?": told, and asked again', async () => {
   const [ann, ben] = await neighbours('Ann', 'Ben');
   await postGig(ann, 'Rake the leaves');
   await openMyGig(ann, 'Rake the leaves');
@@ -85,6 +85,10 @@ test('a helper takes it while the owner is being asked "Cancel this gig?": both 
   await accept(ben);
   await ann.dialogSays('Gig updated');
   await ann.answer('Gig updated');
+  await ann.answer('Cancel this gig?', 'Cancel gig');
+  // They agreed to close an open gig, not to ask a helper
+  expect((await ann.answer('Could not cancel this gig')).message).toMatch(/helper has just taken this gig/);
+  await ann.tap('Cancel gig');
   await ann.answer('Cancel this gig?', 'Cancel gig');
   await ann.answer('Cancellation requested');
   await ann.sees('Cancellation requested');

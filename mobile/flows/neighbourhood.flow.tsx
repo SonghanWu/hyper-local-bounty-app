@@ -371,10 +371,10 @@ class Neighbourhood {
   }
 
   private read(d: Device): string[] {
-    const { dialogs } = d.phone.device;
+    const dialogs = d.phone.news();
     const read = dialogs.map((x) => `${x.title}${x.message ? `: ${x.message}` : ''}`);
     const titles = dialogs.map((x) => x.title);
-    dialogs.length = 0;
+    d.phone.putAway();
     if (read.length) this.log.push(`    ${d.holder} reads ${JSON.stringify(read)}`);
     for (const words of read) expect(words).not.toMatch(JARGON);
     return titles;
@@ -383,9 +383,9 @@ class Neighbourhood {
   /** Exactly these pop-ups, no more. */
   private async hears(d: Device, expected: string[]) {
     await this.until(
-      () => d.phone.device.dialogs.length >= expected.length,
+      () => d.phone.news().length >= expected.length,
       () =>
-        `${d.holder} waits for ${JSON.stringify(expected)}, has ${JSON.stringify(d.phone.device.dialogs.map((x) => x.title))}:\n  ${d.phone.lines().join('\n  ')}`,
+        `${d.holder} waits for ${JSON.stringify(expected)}, has ${JSON.stringify(d.phone.news().map((x) => x.title))}:\n  ${d.phone.lines().join('\n  ')}`,
     );
     if (!d.away) await this.quiet(d);
     expect([d.holder, this.read(d).sort()]).toEqual([d.holder, [...expected].sort()]);
@@ -447,7 +447,7 @@ class Neighbourhood {
   private async killApp(d: Device) {
     await d.phone.closeApp();
     await this.quiet(d, 900);
-    d.phone.device.dialogs.length = 0;
+    d.phone.putAway();
     if (d.away) d.link.restore();
     d.away = null;
     d.drafts.clear();
@@ -762,7 +762,7 @@ class Neighbourhood {
       }
       await between?.();
       await this.until(
-        () => phone.device.dialogs.length >= expected.length,
+        () => phone.news().length >= expected.length,
         () => `${who} waits for ${JSON.stringify(expected)}:\n  ${phone.lines().join('\n  ')}`,
       );
       link.next = null;

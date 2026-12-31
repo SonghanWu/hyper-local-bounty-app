@@ -316,6 +316,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       : isPaidFor
       ? 'This gig will be closed and your payment refunded to your card.'
       : 'This gig will be closed.';
+    // What the question promises; the server refuses if it would now do something else
+    const outcome = asksHelper ? 'ASKED' : dropsOut && !order.chargebackAt ? 'REOPENED' : 'CANCELLED';
     Alert.alert(dropsOut ? 'Drop out of this gig?' : 'Cancel this gig?', question + practice, [
       { text: 'Keep it', style: 'cancel' },
       {
@@ -324,7 +326,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         onPress: async () => {
           setProcessingId(orderId);
           try {
-            const response = await api.post(`/orders/${orderId}/cancel`);
+            const response = await api.post(`/orders/${orderId}/cancel`, { outcome });
             if (response.data.success) {
               if (response.data.order.status === 'ACCEPTED') {
                 tell('Cancellation requested', 'We asked your helper. They have 48 hours to respond.');

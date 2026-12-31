@@ -12,11 +12,14 @@ import { demoGroupOf } from '../orders/review-demo';
 
 const CODE_TTL_MS = 15 * 60 * 1000;
 const RESEND_COOLDOWN_MS = 60 * 1000;
-const MAX_ATTEMPTS = 5;
+/** Guesses at one code: from one client address, and from all of them together */
+const MAX_ATTEMPTS_PER_PLACE = 5;
+const MAX_ATTEMPTS = 20;
 /** Codes one address is mailed in a day at the pace above; after that one an hour */
 const MAX_MAILS_A_DAY = 10;
 const SLOW_COOLDOWN_MS = 60 * 60 * 1000;
-const WRONG_CODE = 'This code is wrong or has expired. Request a new one.';
+const WRONG_CODE =
+  'This code is wrong or has expired. Check that it is from the newest email. If it still fails, request a new one.';
 
 /**
  * Forgotten passwords: an emailed 8-digit code. Responses never say whether
@@ -94,6 +97,17 @@ export class PasswordResetService {
         this.logger.error(`Failed to send password reset to user ${user.id}: ${error.message}`);
         // Mails that never left don't use the day up
         if (counted) await this.rateLimit.giveBack('reset-mail', address);
+        // The code mailed before is still the newest one they have
+        if (user.passwordResetCodeHash) {
+          await this.usersRepository.update(
+            { id: user.id, passwordResetCodeHash: codeHash },
+            {
+              passwordResetCodeHash: user.passwordResetCodeHash,
+              passwordResetSentAt: user.passwordResetSentAt,
+              passwordResetAttempts: user.passwordResetAttempts,
+            },
+          );
+        }
       });
     return this.exposeCodes ? { devCode: code } : {};
   }
@@ -114,7 +128,12 @@ export class PasswordResetService {
     ) {
       throw new BadRequestException(WRONG_CODE);
     }
-    // Counted before the comparison, so parallel guesses can't slip past the limit
+    // Counted before the comparison, so parallel guesses can't slip past the limits.
+    // Per place first: a stranger's guesses mustn't use up what the owner has left.
+    const here = `${user.passwordResetCodeHash}|${ip}`;
+    if (!(await this.rateLimit.withinDay('reset-guess', here, MAX_ATTEMPTS_PER_PLACE))) {
+      throw new BadRequestException(WRONG_CODE);
+    }
     const attempt = await this.usersRepository
       .createQueryBuilder()
       .update(User)

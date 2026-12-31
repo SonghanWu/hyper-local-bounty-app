@@ -385,8 +385,7 @@ test('blocked while each is working for the other: both gigs finish and are paid
   ] as const) {
     await visit(phone, title, tab);
     await phone.tap(/^Chat with/);
-    await chat(phone, `About ${title}`);
-    expect((await phone.answer('Message not sent')).message).toBe('You cannot message this user');
+    await phone.sees('No message can be sent in this chat.');
   }
   await tabCounts(ann, 1, 1);
   await tabCounts(ben, 1, 1);
@@ -448,8 +447,7 @@ test('deleting the account while both a requester and a helper: refused until bo
   await ann.sees(/^For Deleted user, posted /);
   await ann.tap('Ben’s laundry');
   await ann.tap('Chat with Deleted user');
-  await chat(ann, 'Your socks are folded');
-  expect((await ann.answer('Message not sent')).message).toMatch(/deleted their account/);
+  await ann.sees('They deleted their account, so no message can be sent.');
   await wallet(ann, ['Paid: Ann’s shopping | −$20.00', 'Earned: Ben’s laundry | +$25.50']);
 });
 

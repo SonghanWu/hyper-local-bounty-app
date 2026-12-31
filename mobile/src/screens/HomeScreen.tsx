@@ -389,7 +389,14 @@ export default function HomeScreen({ navigation }: Props) {
       if (isLoginExpired(error)) return false;
       if (error.response?.data?.error === 'EMAIL_NOT_VERIFIED') {
         await closePostForm();
-        handleEmailNotVerified(error, navigation);
+        // They may have gone on meanwhile
+        const elsewhere = navigation.isFocused()
+          ? undefined
+          : { title: draft.title, open: () => navigation.navigate('Nearby') };
+        handleEmailNotVerified(error, navigation, elsewhere, {
+          message: "it isn't posted yet. Verify your email address, then post it again.",
+          button: 'Go to Nearby',
+        });
         setIsPosting(false);
         return false;
       }

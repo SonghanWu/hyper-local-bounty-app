@@ -198,3 +198,59 @@ it('confirming never pays a helper who took over after the gig page was last rea
   expect((await page()).body.order.helper.name).toBe('Cleo');
   expect((await confirm()).body).toMatchObject({ success: true, order: { status: 'COMPLETED', helper: { id: cleo.id } } });
 });
+
+// The builds on phones now (Android 5d6f612, iOS 0da188f)
+
+it('a reset code asked and typed as those screens do signs in with the new password', async () => {
+  const ann = await signUp('Ann');
+  const asked = await h.http('POST', '/auth/forgot-password', { body: { email: ann.email } });
+  expect(asked.status).toBe(200);
+  const code = asked.body.devResetCode ?? asked.body.devCode;
+  const reset = await h.http('POST', '/auth/reset-password', {
+    body: { email: ann.email, code, newPassword: 'Rainy456night' },
+  });
+  expect(reset.body.success).toBe(true);
+  const login = await h.http('POST', '/auth/login', { body: { identifier: ann.email, password: 'Rainy456night' } });
+  expect(login.body).toMatchObject({ token: expect.any(String), user: { emailVerified: true } });
+  const me = await h.http('GET', '/auth/me', { token: login.body.token });
+  expect(me.body).toMatchObject({ id: ann.user.id, name: 'Ann', email: ann.email, emailVerified: true });
+});
+
+it('editing, taking, marking done, asking to cancel and blocking answer as those screens expect', async () => {
+  const ann = await h.user('Ann');
+  const ben = await h.user('Ben');
+  const { id } = await h.paidOrder(ann);
+  const act = (path: string, as = ben, body?: object) => h.http('POST', `/orders/${id}/${path}`, { as, body });
+  const edited = await h.http('PUT', `/orders/${id}`, { as: ann, body: { title: 'Walk both dogs' } });
+  expect(edited.body).toMatchObject({ success: true, order: { title: 'Walk both dogs' } });
+  const { title, description, rewardAmount } = edited.body.order;
+  const taken = await act('accept', ben, { title, description: description ?? '', rewardAmount: Number(rewardAmount) });
+  expect(taken.body).toMatchObject({ success: true, order: { status: 'ACCEPTED' } });
+  expect((await act('cancel', ann)).body).toMatchObject({ success: true });
+  expect((await act('cancel-request/decline')).body.success).toBe(true);
+  // One "no" is final, so the "yes" is on another gig
+  const { id: other } = await h.acceptedOrder(ann, ben);
+  await h.http('POST', `/orders/${other}/cancel`, { as: ann });
+  const agreed = await h.http('POST', `/orders/${other}/cancel-request/approve`, { as: ben });
+  expect(agreed.body).toMatchObject({ success: true, order: { status: 'CANCELLED' } });
+
+  const second = await h.acceptedOrder(ann, ben);
+  const marked = await h.http('POST', `/orders/${second.id}/mark-done`, { as: ben });
+  expect(marked.body.success).toBe(true);
+  const disputed = await h.http('POST', `/orders/${second.id}/dispute`, { as: ann });
+  expect(disputed.body.success).toBe(true);
+
+  expect((await h.http('POST', `/users/${ben.id}/block`, { as: ann })).body.success).toBe(true);
+  const blocks = await h.http('GET', '/users/me/blocks', { as: ann });
+  expect(JSON.stringify(blocks.body)).toContain('Ben');
+  expect((await h.http('DELETE', `/users/${ben.id}/block`, { as: ann })).body.success).toBe(true);
+});
+
+it('forgetting a phone by its push token needs no login', async () => {
+  const ann = await h.user('Ann');
+  const expoPushToken = `ExponentPushToken[${randomUUID()}]`;
+  await h.http('POST', '/users/push-token', { as: ann, body: { expoPushToken } });
+  const gone = await h.http('POST', '/auth/forget-phone', { body: { expoPushToken } });
+  expect(gone.body.success).toBe(true);
+  expect((await h.db.getRepository(User).findOneByOrFail({ id: ann.id })).expoPushToken).toBeNull();
+});

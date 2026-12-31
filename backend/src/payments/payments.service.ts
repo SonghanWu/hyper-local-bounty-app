@@ -61,6 +61,10 @@ export class HelperCannotBePaid extends BadRequestException {
 const CHARGEBACK_HOLD =
   "The requester's bank is reviewing this payment, so it is on hold. Contact team@pin-gig.com if you need help.";
 
+/** Whether they may take paid gigs: money we can't send them would be stuck, even with payouts on. */
+const canBePaid = (status: { payoutsEnabled: boolean; transfersOff?: boolean }) =>
+  status.payoutsEnabled && !status.transfersOff;
+
 /**
  * Real-money payments through Stripe Connect ("separate charges and
  * transfers"):
@@ -99,8 +103,8 @@ export class PaymentsService implements OnModuleInit {
   /** Hooks the orders module registers (avoids a circular import). */
   onOrderPaid?: (order: Order) => Promise<void>;
   onPaymentIssue?: (issue: PaymentIssue) => Promise<void>;
-  /** Charged after the requester cancelled, and refunded. */
-  onLateRefund?: (order: Order) => void;
+  /** Charged after the requester cancelled, and refunded. Returns what to do once that is committed. */
+  onLateRefund?: (manager: EntityManager, order: Order) => Promise<() => void>;
   onLateRefundRefused?: (orderId: string, error: Error) => Promise<void>;
   onPayoutSent?: (helper: User, amountCents: number, key: string) => Promise<void>;
   /** A helper has money due, but Stripe has switched their payouts off. */
@@ -348,7 +352,7 @@ export class PaymentsService implements OnModuleInit {
     const helper = await repo.findOne({ where: { id: helperId } });
     if (!helper?.stripeAccountId || helper.stripePayoutsEnabled) return;
     const status = await this.accountStatus(helper.stripeAccountId);
-    if (status?.payoutsEnabled) await this.savePayoutsEnabled(helper.id, helper.stripeAccountId, true);
+    if (status && canBePaid(status)) await this.savePayoutsEnabled(helper.id, helper.stripeAccountId, true);
   }
 
   async assertCanReceivePayouts(helperId: string, manager: EntityManager) {
@@ -419,7 +423,11 @@ export class PaymentsService implements OnModuleInit {
     // No account at all: they are setting up a new one right now
     if (!stripeAccountId) return;
     try {
-      if (!gone) return await this.onTransfersOff?.(helper, stripeAccountId);
+      if (!gone) {
+        // No more paid gigs meanwhile. Accepting and the Wallet ask Stripe again
+        await this.savePayoutsEnabled(helper.id, stripeAccountId, false);
+        return await this.onTransfersOff?.(helper, stripeAccountId);
+      }
       await this.onAccountGone?.(helper, stripeAccountId, 'at payment');
       await this.savePayoutsEnabled(helper.id, stripeAccountId, false);
     } catch (error) {
@@ -507,7 +515,14 @@ export class PaymentsService implements OnModuleInit {
         await this.gw.setManualPayouts(helper.stripeAccountId);
         const available = await this.gw.getAvailableBalanceCents(helper.stripeAccountId);
         // Someone who deleted their account can't earn the rest of the minimum
-        if (available < (helper.deletedAt ? 1 : this.minPayoutCents)) continue;
+        if (available < (helper.deletedAt ? 1 : this.minPayoutCents)) {
+          // A server that died right after making the payout told nobody. Telling is once per month
+          const made =
+            !helper.deletedAt &&
+            (await this.gw.findPayoutCents(helper.stripeAccountId, `monthly-${helper.stripeAccountId}-${month}`));
+          if (made) this.tellPayoutSent(helper, made, `monthly-${helper.stripeAccountId}-${month}`);
+          continue;
+        }
         if (!helper.stripePayoutsEnabled && !(await this.payoutsOn(helper))) {
           await this.onPayoutsOff?.(helper, available, month);
           continue;
@@ -538,11 +553,7 @@ export class PaymentsService implements OnModuleInit {
           continue;
         }
         paid += 1;
-        if (!helper.deletedAt) {
-          this.onPayoutSent?.(helper, available, key).catch((error) =>
-            this.logger.error(`Could not tell helper ${helper.id} of their payout: ${error.message}`),
-          );
-        }
+        if (!helper.deletedAt) this.tellPayoutSent(helper, available, key);
         this.logger.log(`Monthly payout of $${(available / 100).toFixed(2)} to helper ${helper.id}`);
       } catch (caught) {
         let error = caught;
@@ -572,13 +583,21 @@ export class PaymentsService implements OnModuleInit {
     return { paid, failed, errors, ...(busy && { busy }) };
   }
 
+  /** Not waited for: the other helpers' payouts go on meanwhile. */
+  private tellPayoutSent(helper: User, cents: number, key: string): void {
+    this.onPayoutSent?.(helper, cents, key).catch((error) =>
+      this.logger.error(`Could not tell helper ${helper.id} of their payout: ${error.message}`),
+    );
+  }
+
   /** Asks Stripe how it is now, and remembers it. */
   private async payoutsOn(helper: User): Promise<boolean> {
-    const { payoutsEnabled } = await this.gw.getAccountStatus(helper.stripeAccountId);
-    if (payoutsEnabled !== helper.stripePayoutsEnabled) {
-      await this.savePayoutsEnabled(helper.id, helper.stripeAccountId, payoutsEnabled);
+    const status = await this.gw.getAccountStatus(helper.stripeAccountId);
+    if (canBePaid(status) !== helper.stripePayoutsEnabled) {
+      await this.savePayoutsEnabled(helper.id, helper.stripeAccountId, canBePaid(status));
     }
-    return payoutsEnabled;
+    // What is in their balance already can go to the bank even with transfers off
+    return status.payoutsEnabled;
   }
 
   /** What Stripe said holds for that account only: they may have a new one by now. */
@@ -625,11 +644,13 @@ export class PaymentsService implements OnModuleInit {
     const none = { connected: false, payoutsEnabled: false, detailsSubmitted: false };
     if (!user.stripeAccountId) return none;
     const status = (await this.accountStatus(user.stripeAccountId)) ?? none;
-    if (status.payoutsEnabled !== user.stripePayoutsEnabled) {
-      await this.savePayoutsEnabled(user.id, user.stripeAccountId, status.payoutsEnabled);
+    const { transfersOff, ...shown } = { transfersOff: false, ...status };
+    const payoutsEnabled = canBePaid(status);
+    if (payoutsEnabled !== user.stripePayoutsEnabled) {
+      await this.savePayoutsEnabled(user.id, user.stripeAccountId, payoutsEnabled);
     }
     // gone: they had an account, so "not set up yet" would be untrue
-    return { connected: status !== none, ...status, ...(status === none && { gone: true }) };
+    return { connected: status !== none, ...shown, payoutsEnabled, ...(status === none && { gone: true }) };
   }
 
   // ── Webhooks ────────────────────────────────────────────────────────
@@ -653,8 +674,8 @@ export class PaymentsService implements OnModuleInit {
         const stripeAccountId = (event.data.object as any).id;
         // Events can come late, so ask how it is now
         if (stripeAccountId && (await users.existsBy({ stripeAccountId }))) {
-          const { payoutsEnabled } = await this.gw.getAccountStatus(stripeAccountId);
-          await users.update({ stripeAccountId }, { stripePayoutsEnabled: payoutsEnabled });
+          const status = await this.gw.getAccountStatus(stripeAccountId);
+          await users.update({ stripeAccountId }, { stripePayoutsEnabled: canBePaid(status) });
         }
         break;
       }
@@ -705,6 +726,7 @@ export class PaymentsService implements OnModuleInit {
     let paidOrder: Order | null = null;
     let refundLateCancel = false;
     let refunded: Order | null = null;
+    let tellOfRefund: (() => void) | undefined;
     await surely(this.dataSource, async (manager) => {
       const order = await manager
         .createQueryBuilder(Order, 'o')
@@ -724,6 +746,7 @@ export class PaymentsService implements OnModuleInit {
         order.stripeRefundId = await this.refundPayment(order);
         order.paymentStatus = OrderPaymentStatus.REFUNDED;
         refunded = await manager.save(Order, order);
+        tellOfRefund = await this.onLateRefund?.(manager, refunded);
       }
     }).catch(async (error) => {
       if (refundLateCancel && isRefusal(error)) await this.onLateRefundRefused?.(orderId, error);
@@ -731,7 +754,7 @@ export class PaymentsService implements OnModuleInit {
     });
     if (refunded) {
       this.logger.warn(`Refunded late payment for cancelled order ${orderId}`);
-      this.onLateRefund?.(refunded);
+      tellOfRefund?.();
     }
     if (paidOrder && this.onOrderPaid) {
       // Pushes to people nearby; Stripe doesn't have to wait for them

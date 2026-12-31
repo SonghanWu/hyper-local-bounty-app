@@ -81,7 +81,7 @@ test('left on a gig that someone else took: coming back says so and shows the li
   await ann.sees(/^No gigs within/);
 });
 
-test('blocked while away in the chat: the next message is refused, explained and kept', async () => {
+test('blocked while away in the chat: it says that no message can be sent', async () => {
   const [ann, ben] = await annAndBen();
   await postGig(ben, 'Water the plants');
   await openNearbyGig(ann, 'Water the plants');
@@ -92,10 +92,7 @@ test('blocked while away in the chat: the next message is refused, explained and
   const [gig] = await ben.myGigs();
 
   await awayWhile(ann, () => ben.call('post', `/users/${gig.helper.id}/block`));
-  await chat(ann, 'Are you home?');
-  const told = await ann.answer('Message not sent');
-  expect(told.message).not.toMatch(/No connection/);
-  await ann.sees('Are you home?');
+  await ann.sees('No message can be sent in this chat.');
 });
 
 test('left on the wallet while a gig is confirmed: the money is there on return', async () => {

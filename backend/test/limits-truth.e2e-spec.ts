@@ -131,14 +131,66 @@ describe('Guessing a password or a code', () => {
     expect(mails).toEqual([...Array(10).fill(200), 429]);
   });
 
-  it('stops a mailed code after five guesses, from however many addresses', async () => {
+  /** A fresh reset code, a wrong one, and a way to type either from some address */
+  const resetCode = async () => {
     const { email } = await signUp();
     const { body } = await a.http('POST', '/auth/forgot-password', { body: { email } });
-    const wrong = body.devResetCode === '00000000' ? '00000001' : '00000000';
-    const reset = (code: string) => a.http('POST', '/auth/reset-password', { body: { email, code, newPassword: 'Rainy456day' } });
-    await statuses(5, () => reset(wrong));
-    expect((await reset(body.devResetCode)).status).toBe(400);
+    const right: string = body.devResetCode;
+    const wrong = right === '00000000' ? '00000001' : '00000000';
+    const reset = (ip: string, code: string) =>
+      a.http('POST', '/auth/reset-password', { ip, body: { email, code, newPassword: 'Rainy456day' } });
+    return { email, right, wrong, reset };
+  };
 
+  it("five wrong reset codes from a stranger don't use up the owner's code", async () => {
+    const { right, wrong, reset } = await resetCode();
+    const stranger = address();
+    await Promise.all(Array.from({ length: 30 }, () => reset(stranger, wrong)));
+    expect((await reset(address(), right)).status).toBe(200);
+  });
+
+  it('stops one address after five wrong reset codes, even with the right one', async () => {
+    const { right, wrong, reset } = await resetCode();
+    const ip = address();
+    for (let i = 0; i < 5; i++) expect((await reset(ip, wrong)).status).toBe(400);
+    expect((await reset(ip, right)).status).toBe(400);
+  });
+
+  it('stops a reset code after twenty guesses, from however many addresses, also all at once', async () => {
+    const { email, right, wrong, reset } = await resetCode();
+    await Promise.all(Array.from({ length: 19 }, () => reset(address(), wrong)));
+    const column = async () => (await a.db.getRepository(User).findOneBy({ email })).passwordResetAttempts;
+    expect(await column()).toBe(19);
+    await Promise.all(Array.from({ length: 20 }, () => reset(address(), wrong)));
+    expect(await column()).toBe(20);
+    // Says no more to a real account than to nobody
+    const late = await reset(address(), right);
+    const nobody = await a.http('POST', '/auth/reset-password', {
+      body: { email: `${randomUUID()}@test.com`, code: right, newPassword: 'Rainy456day' },
+    });
+    expect([late.status, late.body]).toEqual([400, nobody.body]);
+  });
+
+  it('closes an open reset code when the password is changed, and takes one only until it runs out', async () => {
+    const users = a.db.getRepository(User);
+    const open = await resetCode();
+    const sentAgo = (ms: number) => users.update({ email: open.email }, { passwordResetSentAt: new Date(Date.now() - ms) });
+    await sentAgo(15 * 60_000 + 1000);
+    expect((await open.reset(address(), open.right)).status).toBe(400);
+    await sentAgo(15 * 60_000 - 5000);
+    expect((await open.reset(address(), open.right)).status).toBe(200);
+
+    const other = await resetCode();
+    const { id } = await users.findOneBy({ email: other.email });
+    const changed = await a.http('PATCH', '/users/me', {
+      as: { id },
+      body: { currentPassword: 'Sunny123day', newPassword: 'Windy789day' },
+    });
+    expect(changed.status).toBe(200);
+    expect((await other.reset(address(), other.right)).status).toBe(400);
+  });
+
+  it('stops a sign-up code after five guesses, also all at once', async () => {
     const user = await a.user('New', false, { emailVerified: false });
     const sent = (await a.http('POST', '/auth/resend-verification', { as: user, body: {} })).body.devVerificationCode;
     const verify = (code: string) => a.http('POST', '/auth/verify-email', { as: user, body: { code } });

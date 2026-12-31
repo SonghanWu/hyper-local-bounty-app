@@ -19,6 +19,8 @@ interface Props {
 export default function ForgotPasswordScreen({ navigation, route }: Props) {
   const [email, setEmail] = useState(route.params?.email ?? '');
   const [codeSent, setCodeSent] = useState(false);
+  /** They came with a code from before, e.g. after the app was closed. */
+  const [hadCode, setHadCode] = useState(false);
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
@@ -50,8 +52,19 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
     }
     run(async () => {
       await api.post('/auth/forgot-password', { email: email.trim() });
+      setHadCode(false);
       setCodeSent(true);
     });
+  };
+
+  const enterCode = () => {
+    if (!email.trim()) {
+      setError('Enter the email of your account.');
+      return;
+    }
+    setError(null);
+    setHadCode(true);
+    setCodeSent(true);
   };
 
   const resetPassword = () => {
@@ -89,7 +102,9 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
       >
         <Text style={type.title}>Reset your password</Text>
         <Text style={[type.body, styles.subtitle]}>
-          {codeSent
+          {codeSent && hadCode
+            ? `Enter the code from the newest email we sent to ${email.trim()}.`
+            : codeSent
             ? `If ${email.trim()} has an account, we sent it an 8-digit code. Check your spam folder too.`
             : 'Enter the email of your account and we will send you a code.'}
         </Text>
@@ -134,6 +149,7 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
           onPress={codeSent ? resetPassword : sendCode}
           loading={busy}
         />
+        {!codeSent && <Button kind="link" label="I have a code" style={styles.again} onPress={enterCode} disabled={busy} />}
         {codeSent && (
           <Button
             kind="link"

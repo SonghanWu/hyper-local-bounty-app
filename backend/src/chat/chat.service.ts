@@ -1,3 +1,4 @@
+import { beforeLeaving } from '../common/before-leaving';
 import { Injectable, NotFoundException, ForbiddenException, BadRequestException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { IsNull, Not, Repository } from 'typeorm';
@@ -84,11 +85,25 @@ export class ChatService {
 
     this.moderationService.assertClean(message);
 
-    const chatMessage = this.chatMessagesRepository.create({ id, orderId, senderId, message });
     try {
-      // Not save(), which would overwrite a message that has this id
-      await this.chatMessagesRepository.insert(chatMessage);
-      void this.tellReader(order, senderId, otherUserId);
+      const chatMessage = await manager.transaction(async (tx) => {
+        // The gig may have changed since we looked: hold it still while saving. The sender first, as whoever changes both does
+        await tx.findOne(User, { where: { id: senderId }, lock: { mode: 'for_key_share' } });
+        const now = await tx.findOne(Order, { where: { id: orderId }, lock: { mode: 'pessimistic_read' } });
+        if (now.helperId !== order.helperId) {
+          if (senderId === order.requesterId) throw new RecipientGone();
+          throw new ForbiddenException('You can only send messages in gigs you are involved in');
+        }
+        if (now.status === OrderStatus.CANCELLED) {
+          throw new BadRequestException('This gig was cancelled, so its chat is closed.');
+        }
+        // An id of null would be written as such
+        const created = tx.create(ChatMessage, { id: id ?? undefined, orderId, senderId, message });
+        // Not save(), which would overwrite a message that has this id
+        await tx.insert(ChatMessage, created);
+        return created;
+      });
+      void beforeLeaving(this.tellReader(order, senderId, otherUserId));
       return chatMessage;
     } catch (error) {
       if (error.code !== '23505') throw error;
@@ -149,6 +164,21 @@ export class ChatService {
       query.andWhere('m.createdAt >= o.acceptedAt');
     }
     return (await query.getMany()).reverse();
+  }
+
+  /** Why the two can't write to each other any more, or null if they can. */
+  async whyClosed(orderId: string, userId: string): Promise<string | null> {
+    const order = await this.ordersRepository.findOneByOrFail({ id: orderId });
+    const otherUserId = userId === order.requesterId ? order.helperId : order.requesterId;
+    if (!otherUserId) return null;
+    if (await this.ordersRepository.manager.existsBy(User, { id: otherUserId, deletedAt: Not(IsNull()) })) {
+      return 'They deleted their account, so no message can be sent.';
+    }
+    // Without saying who blocked whom
+    if (await this.safetyService.isBlockedEitherWay(userId, otherUserId)) {
+      return 'No message can be sent in this chat.';
+    }
+    return null;
   }
 
   /** Who may read this message: not a helper who took over after it was written. */

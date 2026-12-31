@@ -112,6 +112,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
   const lookAgain = useRef(() => {});
   /** Cancelled, before this chat was opened or since: only to read. */
   const [isOver, setIsOver] = useState(false);
+  /** The server's words for why nothing can be sent: blocked, or the account deleted. */
+  const [closedWhy, setClosedWhy] = useState<string | null>(null);
   const unanswered = useRef(0);
   const leaveWhenSent = useRef<(() => void) | null>(null);
 
@@ -179,7 +181,10 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
 
     const loadHistory = async () => {
       const response = await api.get(`/chat/${orderId}/messages`);
-      if (!closed) addMessages(response.data.messages);
+      if (!closed) {
+        addMessages(response.data.messages);
+        setClosedWhy(response.data.closed ?? null);
+      }
       return response.data.messages as Array<{ id: string }>;
     };
 
@@ -362,7 +367,10 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       const result = await outbox.current.send(text, to, id);
       unanswered.current -= 1;
       if (!unanswered.current) leaveWhenSent.current?.();
-      if (result.status === 'sent') return;
+      if (result.status === 'sent') {
+        setClosedWhy(null);
+        return;
+      }
       const loggedOut = login !== currentLogin();
       // Not something to tell the next person on this phone
       if (loggedOut && (await authApi.getToken())) return;
@@ -395,8 +403,9 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     [],
   );
 
-  const overNotice = 'This gig was cancelled, so nobody can write here anymore.';
-  useAnnounce(isOver && overNotice);
+  // Words they have typed stay in the field, so that they can copy them, or send them after an unblock
+  const overNotice = isOver ? 'This gig was cancelled, so nobody can write here anymore.' : draft ? null : closedWhy;
+  useAnnounce(overNotice);
 
   if (loading) {
     return (
@@ -463,7 +472,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
             messageTextProps={{ matchers: [URL_MATCHER] }}
           />
         )}
-        {...(isOver && {
+        {...(!!overNotice && {
           renderInputToolbar: () => (
             <Text style={styles.over} accessibilityLiveRegion="polite">
               {overNotice}

@@ -25,6 +25,7 @@ export class ChatController {
 
     return {
       success: true,
+      closed: await this.chatService.whyClosed(orderId, userId),
       messages: messages.map((msg) => ({
         id: msg.id,
         orderId: msg.orderId,

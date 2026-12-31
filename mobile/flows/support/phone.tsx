@@ -15,6 +15,7 @@ import api from '../../src/services/api';
 import locationService from '../../src/services/location.service';
 import geofencingService from '../../src/services/geofencing.service';
 import websocketService from '../../src/services/websocket.service';
+import { alertsWaiting, forgetAlerts } from '../../src/utils/alerts';
 import { dropDraftsAside, forgetDrafts } from '../../src/services/chat-drafts';
 import { loginChanged } from '../../src/services/login';
 import notificationService from '../../src/services/notification.service';
@@ -179,7 +180,8 @@ export class Phone {
     confirming.clear();
     device.watchers.clear();
     device.lastTap = null;
-    device.dialogs.length = 0;
+    device.dialogs.length = device.unreported.length = 0;
+    forgetAlerts();
     device.modalOnScreen = device.modalStuck = false;
     await sleep(50);
   }
@@ -193,7 +195,7 @@ export class Phone {
     if (device.os !== 'android') throw new Error('Only Android restarts an activity');
     this.view?.unmount();
     this.view = undefined;
-    device.dialogs.length = 0;
+    device.dialogs.length = device.unreported.length = 0;
     await sleep(50);
     await this.openApp();
   }
@@ -383,6 +385,17 @@ export class Phone {
     return dialog!;
   }
 
+  /** All they get to read: on Android the later ones follow once the first is answered. */
+  news(): Array<{ title: string; message?: string }> {
+    return [...device.dialogs, ...alertsWaiting()];
+  }
+
+  /** They have read it all. */
+  putAway() {
+    device.dialogs.length = 0;
+    forgetAlerts();
+  }
+
   /** Wait for the next dialog and check whether it is this one. */
   async dialogSays(title: Match) {
     await this.until(() => device.dialogs.length > 0, 'a dialog');
@@ -408,7 +421,10 @@ export class Phone {
     await this.until(() => !device.modalOnScreen || this.hasModal(), 'for the sheet to close');
     const dialog = device.dialogs[device.dialogs.length - 1];
     if (dialog) {
-      if (dialog.cancelable) device.dialogs.pop();
+      if (dialog.cancelable) {
+        device.dialogs.pop();
+        dialog.dismiss?.();
+      }
     } else if (device.modalOnScreen) {
       device.closeModal();
     } else {
@@ -539,6 +555,11 @@ export class Phone {
   /** Let finished requests, sockets and animations reach the screen. */
   private async settle() {
     await sleep(20);
+    // A test that empties the dialogs has dismissed them, which Android reports
+    for (const dialog of device.unreported.splice(0)) {
+      if (device.dialogs.includes(dialog)) device.unreported.push(dialog);
+      else dialog.dismiss!();
+    }
     if (!this.view || this.crash) return;
     // The chat stays empty until the system tells it how big it is
     for (const { props, children } of this.nodes()) {
