@@ -852,7 +852,11 @@ class Neighbourhood {
         expected =
           walkedOff && result
             ? []
-            : fails(trouble) || !result || s.card === 'decline'
+            : fails(trouble)
+            ? ['Payment failed']
+            : !result
+            ? ['Nothing to pay']
+            : s.card === 'decline'
             ? ['Payment failed']
             : s.card === 'pay'
               ? ['Payment received']

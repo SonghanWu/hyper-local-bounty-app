@@ -43,7 +43,14 @@ export class AuthService {
     if (email) {
       if (await this.usersService.isEmailTaken(email)) {
         const earlier = await this.sameSignUp(email, password);
-        if (earlier) return { user: this.publicUser(earlier), token: this.jwtService.sign(earlier.tokenPayload()) };
+        if (earlier) {
+          return {
+            user: this.publicUser(earlier),
+            token: this.jwtService.sign(earlier.tokenPayload()),
+            // Cleared when the mail failed
+            ...(earlier.emailVerificationSentAt ? {} : { codeSent: false }),
+          };
+        }
         throw new ConflictException('Email already registered');
       }
     }
@@ -71,10 +78,11 @@ export class AuthService {
 
     // Send the verification code. The app gives up after 15 seconds, so slow mail goes on without it.
     let devCode: string | undefined;
+    let failed: boolean | undefined;
     await atMost(
       3000,
       this.emailVerification.onRegistered(user).then((sent) => {
-        devCode = sent.devCode;
+        ({ devCode, failed } = sent);
       }),
     );
 
@@ -85,6 +93,7 @@ export class AuthService {
       user: this.publicUser(user),
       token,
       ...(devCode ? { devVerificationCode: devCode } : {}),
+      ...(failed ? { codeSent: false } : {}),
     };
   }
 

@@ -130,3 +130,4 @@ touch areas and native crashes still need a look on a device.
 | `post-to-paid` | From "Post a gig" to paid: ten rounds of closed sheets, late payments, edits and cancels; killed while the card page loads or on the bank's page; a card page so slow that they pay from the gig page first |
 | `chat-not-open` | A chat that failed to open: notifications about its messages are still shown, and are quiet again once it opens |
 | `words-for-someone` | Chat words that don't get through are kept, once, and only for the helper they were written to |
+| `stuck-and-stale` | A phone that never finds itself, a new gig at the pin of the open card, a sign-up code that was not mailed, paying a gig that is paid already, a refund while the Wallet is open |

@@ -46,7 +46,7 @@ export class EmailVerificationService {
   }
 
   /** Called right after registration. Never throws: a mail failure must not block sign-up. */
-  async onRegistered(user: User): Promise<{ devCode?: string }> {
+  async onRegistered(user: User): Promise<{ devCode?: string; failed?: boolean }> {
     if (
       this.autoVerifyDomain &&
       user.email?.toLowerCase().endsWith(`@${this.autoVerifyDomain.toLowerCase()}`)
@@ -59,7 +59,7 @@ export class EmailVerificationService {
       return await this.sendCode(user, { ignoreCooldown: true });
     } catch (error) {
       this.logger.error(`Failed to send verification email to user ${user.id}: ${error.message}`);
-      return {};
+      return { failed: true };
     }
   }
 

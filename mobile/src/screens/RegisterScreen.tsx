@@ -75,7 +75,9 @@ export default function RegisterScreen({ navigation }: Props) {
       // Ask for the code we just emailed
       navigation.reset({
         index: 0,
-        routes: [{ name: 'VerifyEmail', params: { email: response.user.email || email.trim() } }],
+        routes: [
+          { name: 'VerifyEmail', params: { email: response.user.email || email.trim(), codeSent: response.codeSent } },
+        ],
       });
     } catch (error: any) {
       setError(inWords(error));
