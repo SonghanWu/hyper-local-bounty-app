@@ -14,6 +14,7 @@ import App from '../../App';
 import api from '../../src/services/api';
 import locationService from '../../src/services/location.service';
 import geofencingService from '../../src/services/geofencing.service';
+import websocketService from '../../src/services/websocket.service';
 import { dropDraftsAside, forgetDrafts } from '../../src/services/chat-drafts';
 import { loginChanged } from '../../src/services/login';
 import notificationService from '../../src/services/notification.service';
@@ -52,6 +53,12 @@ class CrashReporter extends React.Component<React.PropsWithChildren<{ onCrash: (
   render() {
     return this.state.crashed ? null : this.props.children;
   }
+}
+
+/** For failures: when the live connection came and went. */
+const connections: string[] = [];
+for (const event of ['connect', 'disconnect']) {
+  websocketService.on(event, () => connections.push(`, ${event} ${new Date().toISOString().slice(14, 23)}`));
 }
 
 /**
@@ -545,6 +552,11 @@ export class Phone {
     if (this.crash) throw new Error(`The app crashed for ${this.owner} ${when}: ${this.crash.stack}`);
   }
 
+  /** Live news only pops up with this; without it the screen catches up quietly. */
+  async isLive() {
+    await this.until(() => websocketService.getConnectionStatus(), 'for the live connection');
+  }
+
   async until(done: () => boolean, what: string) {
     const deadline = Date.now() + PATIENCE_MS;
     for (;;) {
@@ -554,6 +566,7 @@ export class Phone {
         throw new Error(
           `${this.owner} waited ${PATIENCE_MS / 1000} s ${what}.\n` +
             `Dialogs: ${device.dialogs.map((d) => `${d.title}: ${d.message}`).join(' | ') || 'none'}\n` +
+            `Live connection: ${websocketService.getConnectionStatus() ? 'up' : 'down'}${connections.join('')}\n` +
             (device.modalStuck ? 'The form is stuck: the payment sheet came while it was open\n' : '') +
             `On screen:\n  ${this.lines().join('\n  ')}`,
         );

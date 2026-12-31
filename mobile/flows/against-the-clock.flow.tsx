@@ -424,6 +424,7 @@ test('phones without signal across both deadlines come back to the truth', async
     await shows(ben, 'Cancelled');
 
     // The requester is gone with "Report a problem?" open
+    await ben.isLive();
     const bike = await underway(ann, ben, 'Oil the bike');
     await markDone(ann, ben);
     await ann.tap('Report a problem');
