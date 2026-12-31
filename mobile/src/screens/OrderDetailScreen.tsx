@@ -541,10 +541,12 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     });
   }
   const isOver = order.status === 'COMPLETED' || order.status === 'CANCELLED';
+  // Paid by card, or from the wallet; practice gigs involve no money
+  const moneyBack = order.paymentStatus === 'REFUNDED' || (!isPaidOrder && !order.isDemo);
   if (order.removedAt) {
     notices.push({
       title: 'Taken down by PinGig',
-      body: `This gig breaks our rules${order.paymentStatus === 'REFUNDED' ? ', so it was cancelled and the reward refunded' : ', so it was cancelled'}. Questions: team@pin-gig.com.`,
+      body: `This gig breaks our rules${moneyBack ? ', so it was cancelled and the reward refunded' : ', so it was cancelled'}. Questions: team@pin-gig.com.`,
     });
   } else if (isOver && wasDisputed) {
     notices.push({

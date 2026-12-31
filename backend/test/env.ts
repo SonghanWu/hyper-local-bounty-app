@@ -4,7 +4,9 @@
  * can reach real services. Assigned rather than defaulted, so a developer's own
  * environment can't point the tests somewhere else.
  */
-export const E2E_DATABASE = 'bounty_e2e_test';
+/** Several runs at once on one machine: give each its own E2E_LANE, and its own Redis with REDIS_PORT. */
+const lane = (process.env.E2E_LANE ?? '').replace(/\W/g, '').toLowerCase();
+export const E2E_DATABASE = `bounty_e2e_test${lane && `_${lane}`}`;
 
 Object.assign(process.env, {
   NODE_ENV: 'test',

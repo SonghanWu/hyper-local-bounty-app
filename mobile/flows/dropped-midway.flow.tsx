@@ -196,7 +196,7 @@ test('no receipt comes back for a message, and the helper changes before the sig
   expect(cat.reads('The spare key is in the blue box')).toBe(false);
 });
 
-test('the requester cancels while the helper is typing: the helper agrees, and the last words are not lost', async () => {
+test('the requester cancels while the helper is typing: the helper agrees, and the chat closes at once', async () => {
   const { ann, ben } = await talking('Rake the leaves');
   await ben.type('Type a message', 'I will bring my own rake');
   await ann.goBack();
@@ -213,9 +213,8 @@ test('the requester cancels while the helper is typing: the helper agrees, and t
   await ben.sees('Cancelled');
   await ann.answer('Gig updated');
 
-  await ann.tap('send');
-  expect((await ann.answer('Message not sent')).message).toMatch(/cancelled/);
-  await ann.sees('Sorry about this');
+  await ann.sees('This gig was cancelled, so nobody can write here anymore.');
+  expect(ann.hasButton('send')).toBe(false);
   expect(ben.hasButton(/^Chat with/)).toBe(false);
   expect(updates(ann)).toHaveLength(0);
 });

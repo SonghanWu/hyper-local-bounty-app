@@ -1,3 +1,4 @@
+import { E2E_DATABASE } from './env';
 import * as bcrypt from 'bcrypt';
 import { randomUUID } from 'crypto';
 import { readdirSync } from 'fs';
@@ -8,7 +9,7 @@ import { User } from '../src/users/user.entity';
 import { Harness } from './harness';
 
 /** A database filled by older versions, brought up to date by the real migrations. */
-const SCRATCH = 'bounty_scratch_oldrows';
+const SCRATCH = `${E2E_DATABASE}_oldrows`;
 const PASSWORD = 'Sunny123day';
 const dir = join(__dirname, '../src/migrations');
 const migrations = readdirSync(dir)

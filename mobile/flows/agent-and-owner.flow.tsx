@@ -201,8 +201,10 @@ test('a declined card and a closed payment sheet leave the draft unpaid and hidd
   await ann.tap(PAY);
   await ann.answer('Payment failed');
   ann.device.card = 'cancel';
+  const { sheetsShown } = ann.device;
   await ann.tap(PAY);
-  await ann.sees('Payment needed');
+  await ann.until(() => ann.device.sheetsShown > sheetsShown, 'the payment sheet');
+  await ann.sees(PAY);
   expect((await agent.look(gig.id)).state).toBe('waiting_for_owner_approval');
   ann.device.card = 'pay';
   await pay(ann);
@@ -269,7 +271,7 @@ test('after the owner rewrites the details of a draft, the helper can still tell
   await ann.type('What do you need done?', 'Check if the library is open');
   await ann.type('Details (optional)', 'The side entrance of Butler Library. Tell me if the door is open.');
   await ann.tap('Save changes');
-  await ann.doesNotSee('Save changes');
+  await ann.savedChanges();
   await pay(ann);
   await openNearbyGig(ben, 'Check if the library is open');
   await ben.sees(/side entrance of Butler/);
@@ -285,7 +287,7 @@ test('the owner can add a sentence to a long draft without losing the end of it'
   await ann.tap('Edit gig');
   await ann.type('Details (optional)', `${long}\n\n${NOTE} Ring the bell twice.`);
   await ann.tap('Save changes');
-  await ann.doesNotSee('Save changes');
+  await ann.savedChanges();
   const saved = (await agent.look(gig.id)).description as string;
   expect(saved).toContain('2900 Broadway');
   expect(saved).toContain('Ring the bell twice.');

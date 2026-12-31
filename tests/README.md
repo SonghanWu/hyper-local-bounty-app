@@ -22,7 +22,8 @@ Comprehensive automated tests for all phases of the hyper-local bounty app.
 
 CI runs all of them on every pull request, the last group in both payment modes.
 `npm run test:e2e` needs PostgreSQL and Redis on localhost and recreates its own
-`bounty_e2e_test` database each time. Stripe, Bedrock, email and push are always
+`bounty_e2e_test` database each time. To run
+several at once, give each its own `E2E_LANE=<name>` and its own Redis with `REDIS_PORT`. Stripe, Bedrock, email and push are always
 stand-ins, so none of these tests can move real money.
 
 ## What needs a real phone

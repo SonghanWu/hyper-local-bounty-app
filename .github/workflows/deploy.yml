@@ -20,8 +20,13 @@ env:
 jobs:
   # ── CI: Backend unit and end-to-end tests ─────────────────────────────
   backend-tests:
-    name: Backend Tests
+    name: Backend Tests (${{ matrix.part }})
     runs-on: ubuntu-latest
+    # About 20 minutes on one machine
+    strategy:
+      fail-fast: false
+      matrix:
+        part: [1, 2, 3, 4]
 
     steps:
       - name: Checkout
@@ -39,6 +44,7 @@ jobs:
         run: npm ci --legacy-peer-deps
 
       - name: Unit tests
+        if: matrix.part == 1
         working-directory: backend
         run: npm test
 
@@ -52,7 +58,7 @@ jobs:
 
       - name: End-to-end tests (own database, fake Stripe)
         working-directory: backend
-        run: npm run test:e2e
+        run: npm run test:e2e -- --shard=${{ matrix.part }}/4
 
   # ── CI: Mobile app tests ──────────────────────────────────────────────
   mobile-tests:
@@ -88,7 +94,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        part: [1, 2, 3]
+        part: [1, 2, 3, 4, 5, 6]
 
     steps:
       - name: Checkout
@@ -121,7 +127,7 @@ jobs:
 
       - name: Click-through tests
         working-directory: mobile
-        run: npm run test:flows -- --shard=${{ matrix.part }}/3
+        run: npm run test:flows -- --shard=${{ matrix.part }}/6
 
   # ── CI: Integration Tests ─────────────────────────────────────────────
   # The same server in both payment modes. Stripe mode uses the in-memory

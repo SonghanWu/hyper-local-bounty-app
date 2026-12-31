@@ -34,6 +34,7 @@ import { User } from '../users/user.entity';
 import { DemoGroup, demoGroupOf, demoGroupOfOrder } from './review-demo';
 import { MonthlyPayout } from './monthly-payout.entity';
 import { atMost } from '../common/at-most';
+import { surely } from '../common/surely';
 import { choiceSetting, numberSetting } from '../common/settings';
 import {
   BedrockDisputeJudge,
@@ -686,20 +687,24 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   async findOrdersByUser(userId: string): Promise<Order[]> {
-    const mine = (statuses: OrderStatus[], take?: number) =>
-      this.ordersRepository.find({
-        where: [
-          { requesterId: userId, status: In(statuses) },
-          { helperId: userId, status: In(statuses) },
-        ],
-        relations: ['requester', 'helper'],
-        order: { createdAt: 'DESC' },
-        take,
-      });
-    const [open, closed] = await Promise.all([
-      mine([OrderStatus.PENDING, OrderStatus.ACCEPTED]),
-      mine([OrderStatus.COMPLETED, OrderStatus.CANCELLED], MAX_CLOSED_ORDERS),
-    ]);
+    // Both reads see the same moment: a gig that ends or reopens between them
+    // would otherwise be listed twice, or not at all
+    const [open, closed] = await this.dataSource.transaction('REPEATABLE READ', async (manager) => {
+      const mine = (statuses: OrderStatus[], take?: number) =>
+        manager.find(Order, {
+          where: [
+            { requesterId: userId, status: In(statuses) },
+            { helperId: userId, status: In(statuses) },
+          ],
+          relations: ['requester', 'helper'],
+          order: { createdAt: 'DESC' },
+          take,
+        });
+      return [
+        await mine([OrderStatus.PENDING, OrderStatus.ACCEPTED]),
+        await mine([OrderStatus.COMPLETED, OrderStatus.CANCELLED], MAX_CLOSED_ORDERS),
+      ];
+    });
     return [...open, ...closed].sort((a, b) => Number(b.createdAt) - Number(a.createdAt));
   }
 
@@ -810,7 +815,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     // Lock the order row so two concurrent "complete" requests cannot both
     // pay the helper, and do the payment and the status change in ONE DB
     // transaction so money never moves without the order being COMPLETED.
-    await this.paymentsService.moneyTransaction(async (manager) => {
+    await this.moneySurely(async (manager) => {
       const order = await this.lockOrder(manager, orderId);
 
       // Only requester can mark order as completed
@@ -833,6 +838,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     });
 
     return this.findOrderById(orderId);
+  }
+
+  private moneySurely(work: (manager: EntityManager) => Promise<void>): Promise<void> {
+    return surely(this.dataSource, work, (run) => this.paymentsService.moneyTransaction(run));
   }
 
   /** Pay the held reward to the helper and close a locked, ACCEPTED order. */
@@ -1000,7 +1009,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     for (const { id } of due) {
       try {
         const updates: OrderUpdate[] = [];
-        await this.dataSource.transaction(async (manager) => {
+        await surely(this.dataSource, async (manager) => {
           const order = await this.lockOrder(manager, id);
           if (
             order.status !== OrderStatus.ACCEPTED ||
@@ -1062,7 +1071,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     let mail: string | null = null;
     let found: Order | null = null;
     let lateWin = false;
-    await this.dataSource.transaction(async (manager) => {
+    await surely(this.dataSource, async (manager) => {
       const order = await manager
         .createQueryBuilder(Order, 'o')
         .setLock('pessimistic_write')
@@ -1582,11 +1591,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return this.findOrderById(orderId);
   }
 
-  async cancelOrder(orderId: string, userId: string, { onlyUnpaid = false } = {}): Promise<Order> {
+  async cancelOrder(orderId: string, userId: string, { onlyUnpaid = false, onlyOpen = false } = {}): Promise<Order> {
     let reopened: Order | null = null;
     let notify: OrderUpdate | null = null;
 
-    await this.paymentsService.moneyTransaction(async (manager) => {
+    await this.moneySurely(async (manager) => {
       const order = await this.lockOrder(manager, orderId);
 
       // Both requester and helper can cancel
@@ -1608,6 +1617,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
 
       const isRequester = order.requesterId === userId;
+      if (onlyOpen && order.status === OrderStatus.ACCEPTED) {
+        throw new ConflictException('Someone has just taken this gig');
+      }
 
       if (isRequester && order.status === OrderStatus.ACCEPTED && !this.cancelRequestExpired(order)) {
         if (order.doneAt) {
@@ -1710,7 +1722,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /** The helper's answer to a pending cancellation request. */
   async answerCancelRequest(orderId: string, helperId: string, answer: CancelAnswer): Promise<Order> {
     let notify: OrderUpdate | null = null;
-    await this.paymentsService.moneyTransaction(async (manager) => {
+    await this.moneySurely(async (manager) => {
       const order = await this.lockOrder(manager, orderId);
       if (order.helperId !== helperId) {
         throw new BadRequestException('Only the helper can answer a cancellation request');
@@ -1753,7 +1765,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /** The team takes a gig down after a report (scripts/moderate). Waits for the messages, as the script exits afterwards. */
   async removeGig(orderId: string): Promise<Order> {
     let updates: OrderUpdate[] = [];
-    await this.paymentsService.moneyTransaction(async (manager) => {
+    await this.moneySurely(async (manager) => {
       const order = await this.lockOrder(manager, orderId);
       if (order.status !== OrderStatus.PENDING && order.status !== OrderStatus.ACCEPTED) {
         throw new BadRequestException(`This gig is already ${order.status.toLowerCase()}`);
@@ -1802,10 +1814,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         continue;
       }
       try {
-        await this.cancelOrder(id, userId);
+        // Of their own gigs only open ones: someone who took it meanwhile is not asked to cancel
+        await this.cancelOrder(id, userId, { onlyOpen: !helps });
         (helps ? reopened : removed).push(id);
       } catch (error) {
-        failed.push(`${id}: ${error.message}`);
+        if (error instanceof ConflictException) taken.push(gig);
+        else failed.push(`${id}: ${error.message}`);
       }
     }
     return { removed, reopened, failed, taken };
@@ -1823,7 +1837,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     if (outcome === 'payout') {
       await this.confirmAndPay(orderId, order.requesterId);
     } else {
-      await this.dataSource.transaction(async (manager) => {
+      await surely(this.dataSource, async (manager) => {
         const locked = await this.lockOrder(manager, orderId);
         if (locked.status !== OrderStatus.ACCEPTED || !(locked.cancelDeclinedAt || locked.disputedAt)) {
           throw new BadRequestException('This gig was settled in the meantime');
@@ -1865,7 +1879,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     for (const { id } of due) {
       try {
         const updates: OrderUpdate[] = [];
-        await this.dataSource.transaction(async (manager) => {
+        await surely(this.dataSource, async (manager) => {
           const order = await this.lockOrder(manager, id);
           if (order.status !== OrderStatus.ACCEPTED || order.chargebackAt || !this.cancelRequestExpired(order)) return;
           const toHelper = await this.refundAndCancel(manager, order, order.helperId);
@@ -1988,7 +2002,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       const late = Date.now() - since;
       const hours = Math.round(late / 3_600_000);
       try {
-        if (late <= MAIL_AGAIN_MS && (await this.stateOf(update.payload.orderId)) === state) {
+        // Without a state (the database was out too) a mail that may be old news beats none
+        if (late <= MAIL_AGAIN_MS && (state === null || (await this.stateOf(update.payload.orderId)) === state)) {
           await this.mailOrderUpdate(
             update,
             !hours ? '' : `This mail is ${hours === 1 ? 'an hour' : `${hours} hours`} late, so you have less time than it says. The gig's page in the app shows until when.\n\n`,

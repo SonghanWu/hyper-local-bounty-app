@@ -70,7 +70,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
   );
   // It may have been sent from here before the chat was left and opened again
   useEffect(() => onDraftReturned(orderId, setDraft), [orderId]);
-  /** Cancelled before this chat was opened: only to read. */
+  /** Cancelled, before this chat was opened or since: only to read. */
   const [isOver, setIsOver] = useState(false);
   const unanswered = useRef(0);
   const leaveWhenSent = useRef<(() => void) | null>(null);
@@ -83,7 +83,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
   useEffect(() => {
     navigation.setOptions({
       title: orderTitle,
-      headerRight: () => (
+      // Not before it is known who is in this chat, or there would be nobody to block
+      headerRight: loading ? undefined : () => (
         <Pressable
           onPress={() =>
             showSafetyMenu({
@@ -100,7 +101,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         </Pressable>
       ),
     });
-  }, [navigation, orderTitle, orderId, otherUser, earlier]);
+  }, [navigation, orderTitle, orderId, otherUser, earlier, loading]);
 
   /** Add messages, newest first, each one once. */
   const addMessages = useCallback((added: any[]) => {
@@ -148,12 +149,12 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         const other = order.requester?.id === myId ? order.helper : order.requester;
         if (!closed) setEarlier(order.earlierHelpers ?? []);
         if (!closed && other?.id) setOtherUser({ id: other.id, name: other.name });
-        return order.status as string;
+        if (!closed) setIsOver(order.status === 'CANCELLED');
       } catch (e) {
         console.warn('Could not load order for chat menu', e);
       }
     };
-    // Someone else may have taken over while this chat is open
+    // The gig may be cancelled, or someone else take over, while this chat is open
     const handleOrderUpdate = (data: any) => {
       if (myId && data?.orderId === orderId) findOther();
     };
@@ -166,7 +167,10 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     // The connection may have died unnoticed while the phone was in a pocket
     const appState = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
-      if (myId) loadHistory().catch(() => {});
+      if (myId) {
+        loadHistory().catch(() => {});
+        findOther();
+      }
       tryAgain();
     });
 
@@ -184,9 +188,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         const history = await loadHistory();
 
         myId = currentUser.id;
-        const status = await findOther();
+        await findOther();
         if (closed) return;
-        setIsOver(status === 'CANCELLED');
 
         chatSocket = io(`${API_BASE_URL}/chat`, {
           // Not with the login of whoever uses this phone next
