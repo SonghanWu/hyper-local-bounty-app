@@ -48,11 +48,16 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
   /** Changes that were sent, but the answer never came: the server may have either. */
   const unsure = useRef({ name: false, notificationRadius: false });
   const isLoaded = useRef(false);
+  // An answer that took longer must not replace a newer one, or what was saved since
+  const profileAsked = useRef(0);
+  const blockedAsked = useRef(0);
   const [blocked, setBlocked] = useState<BlockedPerson[]>([]);
 
   const loadBlocked = useCallback(async () => {
+    const request = ++blockedAsked.current;
     try {
       const response = await api.get('/users/me/blocks');
+      if (request !== blockedAsked.current) return;
       setBlocked(response.data?.blocks ?? []);
     } catch (error: any) {
       // The rest of the profile works without it
@@ -85,9 +90,10 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
   };
 
   const loadUserProfile = async (quietly = false) => {
+    const request = ++profileAsked.current;
     try {
       const response = await api.get('/users/me');
-      if (response.data.success) {
+      if (response.data.success && request === profileAsked.current) {
         const user = response.data.user;
         const before = saved.current;
         const now = { name: user.name, notificationRadius: user.notificationRadius || 2000 };
@@ -177,6 +183,8 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
         // Update local storage
         const user = response.data.user;
         await rememberMe(user);
+        // Also newer than any reload still on its way
+        profileAsked.current += 1;
         saved.current = { name: user.name, notificationRadius: user.notificationRadius };
         unsure.current = { name: false, notificationRadius: false };
         // Whatever was changed in the meantime stays
