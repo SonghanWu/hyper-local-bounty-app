@@ -245,6 +245,73 @@ describe('A helper whose Stripe account is gone', () => {
     expect(fresh).not.toBe(old);
   });
 
+  /** A paid gig whose helper then lost their Stripe account, or its transfers. */
+  async function heldFor(lost: 'account' | 'transfers') {
+    const requester = await h.user('Rita', false);
+    const person = await h.user('Gone', false);
+    await h.payments.startOnboarding(person);
+    const old = (await row(person)).stripeAccountId;
+    await h.db.query(`UPDATE users SET "stripePayoutsEnabled" = true WHERE id = $1`, [person.id]);
+    const { id } = await h.orders.createOrder(requester.id, { title: 'Carry boxes', rewardAmount: 40, latitude: 40.8, longitude: -73.9 });
+    await h.payments.preparePayment(await h.order(id), requester);
+    const paid = stripe.signed('payment_intent.succeeded', stripe.pay((await h.order(id)).paymentIntentId), 'whsec_a');
+    await h.payments.handleWebhook(Buffer.from(paid.payload), paid.signature);
+    await orders.acceptOrder(id, person.id);
+    if (lost === 'account') stripe.accounts.delete(old);
+    else stripe.accounts.get(old).refusesTransfers = true;
+    const sent = () => stripe.transfers.filter((t) => t.metadata.orderId === id).map((t) => t.destination);
+    /** What the helper does about it */
+    const fix = async () => {
+      if (lost === 'transfers') return void (stripe.accounts.get(old).refusesTransfers = false);
+      await h.payments.startOnboarding(await row(person));
+      stripe.accounts.get((await row(person)).stripeAccountId).payouts_enabled = true;
+    };
+    return { id, requester, person, old, sent, fix };
+  }
+  const PLAIN = /Your helper has to set up payouts again/;
+
+  describe.each(['account', 'transfers'] as const)('lost %s, with the reward held', (lost) => {
+    it('confirming says why in plain words, tells the helper once, and pays once they have', async () => {
+      const gig = await heldFor(lost);
+      const push = jest.spyOn(h.get(NotificationsService), 'sendToUser');
+      push.mockClear();
+      for (let i = 0; i < 2; i++) {
+        const r = await h.http('POST', `/orders/${gig.id}/complete`, { as: gig.requester });
+        expect([r.status, r.body.message]).toEqual([400, expect.stringMatching(PLAIN)]);
+      }
+      expect(push.mock.calls.filter(([id]) => id === gig.person.id)).toHaveLength(1);
+      expect(to(gig.person)).toHaveLength(1);
+      expect(await h.order(gig.id)).toMatchObject({ status: 'ACCEPTED', paymentStatus: 'PAID' });
+      await gig.fix();
+      expect((await h.http('POST', `/orders/${gig.id}/complete`, { as: gig.requester })).status).toBe(201);
+      expect(gig.sent()).toEqual([(await row(gig.person)).stripeAccountId]);
+    });
+
+    it('the payment 72 hours after "done" tells the helper, and goes through later', async () => {
+      const gig = await heldFor(lost);
+      await h.set(gig.id, { doneAt: new Date(Date.now() - 73 * 3_600_000) });
+      await orders.payUnansweredOrders();
+      await orders.payUnansweredOrders();
+      expect(to(gig.person).filter((m) => /set up payouts|Stripe/i.test(JSON.stringify(m)))).toHaveLength(1);
+      await gig.fix();
+      await orders.payUnansweredOrders();
+      await orders.payUnansweredOrders();
+      expect((await h.order(gig.id)).paymentStatus).toBe('PAID_OUT');
+      expect(gig.sent()).toHaveLength(1);
+    });
+
+    it('a dispute settled for the helper says the same, and can be settled later', async () => {
+      const gig = await heldFor(lost);
+      await h.set(gig.id, { disputedAt: new Date() });
+      await expect(orders.resolveDispute(gig.id, 'payout')).rejects.toThrow(PLAIN);
+      expect(to(gig.person).filter((m) => /set up payouts|Stripe/i.test(JSON.stringify(m)))).toHaveLength(1);
+      await gig.fix();
+      await orders.resolveDispute(gig.id, 'payout');
+      expect((await h.order(gig.id)).paymentStatus).toBe('PAID_OUT');
+      expect(gig.sent()).toHaveLength(1);
+    });
+  });
+
   it('can set up payouts again, and the team hears which account it was', async () => {
     const { person, old } = await orphaned();
     const status = await h.http('GET', '/payments/connect/status', { as: person });

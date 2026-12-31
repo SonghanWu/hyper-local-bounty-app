@@ -41,6 +41,20 @@ export const isRefusal = (error: any): boolean =>
  */
 const isGoneAccount = (error: any): boolean => error?.code === 'account_invalid' && error?.statusCode === 403;
 
+/** The held reward can't reach the helper until they set up payouts again. */
+export class HelperCannotBePaid extends BadRequestException {
+  constructor(
+    readonly helper: User,
+    readonly stripeAccountId: string,
+    readonly gone: boolean,
+  ) {
+    super(
+      'Your helper has to set up payouts again before they can be paid, so this gig is not completed yet. ' +
+        'The reward is still held. Confirm again once they have.',
+    );
+  }
+}
+
 const CHARGEBACK_HOLD =
   "The requester's bank is reviewing this payment, so it is on hold. Contact team@pin-gig.com if you need help.";
 
@@ -89,7 +103,8 @@ export class PaymentsService implements OnModuleInit {
   /** A helper has money due, but Stripe has switched their payouts off. */
   onPayoutsOff?: (helper: User, amountCents: number, month: string) => Promise<void>;
   /** Throwing keeps the old account id, which is otherwise lost. */
-  onAccountGone?: (helper: User, stripeAccountId: string, found: 'at payday' | 'at setup') => Promise<void>;
+  onAccountGone?: (helper: User, stripeAccountId: string, found: 'at payday' | 'at payment' | 'at setup') => Promise<void>;
+  onTransfersOff?: (helper: User, stripeAccountId: string) => Promise<void>;
   onPayoutReturned?: (stripeAccountId: string, payout: { id: string; amount: number }) => Promise<void>;
 
   constructor(
@@ -364,6 +379,7 @@ export class PaymentsService implements OnModuleInit {
       this.logger.error(`Could not switch ${helper.stripeAccountId} to manual payouts: ${error.message}`),
     );
     // Stripe forgets idempotency keys after a day, so look for an earlier try first
+    const account = helper.stripeAccountId;
     const earlier = await this.gw.findTransfer(order.id);
     // A refund we haven't heard of yet: paying the helper too would be from our own money
     if (!earlier && (await this.gw.isRefunded(order.paymentIntentId))) {
@@ -371,15 +387,30 @@ export class PaymentsService implements OnModuleInit {
     }
     order.stripeTransferId =
       earlier ??
-      (await this.gw.createTransfer({
-        amountCents: netCents,
-        destinationAccountId: helper.stripeAccountId,
-        sourceChargeId: chargeId,
-        orderId: order.id,
-      }));
+      (await this.gw
+        .createTransfer({ amountCents: netCents, destinationAccountId: account, sourceChargeId: chargeId, orderId: order.id })
+        .catch(async (error) => {
+          // A lost connection while asking leaves Stripe's first answer to speak for itself
+          const gone = !(await this.accountStatus(account).catch(() => true));
+          if (!gone && error.code !== 'insufficient_capabilities_for_transfer') throw error;
+          this.logger.error(`Helper ${helper.id} can't be paid for order ${order.id}: ${error.message}`);
+          throw new HelperCannotBePaid(helper, account, gone);
+        }));
     order.stripeChargeId = chargeId;
     order.paymentStatus = OrderPaymentStatus.PAID_OUT;
     return { netCents, feeCents };
+  }
+
+  /** Outside the money transaction, which was rolled back. Once per account. */
+  async tellCannotBePaid({ helper, stripeAccountId, gone }: HelperCannotBePaid): Promise<void> {
+    try {
+      if (!gone) return await this.onTransfersOff?.(helper, stripeAccountId);
+      await this.onAccountGone?.(helper, stripeAccountId, 'at payment');
+      await this.savePayoutsEnabled(helper.id, stripeAccountId, false);
+    } catch (error) {
+      // The next try to pay them tells again
+      this.logger.error(`Could not tell of helper ${helper.id} who can't be paid: ${error.message}`);
+    }
   }
 
   /**
