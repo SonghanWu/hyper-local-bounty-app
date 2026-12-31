@@ -20,7 +20,7 @@ import { useReload } from '../utils/useReload';
 
 const PAYOUTS_HELP =
   'Rewards for gigs you complete collect in your Stripe balance. On the 1st of each month ' +
-  'Stripe sends them to your bank once they reach $25; smaller amounts roll over to the next month.';
+  'Stripe sends them to your bank once they reach $25; smaller amounts and rewards from the last few days roll over to the next month.';
 
 interface Transaction {
   id: string;

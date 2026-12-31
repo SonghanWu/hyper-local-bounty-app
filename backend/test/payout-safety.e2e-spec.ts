@@ -16,16 +16,6 @@ beforeAll(async () => {
   jest.spyOn(h.get(NotificationsService), 'sendToUser').mockImplementation(async (to) => {
     pushes.push(to);
   });
-  // Like Stripe, unlike the stand-in: a reversal leaves the helper's balance
-  jest.spyOn(h.stripe, 'reverseTransfer').mockImplementation(async (transferId, orderId) => {
-    const before = h.stripe.reversals.length;
-    const id = await realStripe.reverseTransfer.call(h.stripe, transferId, orderId);
-    if (h.stripe.reversals.length > before) {
-      const t = h.stripe.transfers.find((x) => x.id === transferId);
-      h.stripe.balances.set(t.destination, h.stripe.balances.get(t.destination) - t.amount);
-    }
-    return id;
-  });
 });
 afterAll(() => h.stop());
 beforeEach(async () => {

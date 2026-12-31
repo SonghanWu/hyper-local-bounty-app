@@ -108,7 +108,7 @@ describe('Requests sent to Stripe', () => {
     await gateway.createTransfer(args);
     await gateway.createTransfer(args);
     await gateway.createTransfer({ ...args, afterReversalId: 'trr_1' });
-    expect(calls.map((c) => c.headers['idempotency-key'])).toEqual(['payout-o1', 'payout-o1', 'payout-o1-trr_1']);
+    expect(calls.map((c) => c.headers['idempotency-key'])).toEqual(['payout-o1-acct_1', 'payout-o1-acct_1', 'payout-o1-acct_1-trr_1']);
     expect(calls[0].body).not.toHaveProperty('source_transaction');
   });
 

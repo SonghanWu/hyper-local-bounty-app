@@ -78,6 +78,8 @@ export interface DeviceState {
   pushTokenHeld: Promise<void> | null;
   /** The gig of the notification whose tap started the app. */
   startedFrom: Tapped | null;
+  /** The tap expo-notifications remembers until it is cleared or the process ends. */
+  lastTap: unknown;
   /** Tap a notification while the app is running. */
   tapNotification: (what: Tapped) => void;
   /** Whether a notification that arrives while the app is on screen is shown. */
@@ -122,6 +124,7 @@ jest.mock('./device-state', () => ({
     pushToken: null,
     pushTokenHeld: null,
     startedFrom: null,
+    lastTap: null,
     tapNotification: () => undefined,
     showsNotification: async () => true,
     keychain: new Map(),
@@ -282,10 +285,19 @@ jest.mock('expo-notifications', () => {
     ),
     AndroidImportance: { MAX: 5 },
     setNotificationChannelAsync: async (id: string) => void device.channels.push(id),
-    getLastNotificationResponse: () => (device.startedFrom ? tapOn(device.startedFrom) : null),
+    // The same response, with the same identifier, on every call until it is cleared
+    // (NotificationsEmitter.kt, EmitterModule.swift)
+    getLastNotificationResponse: () => {
+      if (device.startedFrom) {
+        device.lastTap = tapOn(device.startedFrom);
+        device.startedFrom = null;
+      }
+      return device.lastTap;
+    },
+    clearLastNotificationResponse: () => void (device.lastTap = null),
     addNotificationReceivedListener: () => ({ remove: () => undefined }),
     addNotificationResponseReceivedListener: (onTap: (response: unknown) => void) => {
-      device.tapNotification = (what: Tapped) => onTap(tapOn(what));
+      device.tapNotification = (what: Tapped) => onTap((device.lastTap = tapOn(what)));
       return { remove: () => undefined };
     },
   };

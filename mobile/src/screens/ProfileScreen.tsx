@@ -259,7 +259,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
     <SafeAreaView style={styles.screen} edges={['top']}>
       <KeyboardAvoidingView
         style={styles.fill}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
           <Text style={[type.title, styles.title]}>Profile</Text>

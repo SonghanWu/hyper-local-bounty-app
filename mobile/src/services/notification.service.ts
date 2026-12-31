@@ -263,6 +263,14 @@ class NotificationService {
     }
   }
 
+  forgetLastResponse(): void {
+    try {
+      Notifications.clearLastNotificationResponse();
+    } catch {
+      // Not on the web either
+    }
+  }
+
   /**
    * Get the current push token
    */

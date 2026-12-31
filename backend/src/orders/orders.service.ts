@@ -1045,7 +1045,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
-  private async applyPaymentIssue({ kind, paymentIntentId, disputeId, refundedCents }: PaymentIssue): Promise<void> {
+  private async applyPaymentIssue({ kind, paymentIntentId, disputeId, disputedCents, refundedCents }: PaymentIssue): Promise<void> {
     const updates: OrderUpdate[] = [];
     let mail: string | null = null;
     let found: Order | null = null;
@@ -1066,6 +1066,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       // The requester confirmed, but Stripe's answer never arrived: finish that first
       if (lostAnswer) await this.payHelper(manager, order);
       const held = order.paymentStatus === OrderPaymentStatus.PAID;
+      const dollars = (cents: number) => `$${(cents / 100).toFixed(2)}`;
+      const restCents = toCents(order.rewardAmount) - (disputedCents ?? toCents(order.rewardAmount));
+      /** Rare: the bank wants only a part of the payment back. */
+      const partOf = restCents > 0 ? `${dollars(disputedCents)} of the ${dollars(toCents(order.rewardAmount))}` : null;
       const tell = (to: string | null, status: string, message: string) => {
         if (to) updates.push({ to, payload: { orderId: order.id, title: order.title, status, message } });
       };
@@ -1125,6 +1129,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           }
           if (held) {
             mail = 'The bank opened a chargeback. The reward is frozen. Answer it in the Stripe dashboard before its deadline.';
+          } else if (partOf && order.paymentStatus === OrderPaymentStatus.PAID_OUT) {
+            mail = `The bank opened a chargeback over ${partOf} after the order was completed. The helper keeps their payment. Answer it in the Stripe dashboard before its deadline.`;
           } else if (
             order.paymentStatus === OrderPaymentStatus.PAID_OUT &&
             (await this.paymentsService.reverseHelperTransfer(order))
@@ -1231,7 +1237,18 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             : order.stripeTransferReversalId
               ? "The chargeback was lost. The helper's share had been taken back, so PinGig loses only its fee and Stripe's dispute fee. Decide whether to pay the helper for work already done."
               : 'The chargeback was lost after the helper was paid. PinGig bears the loss.';
-          if (ours) close(`"${order.title}" was cancelled because the bank returned the payment`);
+          if (partOf) {
+            mail = ours
+              ? `The chargeback was lost, so the requester has ${partOf} back and the order is cancelled. PinGig still holds the other ${dollars(restCents)}: refund it in the Stripe dashboard${order.helperId ? ', or decide whether to pay the helper for work already done' : ''}.`
+              : `The chargeback over ${partOf} was lost after the helper was paid. PinGig bears the loss.`;
+          }
+          if (ours) {
+            close(
+              partOf
+                ? `"${order.title}" was cancelled because the bank returned part of the payment. PinGig will settle the rest. Questions: team@pin-gig.com.`
+                : `"${order.title}" was cancelled because the bank returned the payment`,
+            );
+          }
           if (order.paymentStatus === OrderPaymentStatus.PAID_OUT) {
             order.returnedAt = new Date();
             if (order.stripeTransferReversalId) {
