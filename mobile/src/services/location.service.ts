@@ -86,6 +86,15 @@ class LocationService {
     }
   }
 
+  /** Whether the phone's own location switch is on. */
+  async isSwitchedOnHere(): Promise<boolean> {
+    try {
+      return await Location.hasServicesEnabledAsync();
+    } catch {
+      return true;
+    }
+  }
+
   /** Whether location is allowed now, without asking. */
   async isAllowed(): Promise<boolean> {
     try {
@@ -320,8 +329,11 @@ class LocationService {
     return true;
   }
 
-  /** Calls back as the phone moves, for a screen that shows what is around it. Resolves with how to stop. */
-  async follow(onLocation: (location: UserLocation) => void): Promise<() => void> {
+  /**
+   * Calls back as the phone moves, for a screen that shows what is around it.
+   * Resolves with how to stop, or null if it can't be followed just now.
+   */
+  async follow(onLocation: (location: UserLocation) => void): Promise<(() => void) | null> {
     try {
       const watch = await Location.watchPositionAsync(
         { accuracy: Location.Accuracy.Balanced, distanceInterval: 50, mayShowUserSettingsDialog: false },
@@ -329,7 +341,7 @@ class LocationService {
       );
       return () => watch.remove();
     } catch {
-      return () => undefined;
+      return null;
     }
   }
 

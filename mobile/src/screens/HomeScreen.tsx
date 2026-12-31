@@ -67,6 +67,8 @@ export default function HomeScreen({ navigation }: Props) {
   const [searchFrom, setSearchFrom] = useState<UserLocation | null>(null);
   const starting = useRef(false);
   const [locationDenied, setLocationDenied] = useState(false);
+  /** The phone's own switch. */
+  const [locationOff, setLocationOff] = useState(false);
   const [searchRadius, setSearchRadius] = useState(1000); // Default 1km
   const [gigs, setGigs] = useState<NearbyGig[] | null>(null);
   /** The distance the list was searched with, which can be older than the chosen one. */
@@ -164,7 +166,7 @@ export default function HomeScreen({ navigation }: Props) {
       forgetPosition();
       return null;
     }
-    return locationService.locate((location) => {
+    const found = await locationService.locate((location) => {
       locationRef.current = location;
       setCurrentLocation(location);
       setSearchFrom((from) =>
@@ -172,6 +174,8 @@ export default function HomeScreen({ navigation }: Props) {
       );
       if (!location.approximate) locationService.reportOnce(location);
     }, mayAsk);
+    if (!found) setLocationOff(!(await locationService.isSwitchedOnHere()));
+    return found;
   };
 
   const hasList = useRef(false);
@@ -301,10 +305,15 @@ export default function HomeScreen({ navigation }: Props) {
     }
     if (!location) {
       setIsPosting(false);
-      if (currentLocation && (await locationService.isAllowed())) {
-        Alert.alert("Can't find your exact location", 'Move closer to a window or outside, then try again.');
-      } else {
+      if (!(await locationService.isAllowed())) {
         Alert.alert('Location needed', 'Allow location access in Settings, so helpers can find your gig.');
+      } else if (!(await locationService.isSwitchedOnHere())) {
+        Alert.alert('Location is off', "Turn on your phone's location, then try again, so helpers can find your gig.");
+      } else {
+        Alert.alert(
+          currentLocation ? "Can't find your exact location" : "Can't find your location",
+          'Move closer to a window or outside, then try again.',
+        );
       }
       return false;
     }
@@ -397,6 +406,18 @@ export default function HomeScreen({ navigation }: Props) {
           body="Check your internet connection and try again."
         >
           <Button label="Try again" onPress={start} />
+        </Message>
+      );
+    }
+    // Nothing is wrong with their settings: the phone just has no position yet
+    if (!currentLocation && !locationDenied && !locationOff) {
+      return (
+        <Message
+          icon="location-outline"
+          title="Can't find your location"
+          body="Your phone didn't say where it is. Move near a window or outside, then try again."
+        >
+          <Button label="Try again" onPress={handleRetryLocation} />
         </Message>
       );
     }

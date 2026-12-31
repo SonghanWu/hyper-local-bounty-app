@@ -12,6 +12,13 @@ import { SafetyService } from '../safety/safety.service';
 /** Messages sent to the app when a chat opens. */
 const MAX_HISTORY = 2000;
 
+/** The person a message was written to is not in the gig any more. */
+export class RecipientGone extends BadRequestException {
+  constructor() {
+    super('The person you wrote this to is no longer in this gig, so it was not sent.');
+  }
+}
+
 @Injectable()
 export class ChatService {
   constructor(
@@ -32,6 +39,7 @@ export class ChatService {
     senderId: string,
     message: string,
     id?: string,
+    to?: string,
   ): Promise<ChatMessage> {
     // Sent again because our answer got lost: it is in the chat, whatever happened to the gig since
     const earlier = id && (await this.chatMessagesRepository.findOneBy({ id, orderId, senderId }));
@@ -57,6 +65,7 @@ export class ChatService {
     if (!otherUserId) {
       throw new BadRequestException('Nobody is helping with this gig right now, so there is no one to read this.');
     }
+    if (to && to !== otherUserId) throw new RecipientGone();
     if (await this.safetyService.isBlockedEitherWay(senderId, otherUserId)) {
       throw new ForbiddenException('You cannot message this user');
     }

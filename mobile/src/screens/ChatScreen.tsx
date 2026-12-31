@@ -108,6 +108,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     setDraft(chatDrafts.get(key) ?? '');
     return onDraftReturned(key, setDraft);
   }, [orderId, personId]);
+  /** Asks again who is in this chat. */
+  const lookAgain = useRef(() => {});
   /** Cancelled, before this chat was opened or since: only to read. */
   const [isOver, setIsOver] = useState(false);
   const unanswered = useRef(0);
@@ -205,6 +207,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         console.warn('Could not load order for chat menu', e);
       }
     };
+    lookAgain.current = () => void (myId && findOther());
     // The gig may be cancelled, or someone else take over, while this chat is open
     const handleOrderUpdate = (data: any) => {
       if (myId && data?.orderId === orderId) findOther();
@@ -376,10 +379,13 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       // Put the text back in the field, after anything that is there already
       if (!loggedOut) returnToDraft(key, text);
       // Refused, e.g. by a block or the content filter: say so, or it looks sent
-      Alert.alert(
-        'Message not sent',
-        about + (result.status === 'refused' ? result.reason : 'No connection. Please try again in a moment.'),
-      );
+      let why = result.status === 'refused' ? result.reason : 'No connection. Please try again in a moment.';
+      if (result.status === 'refused' && result.gone) {
+        // The field turns to whoever is here now, so the words are shown here too
+        why += `\n\n${text}`;
+        lookAgain.current();
+      }
+      Alert.alert('Message not sent', about + why);
     },
     [],
   );

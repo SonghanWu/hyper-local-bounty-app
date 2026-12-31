@@ -240,6 +240,7 @@ jest.mock('expo-location', () => {
       status: device.locationAllowed ? 'granted' : 'denied',
     }),
     getCurrentPositionAsync: fix,
+    hasServicesEnabledAsync: async () => device.locationOn,
     getLastKnownPositionAsync: async () =>
       device.gpsMs === Infinity && !device.lastKnown ? new Promise(() => undefined) :
       device.locationOn &&

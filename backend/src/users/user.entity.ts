@@ -177,6 +177,11 @@ export class User {
       suspendedAt,
       ...profile
     } = this;
-    return { ...profile, demo: demoGroupOf(this.email) !== null };
+    return {
+      ...profile,
+      demo: demoGroupOf(this.email) !== null,
+      // Cleared when a mail fails, which can be after sign-up has answered
+      ...(!this.emailVerified && !emailVerificationSentAt ? { codeSent: false } : {}),
+    };
   }
 }

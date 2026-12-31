@@ -16,6 +16,7 @@ import { rememberMe } from '../services/me';
 import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RootStackParamList } from '../navigation/types';
 import api, { authApi } from '../services/api';
+import { takeDraftsBack } from '../services/chat-drafts';
 import { inWords } from '../utils/showError';
 import { justSentOne } from '../utils/verifyEmail';
 import notificationService from '../services/notification.service';
@@ -51,6 +52,7 @@ export default function LoginScreen({ navigation }: Props) {
 
       // The token is already saved by api.ts
       await rememberMe(response.user);
+      takeDraftsBack(response.user.id);
 
       // Register for push notifications (non-blocking)
       notificationService.registerForPushNotifications().catch((error) => {

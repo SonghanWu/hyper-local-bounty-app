@@ -8,11 +8,12 @@ const SEND_TIMEOUT_MS = 10000;
 const CONNECT_TIMEOUT_MS = 8000;
 
 /** 'unknown': it left the phone, but nothing came back in time. */
-export type SendResult = { status: 'sent' | 'offline' | 'unknown' } | { status: 'refused'; reason: string };
+export type SendResult = { status: 'sent' | 'offline' | 'unknown' } | { status: 'refused'; reason: string; gone?: boolean };
 
 interface Outgoing {
   id: string;
   text: string;
+  to?: string;
   /** Handed to the current connection. */
   onItsWay: boolean;
   timer: ReturnType<typeof setTimeout>;
@@ -49,6 +50,7 @@ export class ChatOutbox {
       const message: Outgoing = {
         id,
         text,
+        to,
         onItsWay: false,
         timer: setTimeout(() => message.finish({ status: 'offline' }), CONNECT_TIMEOUT_MS),
         finish: (result) => {
@@ -83,9 +85,11 @@ export class ChatOutbox {
       message.timer = setTimeout(() => message.finish({ status: 'unknown' }), SEND_TIMEOUT_MS);
       this.socket.emit(
         'send_message',
-        { id: message.id, orderId: this.orderId, message: message.text },
-        (response: { error?: string }) =>
-          message.finish(response.error ? { status: 'refused', reason: response.error } : { status: 'sent' }),
+        { id: message.id, orderId: this.orderId, message: message.text, to: message.to || undefined },
+        (response: { error?: string; gone?: boolean }) =>
+          message.finish(
+            response.error ? { status: 'refused', reason: response.error, gone: response.gone } : { status: 'sent' },
+          ),
       );
     }
   }

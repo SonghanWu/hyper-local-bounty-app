@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { Alert, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text } from 'react-native';
+import React, { useEffect, useRef, useState } from 'react';
+import { Alert, AppState, KeyboardAvoidingView, Platform, ScrollView, StyleSheet, Text } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useHeaderHeight } from '@react-navigation/elements';
 import { me, rememberMe } from '../services/me';
@@ -11,6 +11,9 @@ import { Button, Field, FormError } from '../components/ui';
 import { colors, fonts, type } from '../theme';
 import { inWords, showError } from '../utils/showError';
 import { plainDigits } from '../utils/digits';
+
+/** A mail can fail after the server has answered: it gives up after 20 seconds. */
+const ASK_AGAIN_MS = [5_000, 25_000];
 
 interface Props {
   navigation: NativeStackNavigationProp<RootStackParamList, 'VerifyEmail'>;
@@ -26,6 +29,29 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
   const [error, setError] = useState<string | null>(null);
   const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
+
+  /** Counts up with each new code, so an answer about the one before is ignored. */
+  const newCodes = useRef(0);
+  const [asking, setAsking] = useState(0);
+  useEffect(() => {
+    if (!codeSent) return;
+    const about = newCodes.current;
+    let left = false;
+    const ask = () =>
+      api.get('/users/me').then(
+        ({ data }) => {
+          if (!left && about === newCodes.current && data.user.codeSent === false) setCodeSent(false);
+        },
+        () => undefined,
+      );
+    const timers = ASK_AGAIN_MS.map((ms) => setTimeout(ask, ms));
+    const appState = AppState.addEventListener('change', (state) => state === 'active' && ask());
+    return () => {
+      left = true;
+      timers.forEach(clearTimeout);
+      appState.remove();
+    };
+  }, [codeSent, asking]);
 
   // Asked for while posting or accepting: back to that gig, with what was typed
   const leave = () => {
@@ -59,9 +85,11 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
 
   const resend = async () => {
     setResending(true);
+    newCodes.current += 1;
     try {
       await api.post('/auth/resend-verification');
       setCodeSent(true);
+      setAsking((n) => n + 1);
       // The complaint was about the code before this one
       setError(null);
       Alert.alert('Code sent', `We sent a new code to ${email}.`);
