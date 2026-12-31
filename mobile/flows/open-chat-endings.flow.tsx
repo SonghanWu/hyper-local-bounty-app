@@ -9,13 +9,14 @@ const CLOSED = 'This gig was cancelled, so nobody can write here anymore.';
 
 const canWrite = (phone: Phone) => phone.elements().some((n) => n.props.placeholder === 'Type a message');
 
-/** What the database has for this person's gig of this title. */
-const gig = (title: string, requester: Phone) =>
-  database(
-    'SELECT o.status, o."paymentStatus", h.name AS helper FROM orders o JOIN users r ON r.id = o."requesterId" ' +
-      'LEFT JOIN users h ON h.id = o."helperId" WHERE o.title = $1 AND r.name = $2 ORDER BY o."createdAt" DESC LIMIT 1',
-    [title, requester.owner],
+/** What the database has for this person's gig of this title. Other files have an Ann with the same gig. */
+async function gig(title: string, requester: Phone) {
+  const { id } = (await requester.myGigs()).find((mine) => mine.title === title)!;
+  return database(
+    'SELECT o.status, o."paymentStatus", h.name AS helper FROM orders o LEFT JOIN users h ON h.id = o."helperId" WHERE o.id = $1',
+    [id],
   )[0];
+}
 
 /** Both on the gig's page, talked a little, and back. */
 async function start(requester: Phone, helper: Phone, title: string, reward = '20') {
@@ -70,7 +71,7 @@ test('the helper agrees to cancel while the requester is in the middle of typing
   await ann.sees('Cancelled');
   expect(ann.hasButton('Chat with Ben')).toBe(false);
   expect(ben.hasButton('Chat with Ann')).toBe(false);
-  expect(gig('Walk the dog', ann)).toMatchObject({ status: 'CANCELLED', paymentStatus: 'REFUNDED' });
+  expect(await gig('Walk the dog', ann)).toMatchObject({ status: 'CANCELLED', paymentStatus: 'REFUNDED' });
   await money(ann, ['Paid: Walk the dog | −$20.00', 'Refunded: Walk the dog | +$20.00']);
   await money(ben, []);
 });
@@ -105,7 +106,7 @@ test('the helper gives up a disputed gig while both chats are open to it', async
   await ben.tap('Chat with Ann');
   await ben.sees(CLOSED);
   await ben.sees('You know what, keep your money');
-  expect(gig('Fix the gate', ann)).toMatchObject({ status: 'CANCELLED', paymentStatus: 'REFUNDED' });
+  expect(await gig('Fix the gate', ann)).toMatchObject({ status: 'CANCELLED', paymentStatus: 'REFUNDED' });
   await money(ann, ['Paid: Fix the gate | −$20.00', 'Refunded: Fix the gate | +$20.00']);
   await money(ben, []);
 });
@@ -133,7 +134,7 @@ test('the verdict refunds while both sit in the chat', async () => {
   await ben.goBack();
   await ben.sees('Cancelled');
   await ben.sees('The dispute is settled');
-  expect(gig('Mow the lawn', ann)).toMatchObject({ status: 'CANCELLED', paymentStatus: 'REFUNDED' });
+  expect(await gig('Mow the lawn', ann)).toMatchObject({ status: 'CANCELLED', paymentStatus: 'REFUNDED' });
   await money(ann, ['Paid: Mow the lawn | −$20.00', 'Refunded: Mow the lawn | +$20.00']);
   await money(ben, []);
 });
@@ -163,7 +164,7 @@ test('the gig is cancelled while the requester is without signal with the chat o
     ann.device.dialogs.length = 0;
     await ann.goBack();
     await ann.sees('Cancelled');
-    expect(gig('Carry boxes', ann)).toMatchObject({ status: 'CANCELLED', paymentStatus: 'REFUNDED' });
+    expect(await gig('Carry boxes', ann)).toMatchObject({ status: 'CANCELLED', paymentStatus: 'REFUNDED' });
   } finally {
     network.stop();
   }
@@ -193,7 +194,7 @@ test('the helper drops out under an open chat, a message bounces, and it gets th
   await ann.goBack();
   await ann.sees('In progress');
   await ann.sees('Chat with Ben');
-  expect(gig('Water the plants', ann)).toMatchObject({ status: 'ACCEPTED', paymentStatus: 'PAID', helper: 'Ben' });
+  expect(await gig('Water the plants', ann)).toMatchObject({ status: 'ACCEPTED', paymentStatus: 'PAID', helper: 'Ben' });
   await money(ann, ['Paid: Water the plants | −$20.00']);
 });
 
@@ -259,9 +260,9 @@ test('three gigs in both directions end three ways, with trips through the tabs 
   await ann.answer('Gig updated');
   await ann.sees(CLOSED);
 
-  expect(gig('Shovel snow', ann)).toMatchObject({ status: 'CANCELLED', paymentStatus: 'REFUNDED' });
-  expect(gig('Feed the cat', ben)).toMatchObject({ status: 'COMPLETED', paymentStatus: 'PAID_OUT' });
-  expect(gig('Buy milk', ann)).toMatchObject({ status: 'CANCELLED', paymentStatus: 'REFUNDED' });
+  expect(await gig('Shovel snow', ann)).toMatchObject({ status: 'CANCELLED', paymentStatus: 'REFUNDED' });
+  expect(await gig('Feed the cat', ben)).toMatchObject({ status: 'COMPLETED', paymentStatus: 'PAID_OUT' });
+  expect(await gig('Buy milk', ann)).toMatchObject({ status: 'CANCELLED', paymentStatus: 'REFUNDED' });
   await money(ann, [
     'Paid: Shovel snow | −$30.00',
     'Refunded: Shovel snow | +$30.00',
@@ -294,7 +295,7 @@ test('a verdict for the helper completes the gig and leaves the open chat writab
   await chat(ben, 'Sorry to hear that');
   await ann.sees('Sorry to hear that');
   expect(ann.reads(CLOSED)).toBe(false);
-  expect(gig('Clear the gutter', ann)).toMatchObject({ status: 'COMPLETED', paymentStatus: 'PAID_OUT' });
+  expect(await gig('Clear the gutter', ann)).toMatchObject({ status: 'COMPLETED', paymentStatus: 'PAID_OUT' });
   await money(ann, ['Paid: Clear the gutter | −$20.00']);
   await money(ben, ['Earned: Clear the gutter | +$17.00']);
 });
@@ -319,7 +320,7 @@ test('the same two cancel by agreement over and over, taking turns as helper, ea
     await requester.sees(CLOSED);
     expect(canWrite(requester)).toBe(false);
     requester.device.dialogs.length = 0;
-    expect(gig(title, requester)).toMatchObject({ status: 'CANCELLED', paymentStatus: 'REFUNDED' });
+    expect(await gig(title, requester)).toMatchObject({ status: 'CANCELLED', paymentStatus: 'REFUNDED' });
     rows.get(requester)!.push(`Paid: ${title} | −$20.00`, `Refunded: ${title} | +$20.00`);
   }
   await money(ann, rows.get(ann)!);
