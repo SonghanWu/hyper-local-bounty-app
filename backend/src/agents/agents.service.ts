@@ -190,7 +190,10 @@ export class AgentsService {
     return {
       ...this.describe(order),
       messages: messages.slice(-MAX_MESSAGES_SHOWN).map(({ senderId, message, createdAt }) => ({
-        from: senderId !== agent.userId ? 'helper' : message.startsWith(AGENT_PREFIX) ? 'agent' : 'owner',
+        from:
+          senderId !== agent.userId
+            ? senderId === order.helperId ? 'helper' : 'earlier helper'
+            : message.startsWith(AGENT_PREFIX) ? 'agent' : 'owner',
         text: message,
         at: createdAt,
       })),
