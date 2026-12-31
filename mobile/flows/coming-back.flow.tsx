@@ -154,6 +154,7 @@ test('paid while the helper has the Wallet open and the app away: listed once on
   await ben.sees('Waiting for confirmation');
   await ben.goBack();
   await ben.tap('Wallet');
+  await ben.sees('No payments yet');
   await openMyGig(ann, 'Wash the car');
 
   await leave(ben);
