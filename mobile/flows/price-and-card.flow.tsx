@@ -202,7 +202,7 @@ test('paid on one phone, cancelled on the other before Stripe has said so: the m
   await tablet.answer('Cancel this gig?', 'Cancel gig');
   await tablet.answer('Gig cancelled');
   await stripeSpeaks();
-  await ann.answer(/Payment/);
+  await ann.answer(/^(Payment received|Gig cancelled)/);
   // Had the cancelling taken longer than the app waits, this looks again
   await ann.leaveAndReturn();
   await ann.sees('Cancelled');
