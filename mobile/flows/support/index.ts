@@ -21,7 +21,7 @@ jest.doMock('react', () => {
  * Give someone a phone of their own: a separate copy of the app and its state.
  * It reaches the backend directly, or through a Network that can fail.
  */
-export function phoneFor(owner: string, network?: { url: string }, os: 'ios' | 'android' = 'ios'): Phone {
+export function phoneFor(owner: string, network?: { url: string }, os: 'ios' | 'android' = process.env.FLOW_OS === 'android' ? 'android' : 'ios'): Phone {
   let phone: Phone;
   process.env.PHONE_URL = network?.url ?? process.env.FLOW_URL;
   handingOut = true;

@@ -21,6 +21,8 @@ export interface Dialog {
   buttons: Array<{ text?: string; onPress?: () => unknown }>;
   /** Android only: may it be dismissed with the back button or a tap outside? */
   cancelable?: boolean;
+  /** Android only: another alert took its place. */
+  dismiss?: () => void;
 }
 
 /** The gig a notification is about, or all of its data. */
@@ -368,7 +370,13 @@ jest.mock('react-native/Libraries/NativeModules/specs/NativeDialogManagerAndroid
       text === undefined ? [] : [{ text, onPress: () => onAction(constants.buttonClicked, key) }];
     // Alert.js loads this while running, outside the phone's copy of the app, so
     // phone.tsx says whose dialog it is
-    (globalThis as any).showingOn.dialogs.push({
+    const { dialogs } = (globalThis as any).showingOn;
+    // One at a time: a new alert dismisses the one that is up (DialogModule.kt dismissExisting).
+    // The phone's own dialogs are other windows and stay
+    const up = dialogs.findIndex((d: any) => d.cancelable !== undefined);
+    if (up >= 0) dialogs.splice(up, 1)[0].dismiss();
+    dialogs.push({
+      dismiss: () => onAction(constants.dismissed),
       title: config.title,
       message: config.message || undefined,
       cancelable: config.cancelable,

@@ -12,6 +12,7 @@ SEEDS=7,8,9 STEPS=600 npx jest -c jest.flows.config.js random   # other random w
 SEEDS=7,8,9 STEPS=40 npx jest -c jest.flows.config.js model-days   # other random days
 SEEDS=7,8,9 STEPS=200 npx jest -c jest.flows.config.js neighbourhood   # five people, SHRINK=1 to cut a failure down
 FLOW_LATE_MS=300 npx jest -c jest.flows.config.js wallet   # every answer 150 to 450 ms late; tests that count requests may fail this way
+FLOW_OS=android npx jest -c jest.flows.config.js interruptions   # Android phones; iPhone wording in a test may fail
 ROUNDS=20 npx jest -c jest.flows.config.js lifecycle            # more gigs in a row
 ```
 
@@ -91,7 +92,8 @@ disabled or behind a dialog fails. When a step fails, it prints what was on scre
 
 `phoneFor(name, network, 'android')` gives an Android phone: React Native's real
 `Alert` (at most three buttons) and `BackHandler` run, `back()` and dialogs that
-can't be dismissed behave as there, and a modal's `onDismiss` never fires.
+can't be dismissed behave as there, a new alert takes the place of the one that
+is up, and a modal's `onDismiss` never fires.
 
 ## What these can't catch
 
@@ -102,6 +104,7 @@ touch areas and native crashes still need a look on a device.
 | `walked-away` | A button tapped, then on to something else before the server answers: no pop-up about the wrong gig, no payment sheet over other work, nothing typed is lost |
 | `anything-goes` | Seeded random walks on three phones (one Android, one account on two) where the signal, the server, the app, storage, the Keychain, location, the card and the login go wrong between taps, load balancer pages appear, killed apps come back as a fresh copy, the map is used, alerts are switched and tabs opened mid-action; then everything is repaired and phones, server and money are compared (`SEEDS`, `STEPS`) |
 | `anything-goes-found` | What `anything-goes` turned up, each as a short fixed story |
+| `android-whole-days` | A gig's whole life between two Android phones with Back at each step, news over an open question, a notification tapped with the app closed, notifications allowed later in Settings |
 | `android-days` | Whole gigs on Android: the Back button at every moment, walking away before the answer, leaving the app and coming back |
 | `a-day-later` | New-gig alerts for a day after the app was opened, and none after switching them off, logging out or losing permission |
 | `held-answers` | The load balancer answers 502, 503 or 504, at once or late, whether or not the server did the work: nothing twice, nothing untrue |
