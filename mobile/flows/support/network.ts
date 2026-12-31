@@ -15,6 +15,7 @@ export class Network {
   swallows: 'up' | 'down' | null = null;
   private online = true;
   private readonly links = new Set<Socket>();
+  private readonly dead = new WeakSet<Socket>();
   private readonly server = net.createServer((phone) => this.relay(phone));
 
   static async start() {
@@ -37,6 +38,11 @@ export class Network {
     this.online = true;
   }
 
+  /** The far end of what is open now is gone, and the phone doesn't find out. New connections work. */
+  forget() {
+    for (const link of this.links) this.dead.add(link);
+  }
+
   stop() {
     this.cut();
     this.server.close();
@@ -51,6 +57,7 @@ export class Network {
     for (const [from, to] of [[phone, backend], [backend, phone]]) {
       this.links.add(from);
       from.on('data', (data) => {
+        if (this.dead.has(from)) return;
         if (this.swallows === (from === phone ? 'up' : 'down')) return;
         if (this.blocksWebSockets && /^upgrade: websocket/im.test(data.toString('latin1'))) return from.destroy();
         setTimeout(() => !to.destroyed && to.write(data), this.delayMs);
