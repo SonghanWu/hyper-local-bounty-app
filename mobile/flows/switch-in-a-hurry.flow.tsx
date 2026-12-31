@@ -92,4 +92,5 @@ test('logged out while sharing is still starting: the next person is not followe
   await logOut(phone);
   await sleep(STARTS_AFTER + 200);
   expect(phone.device.watchers.size).toBe(0);
+  expect(phone.device.dialogs).toHaveLength(0);
 });

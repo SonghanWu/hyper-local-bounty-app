@@ -375,7 +375,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       try {
         // If the mail fails, the claim is undone too
         await this.dataSource.transaction(async (manager) => {
-          if (!(await this.claimNotice(manager, `payouts ${month}`))) return;
+          if (!(await this.claimNotice(manager, `payouts ${month}${late ? ' last try' : ''}`))) return;
           await this.tellTeam(
             'Monthly payouts had errors',
             `${failed} helper payout(s) failed for ${month}. ${late ? 'Their money stays in their balance until next month.' : 'They are retried on every sweep today and once more tomorrow.'}\n\n${errors.join('\n')}`,

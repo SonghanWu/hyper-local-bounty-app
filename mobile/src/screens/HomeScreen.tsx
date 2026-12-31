@@ -230,9 +230,14 @@ export default function HomeScreen({ navigation }: Props) {
 
   const handleAlertsChange = async (on: boolean) => {
     if (!on) return stopSharing();
+    const choice = sharingChoice.current;
     setWantsAlerts(true);
     await locationService.forgetChoice();
     await locate();
+    // Without location nothing is sent, and no alert would ever come
+    if (!(await locationService.isAllowed()) && choice === sharingChoice.current) {
+      Alert.alert('Location not available', 'Check location access in Settings.');
+    }
   };
 
   const handleTrackingChange = async (on: boolean) => {
@@ -241,10 +246,11 @@ export default function HomeScreen({ navigation }: Props) {
       return;
     }
     const choice = ++sharingChoice.current;
+    const login = currentLogin();
     // At once, or it looks as if the tap did nothing
     setIsTracking(true);
     const success = await locationService.startTracking();
-    if (choice !== sharingChoice.current) return;
+    if (choice !== sharingChoice.current || login !== currentLogin()) return;
     setIsTracking(success);
     if (!success) {
       Alert.alert('Location not available', 'Check location access in Settings.');
@@ -284,7 +290,10 @@ export default function HomeScreen({ navigation }: Props) {
     setIsPosting(true);
     // Helpers walk to this spot, so it can't be where the phone was a while ago
     const attempt = formClosed.current;
+    const login = currentLogin();
     const location = await locationService.getCurrentLocation();
+    // Logged out meanwhile: not to be posted by whoever is here now
+    if (login !== currentLogin()) return false;
     if (attempt !== formClosed.current) {
       setIsPosting(false);
       return false;

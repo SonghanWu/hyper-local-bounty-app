@@ -161,6 +161,46 @@ describe('A rehearsal of payday', () => {
     expect(payoutMails(who)).toEqual([expect.objectContaining({ text: expect.stringContaining('$34.00') })]);
   });
 
+  /** Stripe repeats its first answer to a key for at least a day, a refusal too. */
+  function refusing(account: string, isRefused: () => boolean) {
+    const create = jest.spyOn(a.stripe, 'createPayout');
+    const usual = create.getMockImplementation();
+    const refusedKeys = new Set<string>();
+    create.mockImplementation(async (to, cents, key) => {
+      if (to === account && (isRefused() || refusedKeys.has(key))) {
+        refusedKeys.add(key);
+        throw stripeError('StripeInvalidRequestError', 'Payouts are paused');
+      }
+      return usual(to, cents, key);
+    });
+    return () => create.mockImplementation(usual);
+  }
+
+  it('refused all day on the 1st: the last try on the 2nd is a new one, also at the same hour', async () => {
+    const who = await a.user('Lea');
+    await earn(who, 40);
+    let refused = true;
+    const restore = refusing(who.stripeAccountId, () => refused);
+    await sweep(a, '2027-06-01T00:00:00Z');
+    refused = false;
+    await sweep(a, '2027-06-02T00:00:00Z');
+    restore();
+    expect(paidOut(who)).toEqual([3400]);
+  });
+
+  it('refused on the 2nd as well: the team hears that this was the last try, and whose money waits', async () => {
+    const who = await a.user('Ned');
+    await earn(who, 40);
+    const restore = refusing(who.stripeAccountId, () => true);
+    const teamMails = () => a.teamMails('Monthly payouts had errors').filter((m) => m.text.includes(who.email));
+    for (const at of ['2027-07-01T00:00:00Z', '2027-07-01T09:00:00Z']) await sweep(a, at);
+    expect(teamMails()).toEqual([expect.objectContaining({ text: expect.stringContaining('once more tomorrow') })]);
+    for (const at of ['2027-07-02T00:00:00Z', '2027-07-02T00:10:00Z']) await sweep(a, at);
+    restore();
+    expect(teamMails()).toHaveLength(2);
+    expect(teamMails()[1].text).toContain('until next month');
+  });
+
   it('a deploy during payday does not cut off the payout mail', async () => {
     const who = await a.user('Dee');
     await earn(who, 40);
