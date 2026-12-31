@@ -367,7 +367,10 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       const result = await outbox.current.send(text, to, id);
       unanswered.current -= 1;
       if (!unanswered.current) leaveWhenSent.current?.();
-      if (result.status === 'sent') return;
+      if (result.status === 'sent') {
+        setClosedWhy(null);
+        return;
+      }
       const loggedOut = login !== currentLogin();
       // Not something to tell the next person on this phone
       if (loggedOut && (await authApi.getToken())) return;
@@ -400,7 +403,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     [],
   );
 
-  const overNotice = isOver ? 'This gig was cancelled, so nobody can write here anymore.' : closedWhy;
+  // Words they have typed stay in the field, so that they can copy them, or send them after an unblock
+  const overNotice = isOver ? 'This gig was cancelled, so nobody can write here anymore.' : draft ? null : closedWhy;
   useAnnounce(overNotice);
 
   if (loading) {

@@ -323,10 +323,7 @@ test('leaving with gigs in every state: refused until the last one is over, then
   await ben.sees(/^For Deleted user, posted /);
   await ben.tap('Old finished job');
   await ben.tap('Chat with Deleted user');
-  await chat(ben, 'Are you there?');
-  expect((await ben.answer('Message not sent')).message).toBe(
-    "They deleted their account, so they can't get messages any more.",
-  );
+  await ben.sees('They deleted their account, so no message can be sent.');
   await ben.goBack();
   await ben.goBack();
   await ben.tap('Wallet');

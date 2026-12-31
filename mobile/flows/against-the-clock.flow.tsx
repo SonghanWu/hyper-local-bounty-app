@@ -359,7 +359,9 @@ test('"Drop out" is open when the requester asks to cancel: refunded once, not r
   await ann.answer('Cancellation requested');
   await ben.answer('Gig updated');
   await ben.answer('Drop out of this gig?', 'Drop out');
-  await ben.answer('You dropped out');
+  expect((await ben.answer('Could not cancel this gig')).message).toMatch(/requester has just asked to cancel/);
+  await ben.tap('Agree to cancel');
+  await ben.answer('Agree to cancel?', 'Agree');
   expect((await ann.answer('Gig updated')).message).toBe(refunded('Fetch a parcel'));
   await shows(ann, 'Cancelled');
   await shows(ben, 'Cancelled');

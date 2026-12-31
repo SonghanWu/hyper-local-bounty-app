@@ -401,7 +401,7 @@ describe('The work was done, but the server never heard', () => {
     const { ann, ben, order } = await pair();
     const [hers, his] = [await chat(a, ann, order.id), await chat(a, ben, order.id)];
     const id = randomUUID();
-    await lost(/INSERT INTO "chat_messages"/, () => hers.say('Ring twice', id), () =>
+    await lost(COMMIT, () => hers.say('Ring twice', id), () =>
       one('SELECT 1 FROM chat_messages WHERE id = $1', id),
     );
     expect(await hers.say('Ring twice', id)).toHaveProperty('success', true);

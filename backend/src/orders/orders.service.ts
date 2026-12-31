@@ -137,7 +137,6 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private noPayoutsFrom = Infinity;
   /** The next sweep goes on after it, so that nobody waits behind addresses that are always refused. */
   private lastMailTried = 0;
-  /** Pushes and payout news on their way, waited for before the process leaves. */
   /** Month (YYYY-MM) whose helper payouts this server finished without errors. */
   private payoutsDoneFor: string | null = null;
   /** Settles disputes automatically when configured (see makeDisputeJudge). */
@@ -420,9 +419,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     if (this.reviewing) await this.ordersRepository.update(this.reviewing, { aiClaimedAt: null });
   }
 
-  /** Again once the last request is answered, and before the database closes. */
+  /** Again once the last request is answered, and before the database closes. Short: what hangs was waited for above. */
   async onApplicationShutdown() {
-    await allTold(STOP_WAIT_MS);
+    await allTold(3000);
   }
 
   private async notifyNearbyHelpers(order: Order, droppedBy?: string): Promise<void> {

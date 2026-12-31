@@ -525,8 +525,8 @@ async function ready(name: string) {
 
 describe('The table covers the gateway', () => {
   it('every method of the gateway is called by some operation, and both gateways have the same', () => {
-    // Only after a refusal; the lost answers below get there
-    const lookUps = ['findRefund', 'findReversal'];
+    // Only after a refusal, or when the news of a payout was lost; the lost answers below get there
+    const lookUps = ['findRefund', 'findReversal', 'findPayoutCents'];
     const called = Object.values(operations).flatMap((op) => op.calls);
     expect([...new Set([...called, ...lookUps])].sort()).toEqual([...methods].sort());
     expect(Object.getOwnPropertyNames(StripeGateway.prototype).filter((n) => n !== 'constructor').sort()).toEqual(
