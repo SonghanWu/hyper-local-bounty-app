@@ -67,7 +67,7 @@ test('tapping news about another gig while editing one does not mix the two up',
   // The sheet is still in front of her, so she finishes what she was doing
   if (ann.hasButton('Save changes')) {
     await ann.tap('Save changes');
-    await ann.doesNotSee('Save changes');
+    await ann.savedChanges();
   }
   const titles = (await ann.myGigs()).map((gig) => gig.title).sort();
   // What was typed for the fence must not land on the other gig

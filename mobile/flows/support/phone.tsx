@@ -238,6 +238,12 @@ export class Phone {
     await this.until(() => !this.reads(text), `not to see ${text}`);
   }
 
+  /** The gig form is saved and closed. Its button says nothing while it is still saving. */
+  async savedChanges() {
+    const isSaving = () => this.nodes().some((node) => node.props.accessibilityState?.busy);
+    await this.until(() => !isSaving() && !this.reads('Save changes'), 'the changes to be saved');
+  }
+
   /** Is this text on the front screen right now? */
   reads(text: Match) {
     return this.lines().some((line) => matches(line, text));

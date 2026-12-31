@@ -362,7 +362,7 @@ async function reopen(requester: Phone, title: string) {
   await requester.tap('Edit and reopen');
   await requester.type('What do you need done?', title);
   await requester.tap('Save changes');
-  await requester.doesNotSee('Save changes');
+  await requester.savedChanges();
   await requester.sees('Open');
 }
 
