@@ -2048,7 +2048,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       throw new BadRequestException('This gig has no open dispute');
     }
     if (outcome === 'payout') {
-      await this.confirmAndPay(orderId, order.requesterId);
+      // Whoever is on it now: there is no screen here that could show an earlier helper
+      await this.confirmAndPay(orderId, order.requesterId, order.helperId);
     } else {
       await surely(this.dataSource, async (manager) => {
         const locked = await this.lockOrder(manager, orderId);

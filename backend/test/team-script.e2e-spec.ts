@@ -185,6 +185,19 @@ describe('The team settles a dispute with the script', () => {
     toldOnce('paid the helper');
   });
 
+  it('pays the helper who took over, though the requester last looked at the one before', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    expect((await h.http('GET', `/orders/${order.id}`, { as: ann })).status).toBe(200);
+    await h.orders.cancelOrder(order.id, ben.id);
+    const cat = await h.user('Cat');
+    await h.orders.acceptOrder(order.id, cat.id);
+    await h.orders.markDone(order.id, cat.id);
+    await h.orders.disputeOrder(order.id, ann.id);
+    const run = await script([order.id, 'payout']);
+    expect(run).toMatchObject({ code: 0, err: '' });
+    await ends(order, 'payout');
+  });
+
   it('a wrong id or a mistyped command fails loudly and touches nothing', async () => {
     const order = await problemReported();
     const nobody = randomUUID();
