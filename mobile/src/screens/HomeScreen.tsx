@@ -95,8 +95,7 @@ export default function HomeScreen({ navigation }: Props) {
       locationService.reportLatest().then((isKnown) => {
         if (starting.current || AppState.currentState === 'background') return;
         // They asked for nothing just now, so no question about location either
-        if (!locationRef.current) locate(false);
-        else if (!isKnown) locateAgain();
+        if (!locationRef.current || !isKnown) locateAgain();
       });
       loadRules();
       followMine();
