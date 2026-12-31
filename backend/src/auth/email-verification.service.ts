@@ -78,6 +78,17 @@ export class EmailVerificationService {
         HttpStatus.TOO_MANY_REQUESTS,
       );
     }
+    let sent = false;
+    try {
+      const code = await this.mailCode(user, opts);
+      sent = true;
+      return this.exposeCodes ? { devCode: code } : {};
+    } finally {
+      if (!sent) await this.rateLimit.giveBack('verification-mail', address);
+    }
+  }
+
+  private async mailCode(user: User, opts: { ignoreCooldown?: boolean }): Promise<string> {
     const now = Date.now();
     const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
     // The cooldown check and the write are one statement, so parallel
@@ -99,7 +110,6 @@ export class EmailVerificationService {
       );
     }
     if (!(await claim.execute()).affected) {
-      await this.rateLimit.giveBack('verification-mail', address);
       throw new HttpException(
         'Please wait a minute before requesting another code',
         HttpStatus.TOO_MANY_REQUESTS,
@@ -114,13 +124,12 @@ export class EmailVerificationService {
           `It expires in 15 minutes.\n\nIf you didn't sign up for PinGig, you can ignore this email.`,
       );
     } catch (error) {
-      // Nothing was sent, so there is nothing to wait for or to count
-      await this.rateLimit.giveBack('verification-mail', address);
+      // Nothing was sent, so there is nothing to wait for
       await this.usersRepository.update(user.id, { emailVerificationSentAt: null });
       throw error;
     }
 
-    return this.exposeCodes ? { devCode: code } : {};
+    return code;
   }
 
   async verify(userId: string, code: string): Promise<void> {

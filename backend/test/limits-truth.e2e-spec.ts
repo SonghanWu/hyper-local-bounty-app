@@ -1,6 +1,8 @@
 import { createHash, randomUUID } from 'crypto';
 import { AddressInfo, createConnection, createServer, Socket as NetSocket } from 'net';
 import { io, Socket } from 'socket.io-client';
+import { EmailVerificationService } from '../src/auth/email-verification.service';
+import { MailService } from '../src/mail/mail.service';
 import { RedisService } from '../src/redis/redis.service';
 import { User } from '../src/users/user.entity';
 import { Harness } from './harness';
@@ -174,6 +176,15 @@ describe('Guessing a password or a code', () => {
     // Impatient taps are refused for a minute, and don't use the day up
     const taps = await statuses(15, () => a.http('POST', '/auth/resend-verification', { as: user, body: {} }));
     expect(taps).toEqual(Array(15).fill(429));
+    // Neither do a database or a mail server that fail
+    const [codes, mails] = [a.get(EmailVerificationService) as any, a.get(MailService)];
+    for (const [service, method] of [[codes.usersRepository, 'createQueryBuilder'], [mails, 'send']] as const) {
+      const broken = jest.spyOn(service as any, method as any).mockImplementation(() => {
+        throw new Error('Down');
+      });
+      for (let i = 0; i < 12; i++) await expect(codes.sendCode(user, { ignoreCooldown: true })).rejects.toThrow('Down');
+      broken.mockRestore();
+    }
     for (let i = 0; i < 10; i++) seen.push(await ask());
     expect(seen.map((r) => r.status)).toEqual([...Array(10).fill(200), 429]);
     expect(seen[10].body.message).toMatch(/newest one works for 15 minutes/);
