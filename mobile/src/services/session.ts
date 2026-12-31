@@ -5,6 +5,7 @@ import websocketService from './websocket.service';
 import notificationService from './notification.service';
 import { authApi } from './api';
 import { dropDraftsAside, forgetDrafts, setDraftsAside } from './chat-drafts';
+import { stillSending } from './chat-outbox';
 import { unfinishedGig } from './unfinished-gig';
 import { unsentMessages } from './unsent-messages';
 import { loginChanged } from './login';
@@ -20,11 +21,12 @@ const INSTALLED = 'installed';
  */
 export async function clearSession({ expired = false } = {}) {
   const owner = expired && (await me(false).catch(() => null))?.id;
+  const sending = stillSending();
   loginChanged();
   await locationService.stopTracking();
   geofencingService.stopAllMonitoring();
   websocketService.disconnect();
-  if (owner) setDraftsAside(owner);
+  if (owner) setDraftsAside(owner, sending);
   else if (!expired) dropDraftsAside();
   forgetDrafts();
   interruptedEdits.clear();

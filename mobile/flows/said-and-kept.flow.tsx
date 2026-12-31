@@ -196,3 +196,30 @@ test('someone else logging in discards them', async () => {
   await openAnnsChat(ann, 'Ben');
   expect(field(ann)).toBe('');
 });
+
+test('a message still being sent when the login expires is there for the same person', async () => {
+  const { ann, stored } = await inTheChat();
+  const email = (await ann.call('get', '/users/me')).user.email;
+  network.cut();
+  await chat(ann, 'The rake is in the shed');
+  await ann.goHome();
+  database(`UPDATE users SET "sessionsValidFrom" = now() WHERE email = $1`, [email]);
+  network.restore();
+  await ann.tap('My gigs');
+  await ann.answer('Please log in again');
+  await ann.sees('New to PinGig?');
+  await logIn(ann, email);
+  await openAnnsChat(ann, 'Ben');
+  await ann.until(() => field(ann) === 'The rake is in the shed', 'the words in the field');
+  expect(stored('The rake is in the shed')).toBe(0);
+});
+
+test.each(['ios', 'android'] as const)('%s, the phone\'s location switched off: "Share my location" says that', async (os) => {
+  const ivy = await newcomer(phoneFor('Ivy', undefined, os), somewhere());
+  ivy.device.locationOn = false;
+  // An iPhone also reads as not allowed then
+  if (os === 'ios') ivy.device.locationAllowed = false;
+  await ivy.toggle('Share my location');
+  if (os === 'android') await ivy.answer('Turn on device location?', 'No thanks');
+  expect((await ivy.answer('Location is off')).message).not.toMatch(/access/);
+});
