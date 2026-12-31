@@ -102,7 +102,7 @@ describe('Behind the screens', () => {
     jest.spyOn(api, 'get').mockImplementation(async () => ({
       data: { order: { paymentStatus: lookedUp > 1 ? 'PAID' : 'REQUIRES_PAYMENT' } },
     }));
-    expect(await service('payments').payForOrder('gig', () => true)).toBe('paid');
+    expect(await service('payments').payForOrder('gig', () => true, 'Gig')).toBe('paid');
   }, 15000);
 
   it('sends a message from the reopened chat while the old connection is stuck', () => {
