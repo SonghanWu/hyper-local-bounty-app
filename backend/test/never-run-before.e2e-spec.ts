@@ -8,6 +8,7 @@ import { MailService } from '../src/mail/mail.service';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { PushReceiptsService } from '../src/notifications/push-receipts.service';
 import { Order, OrderStatus } from '../src/orders/order.entity';
+import { UnsentMail } from '../src/orders/unsent-mail.entity';
 import { SafetyService } from '../src/safety/safety.service';
 import { User } from '../src/users/user.entity';
 import { UsersService } from '../src/users/users.service';
@@ -160,16 +161,16 @@ describe('Stripe is slow and many people confirm at once', () => {
 describe('Mail that is down for a while', () => {
   it('two "your helper dropped out" mails survive a second failed try and arrive once each', async () => {
     const gigs = [await h.acceptedOrder(ann, ben), await h.acceptedOrder(ann, ben)];
-    const retry = () => (h.orders as any).retryOrderMails();
-    const waiting = () => (h.orders as any).unsentOrderMails.length;
+    const retry = () => (h.orders as any).retryMails();
+    const waiting = () => h.db.getRepository(UnsentMail).countBy({ userId: ann.id });
     h.mails.length = 0;
     mailer().mockImplementation(async () => {
       throw new Error('mail is down');
     });
     for (const gig of gigs) await h.orders.cancelOrder(gig.id, ben.id);
-    await until(() => waiting() === 2);
+    await until(async () => (await waiting()) === 2);
     await retry();
-    expect(waiting()).toBe(2);
+    expect(await waiting()).toBe(2);
     mailer().mockImplementation(send);
     await retry();
     await retry();
@@ -178,14 +179,14 @@ describe('Mail that is down for a while', () => {
 
   it('the database dropping out as a cancellation is mailed does not lose that mail', async () => {
     const order = await h.acceptedOrder(ann, ben);
-    const queue = () => (h.orders as any).unsentOrderMails;
+    const queue = () => h.db.getRepository(UnsentMail).countBy({ userId: ben.id });
     h.mails.length = 0;
     // One hiccup: neither the gig nor the helper can be read just then
     jest.spyOn(h.db.getRepository(Order), 'findOneByOrFail').mockRejectedValueOnce(hiccup());
     jest.spyOn(h.get(UsersService), 'findById').mockRejectedValueOnce(hiccup());
     await h.orders.cancelOrder(order.id, ann.id);
-    await until(() => queue().length === 1);
-    await (h.orders as any).retryOrderMails();
+    await until(async () => (await queue()) === 1);
+    await (h.orders as any).retryMails();
     expect(h.mails.filter((m) => m.to === ben.email && m.text.includes('48 hours'))).toHaveLength(1);
   });
 
