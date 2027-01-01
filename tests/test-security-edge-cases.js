@@ -51,6 +51,9 @@ async function postOrder(who, reward = 10, extra = {}) {
   if (!ok(r)) throw new Error(`post order failed: ${JSON.stringify(r.data)}`);
   return r.data.order;
 }
+/** Who pays and cancels three times within a day has to wait: these scripts do it all in one minute. */
+const nextDay = () =>
+  execSync(`docker exec bounty-postgres psql -U bounty_user -d ${DB} -c "UPDATE orders SET \\"paidCancelAt\\" = \\"paidCancelAt\\" - interval '1 day'"`);
 async function pay(who, orderId) {
   const s = await call('post', `/payments/orders/${orderId}/payment-sheet`, who);
   const id = s.data.paymentIntentClientSecret.replace(/_secret_fake$/, '');
@@ -313,6 +316,7 @@ async function cancelConsent() {
   const cancel = (who, o) => call('post', `/orders/${o.id}/cancel`, who);
   const answer = (who, o, x) => call('post', `/orders/${o.id}/cancel-request/${x}`, who);
   const accepted = async () => {
+    nextDay();
     const o = await liveOrder(a, 10);
     await call('post', `/orders/${o.id}/accept`, h);
     return o;
@@ -583,15 +587,16 @@ async function chargebacks() {
 
 async function moneyRaces() {
   console.log('\n— Everything at once: the money moves exactly one way');
-  const h = await register('Hugo');
-  await enablePayouts(h);
-  let a;
+  let a, h;
   const act = (who, o, x) => call('post', `/orders/${o.id}/${x}`, who);
   const outcomes = {};
   let bad = 0;
   for (let i = 0; i < 12; i++) {
     // Without Stripe a new account has $100, too little if nearly all of them get completed
     if (i % 6 === 0) a = await register('Ada');
+    // Some gigs stay open, and nobody may have more than five to do
+    if (i % 4 === 0) await enablePayouts((h = await register('Hugo')));
+    nextDay();
     const o = await liveOrder(a, 10);
     await act(h, o, 'accept');
     if (i % 3 === 0) await act(h, o, 'mark-done');
