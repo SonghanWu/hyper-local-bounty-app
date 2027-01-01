@@ -17,7 +17,7 @@ async function wallet(phone: Phone, lastLine: string) {
   const found: Record<string, number> = {};
   let title = '';
   for (const line of phone.lines()) {
-    if (/^(Paid|Refunded|Earned|Taken|Returned)\b/.test(line)) title = line;
+    if (/^(Paid|Refunded|Earned|Taken|On hold|Returned)\b/.test(line)) title = line;
     const amount = line.match(/^([+−])\$(\d+)\.(\d\d)$/);
     if (amount && title) found[title] = (amount[1] === '+' ? 1 : -1) * (Number(amount[2]) * 100 + Number(amount[3]));
   }
