@@ -1473,16 +1473,20 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           if (nobodyPaid) {
             mail = `The chargeback was lost on a gig that was already cancelled. Nobody was paid. Check in the Stripe dashboard what PinGig still holds.`;
           }
+          // What a refund in Stripe had already sent back is not PinGig's to refund again
+          const kept = restCents - (order.refundFailedAt ? 0 : (order.refundedCents ?? 0));
           if (stillOwed) {
             mail = `The chargeback over ${partOf} was lost on a payment whose refund had failed. The requester is still owed the other ${dollars(restCents)}: arrange a way to return it.`;
           } else if (partOf && !nobodyPaid) {
             mail = ours
-              ? `The chargeback was lost, so the requester has ${partOf} back and the order is cancelled. PinGig still holds the other ${dollars(restCents)}: refund it in the Stripe dashboard${order.helperId ? ', or decide whether to pay the helper for work already done' : ''}.`
+              ? kept > 0
+                ? `The chargeback was lost, so the requester has ${partOf} back and the order is cancelled. PinGig still holds the other ${dollars(kept)}: refund it in the Stripe dashboard${order.helperId ? ', or decide whether to pay the helper for work already done' : ''}.`
+                : `The chargeback over ${partOf} was lost and the order is cancelled. Nothing of the reward is left to refund: the rest was refunded before.${order.helperId ? ' Decide whether to pay the helper for work already done.' : ''}`
               : `The chargeback over ${partOf} was lost after the helper was paid. PinGig bears the loss.`;
           }
           if (ours) {
             close(
-              partOf
+              partOf && kept > 0
                 ? `"${order.title}" was cancelled because the bank returned part of the payment. PinGig will settle the rest. Questions: team@pin-gig.com.`
                 : `"${order.title}" was cancelled because the bank returned the payment`,
             );
