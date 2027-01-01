@@ -445,7 +445,7 @@ test('five logins on one phone: one socket while logged in, none after, and noth
   for (const each of inside) expect(each).toEqual(inside[0]);
   expect((inside[0] as any).live).toEqual(['/']);
   expect(outside.live).toEqual([]);
-  expect(keys).toEqual(Array(5).fill(['installed']));
+  expect(keys).toEqual(Array(5).fill(['installed', 'notifications_asked']));
   expect(ann.device.keychain.size).toBe(0);
 }, 120_000);
 
@@ -668,7 +668,7 @@ test('logging out offline with a message still unsent and sharing switched off l
     await ann.answer('Message not sent');
     network.restore();
     await quiet(meter);
-    expect((await stored(ann)).keys).toEqual(['installed']);
+    expect((await stored(ann)).keys).toEqual(['installed', 'notifications_asked']);
     expect(ann.device.keychain.size).toBe(0);
     expect({ live: live(meter), watches: ann.device.watchers.size, timers: running() }).toEqual({ live: [], watches: 0, timers: [] });
   } finally {

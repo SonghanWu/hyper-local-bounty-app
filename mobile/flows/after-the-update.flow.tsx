@@ -85,6 +85,7 @@ const EVERY_KEY = [
   'location_sharing_off',
   'unfinished_gig',
   'unsent_messages',
+  'notifications_asked',
 ];
 
 test.each([
