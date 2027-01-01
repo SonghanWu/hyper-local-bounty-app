@@ -1304,7 +1304,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   private async applyPaymentIssue(issue: PaymentIssue): Promise<void> {
-    const { paymentIntentId, disputeId, disputedCents, inquiry, wasInquiry, refundedCents, failedCents } = issue;
+    const { paymentIntentId, disputeId, disputedCents, inquiry, wasInquiry, refundedCents, failedCents, refundId } = issue;
     const updates: OrderUpdate[] = [];
     let mail: string | null = null;
     let found: Order | null = null;
@@ -1574,8 +1574,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           const total = earlier + (disputedCents ?? reward);
           order.bankReturnedCents = total < reward ? total : null;
           order.bankReturnedAt = new Date();
+          // What a refund in Stripe had already sent back is not PinGig's to return again. One that failed is off it,
+          // but for the oldest ones, where it still reads as all
+          const refunded = order.refundedCents ?? 0;
+          const left = reward - total - (order.refundFailedAt && refunded >= reward ? 0 : refunded);
           // A refund failed and the bank returns only a part: the rest is still the requester's
-          const stillOwed = !!order.refundFailedAt && !!partOf;
+          const stillOwed = !!order.refundFailedAt && !!partOf && left > 0;
           // Otherwise the money is back now, also if an earlier refund failed
           if (!stillOwed) order.refundFailedAt = null;
           // Not heard of the payment yet, or it was still held
@@ -1590,21 +1594,19 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           if (nobodyPaid) {
             mail = `The chargeback was lost on a gig that was already cancelled. Nobody was paid. Check in the Stripe dashboard what PinGig still holds.`;
           }
-          // What a refund in Stripe had already sent back is not PinGig's to refund again
-          const kept = restCents - (order.refundFailedAt ? 0 : (order.refundedCents ?? 0));
           if (stillOwed) {
-            mail = `The chargeback over ${partOf} was lost on a payment whose refund had failed. The requester is still owed the other ${dollars(restCents)}: arrange a way to return it.`;
+            mail = `The chargeback over ${partOf} was lost on a payment whose refund had failed. The requester is still owed the other ${dollars(left)}: arrange a way to return it.`;
           } else if (partOf && !nobodyPaid) {
             mail = ours
-              ? kept > 0
-                ? `The chargeback was lost, so the requester has ${partOf} back and the order is cancelled. PinGig still holds the other ${dollars(kept)}: refund it in the Stripe dashboard${order.helperId ? ', or decide whether to pay the helper for work already done' : ''}.`
+              ? left > 0
+                ? `The chargeback was lost, so the requester has ${partOf} back and the order is cancelled. PinGig still holds the other ${dollars(left)}: refund it in the Stripe dashboard${order.helperId ? ', or decide whether to pay the helper for work already done' : ''}.`
                 : `The chargeback over ${partOf} was lost and the order is cancelled. Nothing of the reward is left to refund: the rest was refunded before.${order.helperId ? ' Decide whether to pay the helper for work already done.' : ''}`
               : order.stripeTransferReversalId
                 ? mail
                 : `The chargeback over ${partOf} was lost after the helper was paid. PinGig bears the loss.`;
           }
           if (ours) {
-            const isPart = !!partOf && kept > 0;
+            const isPart = !!partOf && left > 0;
             const why = `"${order.title}" was cancelled because the bank returned ${isPart ? 'part of the payment' : 'the payment'}`;
             close(
               isPart ? `${why}. PinGig will settle the rest. Questions: team@pin-gig.com.` : why,
@@ -1653,13 +1655,19 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           mail = 'Part of the payment was refunded in Stripe. The app still uses the full reward for this order.';
           break;
         case 'refund_failed':
-          // Stripe can report it more than once
-          if (order.refundFailedAt) return;
           // Old news: the money got back another way since
-          if (order.bankReturnedAt || (await this.paymentsService.isRefunded(order))) return;
-          order.refundFailedAt = new Date();
+          if (await this.paymentsService.isRefunded(order)) return;
+          // Stripe can report it more than once, and the team may have tried again with another one
+          const isNews = refundId ? await this.noteOnce(manager, `refund failed ${refundId}`) : !order.refundFailedAt;
+          if (!isNews) return;
           // PinGig has that money again, so a later chargeback can be about it
           if (order.refundedCents && failedCents) order.refundedCents = Math.max(0, order.refundedCents - failedCents);
+          if (order.bankReturnedAt) break;
+          if (order.refundFailedAt) {
+            mail = "Another refund did not reach the requester's card. Arrange another way to return the money.";
+            break;
+          }
+          order.refundFailedAt = new Date();
           order.returnedAt = null;
           mail = "The refund did not reach the requester's card. Arrange another way to return the money.";
           if (await manager.existsBy(User, { id: order.requesterId, deletedAt: Not(IsNull()) })) {

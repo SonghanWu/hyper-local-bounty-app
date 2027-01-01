@@ -202,10 +202,9 @@ test('no way through to Stripe: said in words for people, and the gig can be pai
   const { ann } = await requester();
   ann.device.card = 'no connection';
   await fillInGig(ann, 'Out of reach');
-  const { message } = await ann.answer('Payment failed');
+  const [{ message }] = await ann.answerBoth('Payment failed', 'Payment needed');
   expect(message).toMatch(/connection/);
   expect(message).not.toMatch(/https?:|Exception|hostname/);
-  await ann.answer('Payment needed');
   ann.device.card = 'pay';
   await openMyGig(ann, 'Out of reach');
   await ann.tap(/^Pay /);

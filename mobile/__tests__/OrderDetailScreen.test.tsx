@@ -114,6 +114,15 @@ it.each(['ann', 'ben'] as const)('past the 72 hours %s is not given a deadline t
   expect(screen.queryByText(/ by .+ or the helper|respond by/)).toBeNull();
 });
 
+it.each(['ann', 'ben'] as const)('past the 48 hours %s reads that it is cancelled, not that there is time to answer', async (who) => {
+  await open(who, { cancelRequestedAt: new Date(Date.now() - 49 * 3600 * 1000).toISOString() });
+  expect(screen.getByText(/didn't respond within 48 hours, so the gig is cancelled/)).toBeTruthy();
+  expect(screen.queryByText(/respond by/)).toBeNull();
+  // The server takes an approval, but no refusal any more
+  expect(visibleActions()).not.toContain('Decline');
+  if (who === 'ben') expect(visibleActions()).toContain('Agree to cancel');
+});
+
 describe('Buttons shown', () => {
   const REQUEST = { cancelRequestedAt: NOW };
   const DECLINED = { cancelRequestedAt: NOW, cancelDeclinedAt: NOW };

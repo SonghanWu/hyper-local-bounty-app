@@ -606,11 +606,15 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         : `${explainBy(order.cancelDeclinedAt)} Questions: team@pin-gig.com.`,
     });
   }
+  const isCancelLate =
+    cancelPending && !order.chargebackAt && serverNow() >= new Date(order.cancelRequestedAt!).getTime() + 48 * HOUR_MS;
   if (cancelPending) {
     notices.push({
       title: 'Cancellation requested',
       body: order.chargebackAt
         ? "This is settled once the requester's bank has decided."
+        : isCancelLate
+        ? `${isHelper ? 'You' : 'Your helper'} didn't respond within 48 hours, so the gig is cancelled and ${isHelper ? '' : 'you are '}refunded automatically. If it takes longer than an hour, write to team@pin-gig.com.`
         : isHelper
         ? `The requester wants to cancel. If you don't respond by ${hoursAfter(order.cancelRequestedAt, 48)}, the gig is cancelled and refunded.`
         : `Waiting for your helper. If they don't respond by ${hoursAfter(order.cancelRequestedAt, 48)}, the gig is cancelled and you are refunded.`,
@@ -638,11 +642,13 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       title: 'Payment on hold',
       body: `${isRequester ? 'Your' : "The requester's"} bank is reviewing this payment and decides about the money. Questions: team@pin-gig.com.`,
     });
-  } else if (order.status === 'CANCELLED' && order.paymentStatus === 'PAID' && isRequester && !back) {
+  } else if (order.status === 'CANCELLED' && order.paymentStatus === 'PAID' && isRequester && back < Number(order.rewardAmount)) {
     // Cancelled while their bank looked at the payment. The team refunds it by hand
     notices.push({
       title: 'PinGig still owes you a refund',
-      body: 'Your bank finished its review, and PinGig returns your payment by hand. Questions: team@pin-gig.com.',
+      body: back
+        ? `$${back.toFixed(2)} of $${Number(order.rewardAmount).toFixed(2)} is back. PinGig returns the rest by hand. Questions: team@pin-gig.com.`
+        : 'Your bank finished its review, and PinGig returns your payment by hand. Questions: team@pin-gig.com.',
     });
   } else if (order.status === 'CANCELLED' && order.bankReturnedAt && isHelper) {
     notices.push({
@@ -726,13 +732,16 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             onPress={() => answerCancelRequest('approve')}
             disabled={isProcessing}
           />
-          <Button
-            kind="secondary"
-            label="Decline"
-            style={largeText ? undefined : styles.fill}
-            onPress={() => answerCancelRequest('decline')}
-            disabled={isProcessing}
-          />
+          {/* The server no longer takes it */}
+          {!isCancelLate && (
+            <Button
+              kind="secondary"
+              label="Decline"
+              style={largeText ? undefined : styles.fill}
+              onPress={() => answerCancelRequest('decline')}
+              disabled={isProcessing}
+            />
+          )}
         </View>
       )}
       {canPay && (

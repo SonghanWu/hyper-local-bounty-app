@@ -41,6 +41,13 @@ export async function ensureNotificationChannel(): Promise<void> {
   });
 }
 
+/** Android can switch off this one kind of notification, which leaves the permission as it was and nothing to be seen. */
+async function isChannelOff(): Promise<boolean> {
+  if (Platform.OS !== 'android') return false;
+  const channel = await Notifications.getNotificationChannelAsync('default');
+  return channel?.importance === Notifications.AndroidImportance.NONE;
+}
+
 /** This phone's push token as the server knows it. */
 const REGISTERED = 'push_token';
 /** The same after logging out, until the server has heard of it. */
@@ -71,6 +78,7 @@ class NotificationService {
   async isRefused(): Promise<boolean> {
     try {
       const { status, canAskAgain } = await Notifications.getPermissionsAsync();
+      if (status === 'granted') return await isChannelOff();
       // Android says 'denied' before it has ever asked, too
       if (status !== 'denied' || this.isAsking) return false;
       return !canAskAgain || !!(await AsyncStorage.getItem(ASKED));

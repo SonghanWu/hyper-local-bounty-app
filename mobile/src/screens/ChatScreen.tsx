@@ -3,7 +3,7 @@ import { AccessibilityInfo, Alert, AppState, Pressable, Share, StyleSheet, Text,
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useHeaderHeight } from '@react-navigation/elements';
 import Ionicons from '@expo/vector-icons/Ionicons';
-import { Bubble, GiftedChat, IMessage, LinkMatcher, Send } from 'react-native-gifted-chat';
+import { Bubble, Day, GiftedChat, IMessage, LinkMatcher, Send } from 'react-native-gifted-chat';
 import { io, Socket } from 'socket.io-client';
 import { API_BASE_URL } from '../../config/api.config';
 import api, { authApi } from '../services/api';
@@ -546,6 +546,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         }}
         keyboardAvoidingViewProps={{ keyboardVerticalOffset: headerHeight }}
         isSendButtonAlwaysVisible
+        // It works out "Today" once, and would keep saying so after midnight
+        renderDay={(props) => <Day key={new Date().toDateString()} {...props} />}
         isUsernameVisible
         renderAvatar={null}
         renderBubble={(props) => {

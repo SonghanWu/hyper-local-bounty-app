@@ -204,6 +204,9 @@ test("the gig's own page says where the money is when a bank steps in after the 
   await reads(ann, 'Won later', 'Posted', 'Completed', /money back|reviewing/);
   await reads(ann, 'Too early', 'Posted', 'PinGig still owes you a refund', 'Payment on hold');
 
+  // The team sends it back in two goes
+  await news(ann, early, 'charge.refunded', { refunded: false, amount_refunded: 400 });
+  await reads(ann, 'Too early', 'Posted', /^\$4\.00 of \$15\.00 is back\. PinGig returns the rest/, 'Payment on hold');
   await news(ann, early, 'charge.refunded', { refunded: true });
   await reads(ann, 'Too early', 'Posted', 'Cancelled', /owes you/);
   expect((await wallet(ann, 'Paid: Too early'))['Refunded: Too early']).toBe(1500);

@@ -49,6 +49,8 @@ export interface DeviceState {
   locationCanAskAgain: boolean;
   /** The phone's location switch. */
   locationOn: boolean;
+  /** Android: "Gigs and messages" switched off in the phone's settings. */
+  channelOff?: boolean;
   /** Android: Google's better accuracy, which the phone asks to switch on. GPS works without. */
   betterAccuracy: boolean;
   /** Apps following the phone as it moves. */
@@ -400,7 +402,9 @@ jest.mock('expo-notifications', () => {
       device.tray.push({ identifier, data: content.data ?? {} });
       return identifier;
     },
-    AndroidImportance: { MAX: 5 },
+    AndroidImportance: { NONE: 2, MAX: 7 },
+    // Creating it again doesn't switch it back on (NotificationManager.createNotificationChannel)
+    getNotificationChannelAsync: async () => ({ importance: device.channelOff ? 2 : 7 }),
     setNotificationChannelAsync: async (id: string) => void device.channels.push(id),
     // The same response, with the same identifier, on every call until it is cleared
     // (NotificationsEmitter.kt, EmitterModule.swift)

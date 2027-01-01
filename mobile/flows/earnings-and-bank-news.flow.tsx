@@ -145,6 +145,27 @@ test('everything is filled in and Stripe checks it, then says no: neither sounds
   await accept(ben);
 });
 
+test('refused by Stripe before the form was finished: the wallet and Accept say so, and do not send them back to the form', async () => {
+  const [ann, ben] = await pair();
+  const { stripeAccountId: account } = (await ben.call('get', '/users/me')).user;
+  await paidGig(ann, 'Out of reach', 30);
+  await stripeEvent('account.updated', {
+    id: account,
+    payouts_enabled: false,
+    details_submitted: false,
+    requirements: { disabled_reason: 'rejected.fraud' },
+  });
+  await ben.goHome();
+  await ben.tap('Wallet');
+  await ben.sees("Stripe can't pay out to you");
+  await ben.sees(/team@pin-gig\.com/);
+  expect(ben.hasButton('Set up payouts')).toBe(false);
+  await openNearbyGig(ben, 'Out of reach');
+  await ben.tap(/^Accept for/);
+  await ben.answer('Accept this gig?', 'Accept');
+  await ben.answer("Stripe can't pay out to you");
+});
+
 test('a payout account that Stripe no longer has: the wallet and Accept say so', async () => {
   const [ann, ben] = await pair();
   await finishedGig(ann, ben, 'Before it went', 20);

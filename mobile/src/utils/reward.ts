@@ -26,6 +26,8 @@ export function cameBack(order: {
   const refunded = (order.paymentStatus === 'REFUNDED' && !order.refundFailedAt) || !!order.returnedAt;
   if (refunded && order.bankReturnedCents == null) return reward;
   // Only a part, if the bank or a refund in Stripe returned less than the reward
-  const part = (order.bankReturnedCents ?? 0) + (order.refundFailedAt ? 0 : (order.refundedCents ?? 0));
-  return Math.min(reward, part / 100);
+  // What a refund that failed took away again is off it already. Not for the oldest ones, where it still reads as all
+  const refundedCents = order.refundedCents ?? 0;
+  const arrived = order.refundFailedAt && refundedCents >= Math.round(reward * 100) ? 0 : refundedCents;
+  return Math.min(reward, ((order.bankReturnedCents ?? 0) + arrived) / 100);
 }

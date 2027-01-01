@@ -1,7 +1,7 @@
 import { isMixed } from '../src/utils/password';
 import { formatRelativeTime } from '../src/utils/dateFormatter';
 import { formatDistance, formatMoney } from '../src/utils/format';
-import { parseReward } from '../src/utils/reward';
+import { parseReward, cameBack } from '../src/utils/reward';
 
 describe('A typed reward', () => {
   it.each<[string, number]>([
@@ -64,4 +64,13 @@ test.each([
   ['Winterzeit', false],
 ])('the password %s has an uppercase letter, a lowercase letter and a number: %s', (password, mixed) => {
   expect(isMixed(password)).toBe(mixed);
+});
+
+it('what reached the card before another refund failed is shown as back', () => {
+  const gig = { rewardAmount: '20.00', paymentStatus: 'REFUNDED', refundFailedAt: '2026-12-01T00:00:00Z' };
+  expect(cameBack({ ...gig, refundedCents: 400 })).toBe(4);
+  expect(cameBack({ ...gig, refundedCents: 400, bankReturnedCents: 999 })).toBe(13.99);
+  expect(cameBack({ ...gig, refundedCents: 0 })).toBe(0);
+  // Kept from before a failed refund was taken off
+  expect(cameBack({ ...gig, refundedCents: 2000 })).toBe(0);
 });
