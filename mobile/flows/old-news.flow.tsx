@@ -177,6 +177,7 @@ test('"Agree to cancel" tapped after declining on another phone', async () => {
 test('writing in a chat left open after dropping out on another phone', async () => {
   const { ben, id } = await underWay('Fold the chairs');
   await ben.tap('Chat with Ann');
+  await ben.type('Type a message', '');
   await ben.call('post', `/orders/${id}/cancel`);
   await chat(ben, 'Still coming');
   const said = await told(ben);
@@ -197,6 +198,7 @@ test('a chat that is opened after dropping out on another phone says why it stay
 test('chat left open after the gig was completed: a message nobody can open must not look sent', async () => {
   const { ann, ben, id } = await underWay('Fix the tap');
   await ben.tap('Chat with Ann');
+  await ben.type('Type a message', '');
   await ben.call('post', `/orders/${id}/mark-done`);
   await ann.answer('Gig updated');
   await ann.tap("Confirm it's done");
