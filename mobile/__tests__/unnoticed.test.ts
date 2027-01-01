@@ -174,13 +174,13 @@ describe('Behind the screens', () => {
     expect(await me(false)).toBeNull();
   });
 
-  it('keeps trying to stop notifications after logging out while the server is down', async () => {
+  it.each([[502, 20_000], [429, 70_000]])('keeps trying to stop notifications after logging out while the server answers %i', async (status, ms) => {
     jest.useFakeTimers();
     const post = jest.spyOn(service('api').default, 'post');
-    post.mockRejectedValueOnce({ response: { status: 502 } }).mockResolvedValue({ data: {} });
+    post.mockRejectedValueOnce({ response: { status } }).mockResolvedValue({ data: {} });
     await storage().setItem('push_token', 'ExponentPushToken[this-phone]');
     await service('notification.service').default.forgetThisPhone();
-    await jest.advanceTimersByTimeAsync(20000);
+    await jest.advanceTimersByTimeAsync(ms);
     expect(post).toHaveBeenCalledTimes(2);
   });
 
