@@ -540,7 +540,7 @@ export default function HomeScreen({ navigation }: Props) {
         style={styles.list}
         contentContainerStyle={styles.listContent}
         // A shorter distance holds at once, also while the search for it is on its way
-        data={ready && !loadError ? gigs?.filter((gig) => gig.distance <= searchRadius) : []}
+        data={ready && !loadError ? gigs?.filter((gig) => gigsRadius <= searchRadius || gig.distance <= searchRadius) : []}
         keyExtractor={(gig) => gig.id}
         refreshControl={
           <RefreshControl
