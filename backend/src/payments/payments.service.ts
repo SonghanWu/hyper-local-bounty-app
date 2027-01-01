@@ -61,6 +61,9 @@ export class HelperCannotBePaid extends BadRequestException {
 const CHARGEBACK_HOLD =
   "The requester's bank is reviewing this payment, so it is on hold. Contact team@pin-gig.com if you need help.";
 
+/** 'prevented': the card network had the payment returned before it came to a chargeback. */
+const bankHasIt = (disputeStatus: string) => disputeStatus === 'lost' || disputeStatus === 'prevented';
+
 /** Whether they may take paid gigs: money we can't send them would be stuck, even with payouts on. */
 const canBePaid = (status: { payoutsEnabled: boolean; transfersOff?: boolean }) =>
   status.payoutsEnabled && !status.transfersOff;
@@ -686,11 +689,11 @@ export class PaymentsService implements OnModuleInit {
       case 'charge.dispute.created':
         await this.reportIssue('chargeback_opened', event.data.object);
         // Some cannot be answered and open as already decided
-        if ((event.data.object as any).status === 'lost') await this.reportIssue('chargeback_lost', event.data.object);
+        if (bankHasIt((event.data.object as any).status)) await this.reportIssue('chargeback_lost', event.data.object);
         break;
       case 'charge.dispute.closed': {
-        // 'won', 'lost', or 'warning_closed' for an inquiry that went nowhere
-        const lost = (event.data.object as any).status === 'lost';
+        // 'won', 'lost', 'prevented', or 'warning_closed' for an inquiry that went nowhere
+        const lost = bankHasIt((event.data.object as any).status);
         await this.reportIssue(lost ? 'chargeback_lost' : 'chargeback_won', event.data.object);
         break;
       }
