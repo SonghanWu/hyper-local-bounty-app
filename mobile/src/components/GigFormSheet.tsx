@@ -43,6 +43,14 @@ interface Props {
   onDismiss?: () => void;
 }
 
+const TITLE_MAX = 100;
+const DESCRIPTION_MAX = 1000;
+/** Said on posting. A maxLength would cut the end off a long paste without a word. */
+function tooLong(what: string, text: string, max: number): string | null {
+  const over = [...text.trim()].length - max;
+  return over > 0 ? `Shorten the ${what} by ${over} character${over === 1 ? '' : 's'}. The most is ${max}.` : null;
+}
+
 /** Bottom sheet for posting a new gig or editing one. */
 export default function GigFormSheet({
   visible,
@@ -137,6 +145,8 @@ export default function GigFormSheet({
   const submit = async () => {
     const rewardAmount = parseReward(reward);
     if (!title.trim()) return setError('Give your gig a title.');
+    const excess = tooLong('title', title, TITLE_MAX) ?? tooLong('details', description, DESCRIPTION_MAX);
+    if (excess) return setError(excess);
     if (rewardAmount === null) return setError('Enter a reward in dollars.');
     setError(null);
     const draft: GigDraft = { title: title.trim(), description: description.trim(), rewardAmount };
@@ -195,7 +205,6 @@ export default function GigFormSheet({
               placeholder="Carry a couch up two floors"
               value={title}
               onChangeText={setTitle}
-              maxLength={100}
             />
             <Field
               label="Details (optional)"
@@ -203,7 +212,6 @@ export default function GigFormSheet({
               value={description}
               onChangeText={setDescription}
               multiline
-              maxLength={1000}
             />
             <Field
               label="Reward in dollars"

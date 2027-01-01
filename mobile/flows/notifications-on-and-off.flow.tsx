@@ -71,6 +71,23 @@ afterEach(() => server.stop());
 
 // ── Permission ────────────────────────────────────────────────────────
 
+test('Android: only "Gigs and messages" switched off in Settings reads as turned off, until it is on again', async () => {
+  const nan = phoneFor('Nan', undefined, 'android');
+  await newcomer(nan, somewhere());
+  await sleep(300);
+  expect(nan.reads(/^Notifications are turned off/)).toBe(false);
+
+  await nan.goTo('background');
+  nan.device.channelOff = true;
+  await nan.goTo('active');
+  await nan.sees('Notifications are turned off. Allow them in Settings.');
+
+  await nan.goTo('background');
+  nan.device.channelOff = false;
+  await nan.goTo('active');
+  await nan.doesNotSee('Notifications are turned off. Allow them in Settings.');
+});
+
 test('refused at first, allowed in Settings while the app is away: the next news reaches the phone', async () => {
   const nan = realPhone('Nan');
   const token = nan.device.pushToken!;

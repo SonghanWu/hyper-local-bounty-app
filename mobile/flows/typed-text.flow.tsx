@@ -100,6 +100,26 @@ test('the longest title, details, message and name, without a single space, arri
   await ben.sees(title);
 });
 
+test('instructions that are too long are not cut off: they say by how much, and a text of exactly the limit is posted whole', async () => {
+  const [ann, ben] = await neighbours('Ann', 'Ben');
+  const end = ' and the key is under the mat.';
+  const details = '🛋️'.repeat(3) + 'd'.repeat(1000 - 6 - end.length) + end;
+  await ann.tap('Nearby');
+  await ann.tap('Post a gig');
+  await ann.paste('What do you need done?', 'Move a couch');
+  await ann.paste('Details (optional)', `Hello! ${details}`);
+  await ann.type('Reward in dollars', '20');
+  await ann.tap('Continue to payment');
+  await ann.sees('Shorten the details by 7 characters. The most is 1000.');
+  expect(ann.typedIn('Details (optional)')).toBe(`Hello! ${details}`);
+
+  await ann.paste('Details (optional)', details);
+  await ann.tap('Continue to payment');
+  await ann.answer('Gig posted');
+  await openNearbyGig(ben, 'Move a couch');
+  await ben.sees(details);
+});
+
 test('amounts typed every which way: the helper sees the right sum or nothing is posted', async () => {
   const [ann, ben] = await neighbours('Ann', 'Ben');
   for (const [i, typed] of ['1e2', '20 dollars', '1,000', '20.505', '-20', '0', ''].entries()) {
