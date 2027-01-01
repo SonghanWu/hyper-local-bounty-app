@@ -300,6 +300,7 @@ export function GigRow({
   gig,
   meta,
   onPress,
+  isToDo = false,
   showStatus = false,
   confirming,
 }: {
@@ -311,6 +312,8 @@ export function GigRow({
     paymentStatus?: string;
   };
   meta: string;
+  /** `meta` asks for something, and its end says what: never cut off. */
+  isToDo?: boolean;
   onPress: () => void;
   showStatus?: boolean;
   confirming?: boolean;
@@ -331,7 +334,7 @@ export function GigRow({
             {gig.description}
           </Text>
         )}
-        <Text style={[type.small, styles.rowMeta]} numberOfLines={2}>
+        <Text style={[type.small, styles.rowMeta]} numberOfLines={isToDo ? undefined : 2}>
           {meta}
         </Text>
         {showStatus && <StatusPill status={gig.status} paymentStatus={gig.paymentStatus} confirming={confirming} />}
