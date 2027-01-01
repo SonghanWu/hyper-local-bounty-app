@@ -178,9 +178,35 @@ describe('Suspending an account', () => {
     const order = await h.paidOrder(ann);
     const refuse = jest.spyOn(h.stripe, 'refundPaymentIntent').mockRejectedValue(stripeError('StripeInvalidRequestError', 'Not now'));
     expect(await moderate('suspend', ann.id)).toMatchObject({ code: 1, out: expect.stringContaining(order.id) });
+    // Nobody starts work for an account that is gone meanwhile
+    const taking = await h.http('POST', `/orders/${order.id}/accept`, { as: ben });
+    expect([taking.status, taking.body.message]).toEqual([400, 'This gig is no longer available']);
     refuse.mockRestore();
     expect((await moderate('suspend', ann.id)).code).toBe(0);
     await isRefunded(order);
+  });
+
+  it('can have the team decide about done work, which a suspended requester can no longer object to', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    await h.orders.markDone(order.id, ben.id);
+    await expect(h.orders.resolveDispute(order.id, 'refund')).rejects.toThrow('no open dispute');
+    const { out } = await moderate('suspend', ann.id);
+    const [, id] = out.match(/resolve-dispute\.js (\S+) refund/)!;
+    await clear();
+    expect(await runScript(h, 'resolve-dispute', id, 'refund')).toMatchObject({ code: 0 });
+    await isRefunded(order);
+    for (const user of [ann, ben]) expect(mailed(user)).toEqual([expect.stringContaining('PinGig looked at "Carry boxes" and refunded the requester.')]);
+    expect(h.transfersFor(order)).toEqual([]);
+  });
+
+  it('done work whose helper can never be paid does not hold the money for ever', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    await h.orders.markDone(order.id, ben.id);
+    await h.set(order.id, { doneAt: new Date(Date.now() - 73 * 3600_000) });
+    await h.orders.resolveDispute(order.id, 'refund');
+    await isRefunded(order);
+    await h.orders.payUnansweredOrders();
+    expect(h.transfersFor(order)).toEqual([]);
   });
 
   it('a message that was on its way is refused', async () => {
@@ -281,7 +307,7 @@ describe('A suspended helper', () => {
   it('is still paid for work that was done before', async () => {
     const order = await h.acceptedOrder(ann, ben);
     await h.orders.markDone(order.id, ben.id);
-    expect((await moderate('suspend', ben.id)).out).toContain(`Gig ${order.id} ("Carry boxes") is under way`);
+    expect((await moderate('suspend', ben.id)).out).toContain(`Gig ${order.id} ("Carry boxes") is marked done`);
     await h.orders.completeOrder(order.id, ann.id);
     expect(h.transfersFor(order)).toHaveLength(1);
   });

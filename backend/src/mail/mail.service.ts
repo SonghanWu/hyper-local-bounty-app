@@ -41,7 +41,7 @@ export class MailService {
   }
 
   /** For whoever did not do it themselves. Nothing waits for it; if mail is down, the sweep tries again. */
-  passwordChanged(user: { id: string; name: string; email: string | null }): void {
+  passwordChanged(user: { id: string; name: string; email: string | null; emailVerified: boolean }): void {
     if (!user.email) return;
     const since = new Date();
     this.sendPasswordChanged(user, 'The password of your PinGig account was just changed').catch(async (error) => {
@@ -51,11 +51,12 @@ export class MailService {
     });
   }
 
-  async sendPasswordChanged(user: { name: string; email: string }, what: string): Promise<void> {
+  async sendPasswordChanged(user: { name: string; email: string; emailVerified: boolean }, what: string): Promise<void> {
     await this.send(
       user.email,
       'Your PinGig password was changed',
-      `Hi ${user.name},\n\n${what}, and every other phone was logged out.\n\n` +
+      // Whoever signed up with a stranger's address must not choose what the stranger reads
+      `Hi${user.emailVerified ? ` ${user.name}` : ''},\n\n${what}, and every other phone was logged out.\n\n` +
         `If this wasn't you, tap "Forgot password?" in the app right away to set a new one, and write to team@pin-gig.com.`,
     );
   }

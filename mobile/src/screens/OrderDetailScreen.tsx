@@ -517,7 +517,11 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const canPay = isRequester && order.status === 'PENDING' && unpaid && !confirming;
   const canEdit =
     isRequester &&
-    (order.status === 'PENDING' || (order.status === 'CANCELLED' && !isPaidOrder && !order.removedAt));
+    (order.status === 'PENDING' || (order.status === 'CANCELLED' &&
+        !isPaidOrder &&
+        !order.removedAt &&
+        // One from before card payments can't be opened again, only posted anew
+        (!!order.isDemo || !payments?.enabled)));
   // Also afterwards: someone may have left something behind, or wants to object to a decision
   const wasDisputed = !!order.disputedAt || !!order.cancelDeclinedAt;
   const canChat =

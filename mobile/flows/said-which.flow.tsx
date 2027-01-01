@@ -246,3 +246,37 @@ test('an old list of my gigs and a cancelled chat are read out', async () => {
   await ann.answer('Gig updated');
   await isAnnounced(ann, 'This gig was cancelled, so nobody can write here anymore.');
 });
+
+test('a form is filled in with the keyboard alone, and the same mistake is read out each time', async () => {
+  const phone = phoneFor('Kim', server);
+  phone.device.location = somewhere();
+  await phone.openApp();
+  await phone.tap('Create account');
+  const times = (words: string) => announced.mock.calls.filter(([said]) => said === words).length;
+  const missing = 'Enter your name, email and a password.';
+  await phone.tap('Create account');
+  await phone.sees(missing);
+  const first = times(missing);
+  await phone.tap('Create account');
+  await phone.until(() => times(missing) > first, 'to hear it again');
+
+  const email = emailFor('Kim', 'example.com');
+  await phone.type('Name', 'Kim');
+  expect(await phone.pressReturn('Name')).toBe('next');
+  await phone.type('Email', email);
+  expect(await phone.pressReturn('Email')).toBe('next');
+  await phone.type('Password', PASSWORD);
+  expect(await phone.pressReturn('Password')).toBe('next');
+  await phone.type('Confirm password', PASSWORD);
+  expect(await phone.pressReturn('Confirm password')).toBe('go');
+  await phone.sees('Check your email');
+});
+
+test('the step to the code of "Forgot password?" is read out', async () => {
+  const phone = phoneFor('Lea', server);
+  await phone.openApp();
+  await phone.tap('Forgot password?');
+  await phone.type('Email', 'nobody@example.com');
+  expect(await phone.pressReturn('Email')).toBe('go');
+  await isAnnounced(phone, 'If nobody@example.com has an account, we sent it an 8-digit code. Check your spam folder too.');
+});

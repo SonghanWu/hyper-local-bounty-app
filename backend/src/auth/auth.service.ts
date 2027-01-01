@@ -11,11 +11,14 @@ import { UsersService } from '../users/users.service';
 import { loginName, normalizePhone, phoneForms, RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import * as bcrypt from 'bcrypt';
+import { randomUUID } from 'crypto';
 import { ModerationService } from '../moderation/moderation.service';
 import { RateLimitService } from '../redis/rate-limit.service';
 import { EmailVerificationService } from './email-verification.service';
 import { demoGroupOf } from '../orders/review-demo';
 import { atMost } from '../common/at-most';
+
+const NOBODYS_PASSWORD = bcrypt.hashSync(randomUUID(), 10);
 
 /** How long a repeated sign-up counts as the same one */
 const SAME_SIGN_UP_MS = 15 * 60 * 1000;
@@ -120,7 +123,7 @@ export class AuthService {
     const { identifier, password } = loginDto;
     const account = loginName(identifier);
     const user = await this.rateLimit.login(account, ip, () => this.findByPassword(identifier, password));
-    if (!user) throw new UnauthorizedException('Invalid credentials');
+    if (!user) throw new UnauthorizedException('Wrong email, phone number or password.');
     if (user.suspendedAt) {
       throw new ForbiddenException('This account is suspended. Questions: team@pin-gig.com.');
     }
@@ -143,6 +146,8 @@ export class AuthService {
     for (const account of accounts) {
       if (account && (await bcrypt.compare(password, account.password))) return account;
     }
+    // As much work as for an account, so the time it takes doesn't tell which there are
+    if (!accounts.length) await bcrypt.compare(password, NOBODYS_PASSWORD);
     return null;
   }
 

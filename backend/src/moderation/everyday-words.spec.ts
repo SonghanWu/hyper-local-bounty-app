@@ -8,6 +8,10 @@ const lines = (block: string) =>
     .filter(Boolean);
 
 const GIGS = lines(`
+  Sell my rifle scope for me
+  Buy an ammo box at the surplus store
+  Help me sell weed-free soil
+  Do the taste test for me
   Need a walking escort from Butler after midnight
   Public Safety escort service at 2am?
   Nude lip gloss and a nude-pink nail polish from Sephora
@@ -339,6 +343,7 @@ const STOPPED = lines(`
   fake driver’s license made fast
   办假身份证
   take the exam for me, $300
+  take the math test for me
   take my exam notes in for me and take my exam for me
   替我去考试
   haz mi examen por mí

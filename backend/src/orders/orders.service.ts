@@ -99,7 +99,7 @@ const paydayAfter = (month: string) =>
   new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1))
     .toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
 // One whole command per line: "refund|payout", pasted into a shell, would refund
-const settleCommand = (orderId: string) =>
+export const settleCommand = (orderId: string) =>
   ['refund', 'payout'].map((outcome) => `\nnode dist/scripts/resolve-dispute.js ${orderId} ${outcome}`).join('');
 
 /** AI_DISPUTES=bedrock settles disputes with Amazon Bedrock, =fake for tests, unset = by hand. */
@@ -691,7 +691,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     });
 
     if (!order) {
-      throw new NotFoundException(`Order with ID ${orderId} not found`);
+      throw new NotFoundException(`There is no gig ${orderId}`);
     }
 
     return order;
@@ -846,6 +846,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
 
       await this.usersService.lockActiveUser(manager, helperId);
+      // Theirs are being cancelled, or Stripe refused the refund and the team has to try again
+      if (await manager.existsBy(User, { id: order.requesterId, suspendedAt: Not(IsNull()) })) {
+        throw new BadRequestException(NOT_AVAILABLE);
+      }
 
       if (demoGroupOfOrder(order) !== (await this.demoGroupOfUser(helperId, manager))) {
         // Demo orders are only for demo accounts of the same group, and demo
@@ -1184,7 +1188,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       } catch (error) {
         this.logger.error(`Automatic payment of order ${id} failed, will retry: ${error.message}`);
         if (await this.changedMeanwhile(id)) continue;
-        await this.reportOnce(id, `Helper not paid for order ${id}`, `${error.message}\n\nPinGig keeps retrying.`);
+        await this.reportOnce(id, `Helper not paid for order ${id}`, `${error.message}\n\nPinGig keeps retrying. If it can never work, decide who gets the money: ${settleCommand(id)}`);
       }
     }
   }
@@ -2286,7 +2290,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         throw new BadRequestException(
           order.disputedAt
             ? `The helper says the work is done, so decide who gets the money: ${settleCommand(orderId)}`
-            : 'The helper says the work is done. It ends by itself when the requester answers, or 72 hours after that.',
+            : 'The helper says the work is done. It ends by itself when the requester answers, or 72 hours after that. If the 72 hours are over or one of them is suspended, you can decide: ' +
+                settleCommand(orderId),
         );
       }
       const paid = order.paymentStatus === OrderPaymentStatus.PAID;
@@ -2377,8 +2382,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           status: 'ACCEPTED',
           message: `${owner.name} can't use PinGig right now and won't see your messages about "${order.title}". ${
             order.chargebackAt
-              ? 'Their bank is still reviewing the payment, so please wait with the work, or drop out.'
-              : 'If you can do it without them, mark it done and you get paid. If not, you can drop out.'
+              ? 'Their bank is still reviewing the payment, so please wait with the work, or drop out with "Cancel gig" on its page.'
+              : 'If you can do it without them, mark it done and you get paid. If not, you can drop out with "Cancel gig" on its page.'
           }`,
         },
       };
@@ -2393,10 +2398,17 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
    */
   async resolveDispute(orderId: string, outcome: 'refund' | 'payout', reason = '', appeal = '', teamNews = ''): Promise<Order> {
     const order = await this.findOrderById(orderId);
-    if (order.status !== OrderStatus.ACCEPTED || !(order.cancelDeclinedAt || order.disputedAt)) {
-      throw new BadRequestException('This gig has no open dispute');
-    }
-    const ruling = `PinGig reviewed the dispute about "${order.title}" and ${outcome === 'payout' ? 'paid the helper' : 'refunded the requester'}.`;
+    // A suspended requester can't report a problem, and a suspended helper can't mend the account the money goes to
+    const canDecide =
+      !!order.doneAt &&
+      (this.doneExpired(order) ||
+        (await this.dataSource
+          .getRepository(User)
+          .existsBy({ id: In([order.requesterId, order.helperId]), suspendedAt: Not(IsNull()) })));
+    const isOpen = (o: Order) =>
+      o.status === OrderStatus.ACCEPTED && !!(o.cancelDeclinedAt || o.disputedAt || (canDecide && o.doneAt));
+    if (!isOpen(order)) throw new BadRequestException('This gig has no open dispute');
+    const ruling = `PinGig ${order.cancelDeclinedAt || order.disputedAt ? 'reviewed the dispute about' : 'looked at'} "${order.title}" and ${outcome === 'payout' ? 'paid the helper' : 'refunded the requester'}.`;
     const payload = {
       orderId,
       title: order.title,
@@ -2424,7 +2436,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     } else {
       await surely(this.dataSource, async (manager) => {
         const locked = await this.lockOrder(manager, orderId);
-        if (locked.status !== OrderStatus.ACCEPTED || !(locked.cancelDeclinedAt || locked.disputedAt)) {
+        if (!isOpen(locked)) {
           throw new BadRequestException('This gig was settled in the meantime');
         }
         await this.refundAndCancel(manager, locked, null);
@@ -2626,8 +2638,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     await this.mailOrderUpdate(
       userId,
       message,
-      // News like "you were paid" is as good hours later
-      !hours || !/\d+ hours/.test(message)
+      // News like "you were paid" is as good hours later. "Dog sitting for 3 hours" is a title, not a deadline
+      !hours || !/\d+ hours/.test(message.replace(/".*"/s, ''))
         ? ''
         : `This mail is ${hours === 1 ? 'an hour' : `${hours} hours`} late, so you have less time than it says. The gig's page in the app shows until when.\n\n`,
     );
@@ -2644,7 +2656,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       .getOne();
 
     if (!order) {
-      throw new NotFoundException(`Order with ID ${orderId} not found`);
+      throw new NotFoundException(`There is no gig ${orderId}`);
     }
     return order;
   }

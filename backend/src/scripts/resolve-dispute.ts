@@ -2,6 +2,9 @@
  * Settle an order whose helper declined the requester's cancellation, or whose
  * requester reported a problem with the work:
  *
+ * Also work marked done that nobody can answer for: one of the two is suspended,
+ * or the 72 hours are over and the helper can't be paid.
+ *
  *   node dist/scripts/resolve-dispute.js <orderId> refund   # requester gets the money back
  *   node dist/scripts/resolve-dispute.js <orderId> payout   # helper gets paid, minus the fee
  *

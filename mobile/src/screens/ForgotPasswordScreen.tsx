@@ -7,7 +7,7 @@ import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../navigation/types';
 import api from '../services/api';
 import { isAnswerLost, inWords } from '../utils/showError';
-import { Button, Field, FormError } from '../components/ui';
+import { Button, Field, FormError, useAnnounce, useFormError } from '../components/ui';
 import { colors, type } from '../theme';
 import { plainDigits } from '../utils/digits';
 
@@ -24,7 +24,7 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
   const [code, setCode] = useState('');
   const [password, setPassword] = useState('');
   const [busy, setBusy] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useFormError();
   /** A new password was sent, but the answer never came. */
   const mayBeChanged = useRef(false);
   const insets = useSafeAreaInsets();
@@ -32,6 +32,8 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
 
   /** `failed` names a failure for someone who didn't wait for it. */
   const run = async (request: () => Promise<void>, failed?: (error: any) => string) => {
+    // The keyboard's "go" gets past the busy button
+    if (busy) return;
     setError(null);
     setBusy(true);
     try {
@@ -94,6 +96,15 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
     }, (error) => (isAnswerLost(error) ? 'Your password may not be changed' : 'Password not changed'));
   };
 
+  const steps =
+    codeSent && hadCode
+      ? `Enter the code from the newest email we sent to ${email.trim()}.`
+      : codeSent
+      ? `If ${email.trim()} has an account, we sent it an 8-digit code. Check your spam folder too.`
+      : 'Enter the email of your account and we will send you a code.';
+  // New fields appear above the button they just pressed
+  useAnnounce(codeSent && steps);
+
   return (
     <KeyboardAvoidingView
       style={styles.screen}
@@ -105,13 +116,7 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
         keyboardShouldPersistTaps="handled"
       >
         <Text accessibilityRole="header" style={type.title}>Reset your password</Text>
-        <Text style={[type.body, styles.subtitle]}>
-          {codeSent && hadCode
-            ? `Enter the code from the newest email we sent to ${email.trim()}.`
-            : codeSent
-            ? `If ${email.trim()} has an account, we sent it an 8-digit code. Check your spam folder too.`
-            : 'Enter the email of your account and we will send you a code.'}
-        </Text>
+        <Text style={[type.body, styles.subtitle]} accessibilityLiveRegion="polite">{steps}</Text>
 
         {!codeSent ? (
           <Field
@@ -123,6 +128,8 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
             autoCorrect={false}
             autoComplete="email"
             keyboardType="email-address"
+            returnKeyType="go"
+            onSubmitEditing={sendCode}
           />
         ) : (
           <>
@@ -142,6 +149,8 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
               onChangeText={setPassword}
               textContentType="newPassword"
               autoComplete="new-password"
+              returnKeyType="go"
+              onSubmitEditing={resetPassword}
               secret
             />
           </>

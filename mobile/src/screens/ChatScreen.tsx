@@ -31,6 +31,8 @@ import { Button, Loading, Message, useAnnounce } from '../components/ui';
 import { colors, fonts, radius, type } from '../theme';
 
 const CATCH_UP_AGAIN_MS = 1500;
+/** A notification this long after a message that arrived by itself is about that one. */
+const NEWS_COUNTS_MS = 10_000;
 const CHATTING_RECONNECT_MS = 2000;
 /** The server refuses longer ones. */
 
@@ -257,6 +259,12 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     /** First who is here now, or an answer to a new helper's message would go out as if to the one before. */
     const clearNews = () => void (canBeHeard() && notificationService.clearShownAbout(orderId, 'chat'));
     const catchUp = () => findOther().then(loadHistory).then(clearNews);
+    // A connection can look fine while the server can't pass messages on
+    let lastNews = 0;
+    const missed = () => {
+      if (myId && Date.now() - lastNews > NEWS_COUNTS_MS) catchUp().catch(() => {});
+    };
+    openChat.missed = missed;
     lookAgain.current = () => void (myId && findOther());
     // The gig may be cancelled, or someone else take over, while this chat is open
     const handleOrderUpdate = (data: any) => {
@@ -352,6 +360,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
           addMessages([message]);
           // A new helper may have taken over since this chat was opened
           if (message.senderId !== currentUser.id) {
+            lastNews = Date.now();
             setOtherUser({ id: message.senderId, name: message.senderName });
             writeTo(message.senderId);
             // They could write, so it is open again, e.g. after an unblock
@@ -395,6 +404,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     return () => {
       closed = true;
       clearTimeout(retry);
+      if (openChat.missed === missed) openChat.missed = undefined;
       websocketService.off('order_accepted', handleOrderUpdate);
       websocketService.off('connect', handleConnect);
       appState.remove();

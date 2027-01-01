@@ -26,7 +26,9 @@ export class SafetyController {
   /** POST /reports — report a user, an order or a chat message */
   @Post('reports')
   async report(@Request() req, @Body() dto: CreateReportDto) {
-    await this.rateLimit.countRequest('report', req.user.id, 30);
+    await this.rateLimit.countRequest('report', req.user.id, 30, {
+      refusal: 'You have sent many reports in a short time. Try again in 15 minutes, or write to team@pin-gig.com.',
+    });
     const report = await this.safetyService.createReport(req.user.id, dto);
     return {
       success: true,

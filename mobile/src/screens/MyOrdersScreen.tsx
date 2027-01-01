@@ -143,7 +143,8 @@ export default function MyOrdersScreen({ navigation }: Props) {
   // The list opens on Posted, and an answer under Helping has a deadline
   const otherTab: TabType = activeTab === 'posted' ? 'helping' : 'posted';
   const waitingThere = (otherTab === 'posted' ? posted : helping).filter(
-    (order) => !order.chargebackAt && toDo(order, otherTab),
+    // In a dispute they may have answered already, which the list doesn't know
+    (order) => !order.chargebackAt && !order.disputedAt && !order.cancelDeclinedAt && toDo(order, otherTab),
   ).length;
 
   const describe = (order: Order) => {

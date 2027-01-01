@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { Ref, RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import {
   AccessibilityInfo,
   ActivityIndicator,
@@ -86,7 +86,7 @@ export function Field({
   multiline,
   editable = true,
   ...input
-}: TextInputProps & { label: string; hint?: string; secret?: boolean }) {
+}: TextInputProps & { label: string; hint?: string; secret?: boolean; ref?: Ref<TextInput> }) {
   const [focused, setFocused] = useState(false);
   const [revealed, setRevealed] = useState(false);
   return (
@@ -101,6 +101,8 @@ export function Field({
       >
         <TextInput
           accessibilityLabel={label}
+          // Before they type, not after the field
+          accessibilityHint={hint}
           placeholderTextColor={colors.muted}
           // Shown, a password is ordinary text to the keyboard, which would make it "Sunshine1"
           {...(secret && { autoCapitalize: 'none', autoCorrect: false })}
@@ -147,6 +149,25 @@ export function useAnnounce(message: string | false | null | undefined) {
   useEffect(() => {
     if (message && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
   }, [message]);
+}
+
+/** The keyboard's return key leads to the next field. */
+export const goOn = (next: RefObject<TextInput | null>) => ({
+  returnKeyType: 'next' as const,
+  submitBehavior: 'submit' as const,
+  onSubmitEditing: () => next.current?.focus(),
+});
+
+/** The text for FormError. Pressing the button again without a change says it again, or it seems dead by ear. */
+export function useFormError() {
+  const [error, show] = useState<string | null>(null);
+  const shown = useRef<string | null>(null);
+  const setError = useCallback((message: string | null) => {
+    if (message && message === shown.current) AccessibilityInfo.announceForAccessibility(message);
+    shown.current = message;
+    show(message);
+  }, []);
+  return [error, setError] as const;
 }
 
 /** What went wrong, shown right above the button that caused it. */

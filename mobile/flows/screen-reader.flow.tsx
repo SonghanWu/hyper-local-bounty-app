@@ -122,7 +122,7 @@ test('while the app is working, the button keeps its name and says it is busy', 
   network.delayMs = 800;
   await ann.tap('Log in');
   expect(button('Log in')).toMatchObject({ busy: true, disabled: true });
-  await ann.sees('Invalid credentials');
+  await ann.sees('Wrong email, phone number or password.');
   expect(button('Log in')).toMatchObject({ busy: false, disabled: false });
   network.stop();
 });

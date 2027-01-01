@@ -136,7 +136,7 @@ test('the account is deleted while the other phone is writing a gig: nothing is 
   expect(other.device.dialogs).toEqual([]);
   expect(other.device.sheetsShown).toBe(0);
   await logIn(other, email);
-  await other.sees('Invalid credentials');
+  await other.sees('Wrong email, phone number or password.');
 
   await ben.pullToRefresh();
   await ben.sees(/^No gigs within/);

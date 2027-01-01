@@ -171,7 +171,7 @@ test('getting in: every sign-up and log-in screen, with everything filled in bad
   await rests(ann);
   while (ann.device.dialogs.length) await ann.answer(/./);
   await logIn(ann, emailFor('Nobody'), 'Wrong123pass');
-  await ann.sees('Invalid credentials');
+  await ann.sees('Wrong email, phone number or password.');
   await ann.tap('Forgot password?');
   await ann.type('Email', 'not-an-address');
   await ann.tap('Send code');

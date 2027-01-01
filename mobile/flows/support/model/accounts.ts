@@ -51,7 +51,7 @@ async function otherPhoneLogsInAgain(days: Days, old: string) {
   await phone.sees('New to PinGig?');
   if (old !== days.passwords.Ann) {
     await logIn(phone, days.emails.Ann, old);
-    await phone.sees('Invalid credentials');
+    await phone.sees('Wrong email, phone number or password.');
   }
   await logIn(phone, days.emails.Ann, days.passwords.Ann);
   await phone.sees('Gigs near you');
@@ -127,7 +127,7 @@ export function accountMoves(days: Days, who: Name): Weighted[] {
             days.forget(who);
             const old = days.emails[who];
             await logIn(phone, old, days.passwords[who]);
-            await phone.sees('Invalid credentials');
+            await phone.sees('Wrong email, phone number or password.');
             // Back from the login screen's fields to a new account
             days.emails[who] = emailFor(who);
             days.passwords[who] = PASSWORD;

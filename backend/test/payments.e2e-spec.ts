@@ -261,3 +261,33 @@ describe('Monthly payouts to helpers', () => {
     expect(payoutsTo(helper)).toEqual([]);
   });
 });
+
+describe('What Stripe no longer has', () => {
+  const gone = (fields: object) => Object.assign(stripeError('StripeInvalidRequestError', 'No such object'), fields);
+  afterEach(() => jest.restoreAllMocks());
+
+  it('an unpaid gig whose payment is unknown to Stripe can still be cancelled', async () => {
+    const { id } = await h.orders.createOrder(requester.id, { title: 'Old one', rewardAmount: 20, latitude: 40.8, longitude: -73.9 });
+    await h.payments.preparePayment(await h.order(id), requester);
+    const missing = gone({ code: 'resource_missing', param: 'intent', statusCode: 404 });
+    jest.spyOn(h.stripe, 'cancelPaymentIntent').mockRejectedValue(missing);
+    jest.spyOn(h.stripe, 'getPaymentIntent').mockRejectedValue(missing);
+    await h.orders.cancelOrder(id, requester.id);
+    expect(await h.order(id)).toMatchObject({ status: OrderStatus.CANCELLED, paymentStatus: OrderPaymentStatus.CANCELLED });
+  });
+
+  it('but not when Stripe only failed to answer: it may have been paid', async () => {
+    const { id } = await h.orders.createOrder(requester.id, { title: 'Not sure', rewardAmount: 20, latitude: 40.8, longitude: -73.9 });
+    await h.payments.preparePayment(await h.order(id), requester);
+    jest.spyOn(h.stripe, 'cancelPaymentIntent').mockRejectedValue(stripeError('StripeConnectionError'));
+    jest.spyOn(h.stripe, 'getPaymentIntent').mockRejectedValue(stripeError('StripeConnectionError'));
+    await expect(h.orders.cancelOrder(id, requester.id)).rejects.toThrow();
+    expect((await h.order(id)).status).toBe(OrderStatus.PENDING);
+  });
+
+  it('news of a payout account we can no longer see turns payouts off, and is not asked for again', async () => {
+    jest.spyOn(h.stripe, 'getAccountStatus').mockRejectedValue(gone({ code: 'account_invalid', statusCode: 403 }));
+    expect(await h.webhook('account.updated', { id: helper.stripeAccountId })).toBeLessThan(300);
+    expect((await h.db.getRepository(User).findOneByOrFail({ id: helper.id })).stripePayoutsEnabled).toBe(false);
+  });
+});

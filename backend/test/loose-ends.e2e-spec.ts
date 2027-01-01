@@ -166,6 +166,15 @@ describe('A new password', () => {
     expect(notices(dee)[0].text).not.toMatch(/Rainy456day|Sunny123day/);
   });
 
+  it('does not let whoever signed up with a stranger’s address choose how the stranger is greeted', async () => {
+    const dee = await member();
+    await users().update({ id: dee.id }, { emailVerified: false, name: 'Win at bad.example' });
+    await h.http('PATCH', '/users/me', { as: dee, body: { currentPassword: OLD, newPassword: 'Rainy456day' } });
+    await settle();
+    expect(notices(dee)).toHaveLength(1);
+    expect(notices(dee)[0].text).toMatch(/^Hi,\n/);
+  });
+
   it('set with a code from "Forgot password?" is mailed too, and works while mail is down', async () => {
     const dee = await member();
     await h.http('POST', '/auth/forgot-password', { body: { email: dee.email } });

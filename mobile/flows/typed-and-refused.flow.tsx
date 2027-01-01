@@ -29,7 +29,7 @@ test('the go key pressed over and over counts as one try, not a locked account',
   await phone.type('Email or phone', email);
   await phone.type('Password', 'Wrong123pass');
   pressGo(phone, 25);
-  await phone.sees('Invalid credentials');
+  await phone.sees('Wrong email, phone number or password.');
   await logIn(phone, email);
   await phone.sees('Gigs near you');
 });

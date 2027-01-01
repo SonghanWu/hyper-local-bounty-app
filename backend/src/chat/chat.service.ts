@@ -56,7 +56,7 @@ export class ChatService {
     });
 
     if (!order) {
-      throw new NotFoundException(`Order ${orderId} not found`);
+      throw new NotFoundException('This gig was not found.');
     }
 
     // Verify sender is either the requester or helper
@@ -161,7 +161,7 @@ export class ChatService {
     });
 
     if (!order) {
-      throw new NotFoundException(`Order ${orderId} not found`);
+      throw new NotFoundException('This gig was not found.');
     }
 
     // Verify user is either the requester or helper

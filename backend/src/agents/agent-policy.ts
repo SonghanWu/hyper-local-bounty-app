@@ -2,10 +2,16 @@ import { BadRequestException } from '@nestjs/common';
 
 /** Part of the description, so that every version of the app shows it to helpers. */
 export const AGENT_NOTE = '\n\n(Written by an AI agent and checked by the person who pays for it.)';
-/** Reworded by the owner, it is still an agent's gig. Makes room for the note if the text is as long as allowed. */
+/** Reworded by the owner, it is still an agent's gig. Says so if the note doesn't fit, rather than cutting their text. */
 export function withAgentNote(description: string, max: number): string {
   const text = description.replace(AGENT_NOTE.trim(), '').trim();
-  return text.slice(0, max - AGENT_NOTE.length) + AGENT_NOTE;
+  const over = [...text].length + AGENT_NOTE.length - max;
+  if (over > 0) {
+    throw new BadRequestException(
+      `The note that an AI agent wrote this gig has to fit in too. Please make the description ${over} character${over === 1 ? '' : 's'} shorter.`,
+    );
+  }
+  return text + AGENT_NOTE;
 }
 /** In front of what an agent says in the chat. */
 export const AGENT_PREFIX = '[AI agent] ';

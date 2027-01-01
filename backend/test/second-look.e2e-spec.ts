@@ -257,6 +257,8 @@ describe('A mail that an outage kept back', () => {
 
   it('does not speak of time running out in news that has no deadline', async () => {
     const order = await h.acceptedOrder(ann, ben);
+    // The hours in a title are no deadline
+    await h.set(order.id, { title: 'Sit "Rex" for 3 hours' });
     await settle();
     h.mails.length = 0;
     mailServer = down;

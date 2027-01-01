@@ -528,7 +528,7 @@ test('Android: killed while deleting the account: opens signed out, and the acco
   await later.sees('New to PinGig?');
   later.putAway();
   await logIn(later, email);
-  await later.sees('Invalid credentials');
+  await later.sees('Wrong email, phone number or password.');
   await fillInAccount(later, email);
   await later.tap('Create account');
   await later.sees(/Check your email/);

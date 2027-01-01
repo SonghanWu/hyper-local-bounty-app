@@ -208,7 +208,7 @@ test('while a login hangs they type another account: a late refusal leaves it ty
   await phone.type('Email or phone', bo);
   await phone.type('Password', PASSWORD);
   release();
-  await phone.sees('Invalid credentials');
+  await phone.sees('Wrong email, phone number or password.');
   await phone.sees(bo);
   await phone.tap('Log in');
   await phone.sees('Gigs near you');
@@ -251,7 +251,7 @@ test('forgot password with every detour, and the other phone of this person afte
 
   const phone = await slowPhone('Amy', home);
   await logIn(phone, amy, 'Forgotten1pw');
-  await phone.sees('Invalid credentials');
+  await phone.sees('Wrong email, phone number or password.');
   await phone.tap('Forgot password?');
   await phone.sees(amy);
   await phone.tap('Send code');
@@ -283,7 +283,7 @@ test('forgot password with every detour, and the other phone of this person afte
   await phone.answer('Password changed');
 
   // The old password is gone from the field, and so is what was said about it
-  expect(phone.reads('Invalid credentials')).toBe(false);
+  expect(phone.reads('Wrong email, phone number or password.')).toBe(false);
   await phone.tap('Log in');
   await phone.sees('Enter your email or phone and your password.');
   await phone.type('Password', NEW_PASSWORD);

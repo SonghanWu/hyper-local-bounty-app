@@ -423,6 +423,6 @@ test('the team deletes an account whose app is open: the next step ends at the l
   await ann.phone.tap('My gigs');
   await thrownOut(ann.phone);
   await logIn(ann.phone, ann.email);
-  await ann.phone.sees('Invalid credentials');
+  await ann.phone.sees('Wrong email, phone number or password.');
   expect(person(ann.id)).toMatchObject({ email: null, name: 'Deleted user' });
 });
