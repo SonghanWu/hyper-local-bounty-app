@@ -2532,7 +2532,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     await this.mailService.send(
       user.email,
       'News about your PinGig gig',
-      `Hi ${user.name},\n\n${message}\n\n${note}${user.suspendedAt ? 'Questions: team@pin-gig.com.' : 'Open the PinGig app and go to My gigs to see it.'}`,
+      `Hi ${user.name},\n\n${message}\n\n${note}${user.suspendedAt ? "While your account is suspended you can't answer in the app. Write to team@pin-gig.com instead." : 'Open the PinGig app and go to My gigs to see it.'}`,
     );
   }
 

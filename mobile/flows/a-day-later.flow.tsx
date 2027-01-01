@@ -310,6 +310,27 @@ test('location permission withdrawn while the app sat on another tab: coming bac
   await hal.phone.sees(/Turn on location|After the permission went/);
 });
 
+test('location taken away while the list stays on screen: the alerts switch says why none will come', async () => {
+  const home = somewhere();
+  const hal = await helper('Hal', home);
+  await hal.phone.sees('Alerts for new gigs');
+  const why = "PinGig can't see where you are. Allow location in Settings.";
+  expect(hal.phone.reads(why)).toBe(false);
+
+  await hal.phone.goTo('background');
+  hal.phone.device.locationAllowed = false;
+  await hal.phone.goTo('active');
+  await until(() => !located(hal.id), 'forgotten');
+  await hal.phone.sees(why);
+
+  await hal.phone.goTo('background');
+  hal.phone.device.locationAllowed = true;
+  hal.phone.device.accuracy = 3000;
+  await hal.phone.goTo('active');
+  await hal.phone.doesNotSee(why);
+  await hal.phone.sees(/only knows your approximate location/);
+});
+
 test('no signal when it is opened a day later: when the signal returns the position is sent without a tap', async () => {
   const network = await Network.start();
   try {

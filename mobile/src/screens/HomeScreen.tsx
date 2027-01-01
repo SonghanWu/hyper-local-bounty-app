@@ -148,6 +148,7 @@ export default function HomeScreen({ navigation }: Props) {
   const locateAgain = async () => {
     if (starting.current) return;
     if (await locationService.isAllowed()) return void locate(false);
+    setLocationDenied(true);
     forgetPosition();
   };
 
@@ -550,6 +551,16 @@ export default function HomeScreen({ navigation }: Props) {
                 <View style={styles.settingText}>
                   <Text style={type.strong}>Alerts for new gigs</Text>
                   <Text style={type.small}>Near where you last opened PinGig, for 24 hours</Text>
+                  {wantsAlerts && locationDenied ? (
+                    <Pressable accessibilityRole="link" style={styles.settingsLink} onPress={() => Linking.openSettings()}>
+                      <Text style={[type.small, styles.link]}>PinGig can't see where you are. Allow location in Settings.</Text>
+                    </Pressable>
+                  ) : (
+                    wantsAlerts &&
+                    isRough && (
+                      <Text style={type.small}>PinGig only knows your approximate location, so some may be missed.</Text>
+                    )
+                  )}
                   {refusesNotifications && wantsAlerts && (
                     <Pressable accessibilityRole="link" style={styles.settingsLink} onPress={() => Linking.openSettings()}>
                       <Text style={[type.small, styles.link]}>Notifications are turned off. Allow them in Settings.</Text>
