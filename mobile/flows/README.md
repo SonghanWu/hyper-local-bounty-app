@@ -51,6 +51,7 @@ services. It also fails if the backend logged an error that no screen showed.
 | `gig-page-waits` | What the gig page asks and says while the bank holds the payment; a day of three gigs with every page checked against the server after each step |
 | `time-and-dates` | Time zones, New Year, "… ago", a wrong phone clock, the 48 and 72 hours running out on screen |
 | `typed-text` | Emoji, Chinese, Arabic, very long text, pasted spaces and line breaks, amounts, words wrongly taken as banned |
+| `typed-and-refused` | The account forms where phone and server could disagree: "go" pressed over and over, pasted codes, numbers with dashes, emoji passwords |
 | `round-after-round` | The same two people, gig after gig with roles swapped, taken and dropped again |
 | `away-and-back` | The app reopened after the world changed: gig done, taken or ended, blocked, notification for the open gig |
 | `paying-again` | Cards declined, sheets closed, lost answers, gigs cancelled elsewhere: nobody pays twice |
