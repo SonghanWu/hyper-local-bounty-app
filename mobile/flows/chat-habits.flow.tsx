@@ -175,6 +175,8 @@ test('a link without http is the whole address, not its first half', async () =>
     'https://en.wikipedia.org/wiki/Mercury_(planet)',
     'example.com',
     'https://en.wikipedia.org/wiki/Café',
+    'https://he.wikipedia.org/wiki/ירושלים',
+    'maps.google.com/?q=شارع+5',
     'münchen.de',
     'bạnhmì.com',
   ];

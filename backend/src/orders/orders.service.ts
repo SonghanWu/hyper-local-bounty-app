@@ -1304,7 +1304,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   private async applyPaymentIssue(issue: PaymentIssue): Promise<void> {
-    const { paymentIntentId, disputeId, disputedCents, inquiry, wasInquiry, refundedCents } = issue;
+    const { paymentIntentId, disputeId, disputedCents, inquiry, wasInquiry, refundedCents, failedCents } = issue;
     const updates: OrderUpdate[] = [];
     let mail: string | null = null;
     let found: Order | null = null;
@@ -1658,6 +1658,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           // Old news: the money got back another way since
           if (order.bankReturnedAt || (await this.paymentsService.isRefunded(order))) return;
           order.refundFailedAt = new Date();
+          // PinGig has that money again, so a later chargeback can be about it
+          if (order.refundedCents && failedCents) order.refundedCents = Math.max(0, order.refundedCents - failedCents);
           order.returnedAt = null;
           mail = "The refund did not reach the requester's card. Arrange another way to return the money.";
           if (await manager.existsBy(User, { id: order.requesterId, deletedAt: Not(IsNull()) })) {

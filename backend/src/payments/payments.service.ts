@@ -31,6 +31,8 @@ export type PaymentIssue = {
   wasInquiry?: boolean;
   /** Of a payment refunded in part: how much so far */
   refundedCents?: number;
+  /** Of a refund that failed: how much of that did not arrive */
+  failedCents?: number;
 };
 
 /** Stripe said no, so trying again soon hardly helps, unlike after a lost connection. */
@@ -792,7 +794,7 @@ export class PaymentsService implements OnModuleInit {
       inquiry: !!object.status?.startsWith('warning_'),
       wasInquiry,
     };
-    if (paymentIntentId) await this.onPaymentIssue?.({ kind, paymentIntentId, ...dispute, refundedCents: object.amount_refunded });
+    if (paymentIntentId) await this.onPaymentIssue?.({ kind, paymentIntentId, ...dispute, refundedCents: object.amount_refunded, ...(kind === 'refund_failed' && { failedCents: object.amount }) });
   }
 
   private async markPaid(orderId: string | undefined, paymentIntentId: string, chargeId: string | null) {
