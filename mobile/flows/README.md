@@ -148,3 +148,4 @@ touch areas and native crashes still need a look on a device.
 | `release-services` | Closed while a chat message was on its way and opened after the login ended: the words are back in the field after logging in again |
 | `first-questions` | First start on a phone that has never asked: one question about notifications and one about location, "turned off" only after a no, asked once more at Android's next start, and Settings turned off later |
 | `other-pages-waits` | Logged out while a change was still being saved and an ended login noticed afterwards, a gig title with a sum of money in the wallet, a notification tapped while "Log out?" is asked |
+| `bank-review` | While the bank reviews a payment: confirming and reporting a problem, a cancel request left over 48 hours, and a refund that fails afterwards |

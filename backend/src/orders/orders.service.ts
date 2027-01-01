@@ -1075,7 +1075,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           orderId: order.id,
           title: order.title,
           status: 'DISPUTED',
-          message: `The requester reported a problem with "${order.title}", so payment is on hold. ${explain}; PinGig then reviews both sides and decides.`,
+          message: `The requester reported a problem with "${order.title}", so payment is on hold. ${explain}; ${this.whatNext(order)}.`,
         },
       };
       await this.holdUpdateMail(manager, notify);
@@ -1084,11 +1084,17 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return this.findOrderById(orderId);
   }
 
+  /** A held gig is not judged until the bank is done. */
+  private whatNext(order: Order): string {
+    return order.chargebackAt ? 'PinGig settles this after the bank has decided' : 'PinGig then reviews both sides and decides';
+  }
+
   /** The chat is closed to both once one has blocked the other. */
   private async howToExplain(manager: EntityManager, order: Order): Promise<string> {
-    return (await this.safetyService.isBlockedEitherWay(order.requesterId, order.helperId, manager))
-      ? 'Email team@pin-gig.com what happened within 24 hours'
-      : 'Explain what happened in the chat within 24 hours';
+    const where = (await this.safetyService.isBlockedEitherWay(order.requesterId, order.helperId, manager))
+      ? 'Email team@pin-gig.com what happened'
+      : 'Explain what happened in the chat';
+    return order.chargebackAt ? where : `${where} within 24 hours`;
   }
 
   /**
@@ -2118,7 +2124,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         notify = await this.refundAndCancel(manager, order, order.requesterId);
         return;
       }
-      if (this.cancelRequestExpired(order)) {
+      // The 48 hours stand still while the bank decides
+      if (this.cancelRequestExpired(order) && !order.chargebackAt) {
         throw new BadRequestException('The 48 hours to respond have passed');
       }
       order.cancelDeclinedAt = new Date();
@@ -2134,7 +2141,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           orderId: order.id,
           title: order.title,
           status: 'CANCEL_DECLINED',
-          message: `Your helper declined to cancel "${order.title}". ${explain}; PinGig then reviews both sides and decides.`,
+          message: `Your helper declined to cancel "${order.title}". ${explain}; ${this.whatNext(order)}.`,
         },
       };
       await this.holdUpdateMail(manager, notify);

@@ -4,7 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
 import OrderDetailScreen from '../src/screens/OrderDetailScreen';
 import api from '../src/services/api';
-import { payForOrder, promptPayoutSetup } from '../src/services/payments';
+import { isConfirming, payForOrder, promptPayoutSetup } from '../src/services/payments';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -98,6 +98,14 @@ it("doesn't call a gig refunded when the bank returned only a part", async () =>
   await open('ann', { status: 'CANCELLED', paymentStatus: 'REFUNDED', disputedAt: NOW, bankReturnedCents: 999 });
   expect(screen.getByText(/bank returned \$9\.99 to them/)).toBeTruthy();
   expect(screen.queryByText(/The requester was refunded/)).toBeNull();
+});
+
+it('says what happens to the money when cancelled while the payment is confirming', async () => {
+  (isConfirming as jest.Mock).mockReturnValueOnce(true).mockReturnValue(true);
+  await open('ann', { ...OPEN, paymentStatus: 'REQUIRES_PAYMENT' });
+  fireEvent.press(screen.getByText('Cancel gig'));
+  expect(alert.mock.calls[0][1]).toMatch(/If your card is charged, you are refunded/);
+  (isConfirming as jest.Mock).mockReturnValue(false);
 });
 
 describe('Buttons shown', () => {
