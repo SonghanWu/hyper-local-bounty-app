@@ -91,13 +91,14 @@ export class EmailVerificationService {
   private async mailCode(user: User, opts: { ignoreCooldown?: boolean }): Promise<string> {
     const now = Date.now();
     const code = randomInt(0, 1_000_000).toString().padStart(6, '0');
+    const codeHash = this.hash(user.id, code);
     // The cooldown check and the write are one statement, so parallel
     // requests can't send several emails.
     const claim = this.usersRepository
       .createQueryBuilder()
       .update(User)
       .set({
-        emailVerificationCodeHash: this.hash(user.id, code),
+        emailVerificationCodeHash: codeHash,
         emailVerificationExpiresAt: new Date(now + CODE_TTL_MS),
         emailVerificationAttempts: 0,
         emailVerificationSentAt: new Date(now),
@@ -124,8 +125,16 @@ export class EmailVerificationService {
           `It expires in 15 minutes.\n\nIf you didn't sign up for PinGig, you can ignore this email.`,
       );
     } catch (error) {
-      // Nothing was sent, so there is nothing to wait for
-      await this.usersRepository.update(user.id, { emailVerificationSentAt: null });
+      // The code mailed before is still the newest one they have. With none, there is nothing to wait for.
+      await this.usersRepository.update(
+        { id: user.id, emailVerificationCodeHash: codeHash },
+        {
+          emailVerificationCodeHash: user.emailVerificationCodeHash ?? null,
+          emailVerificationExpiresAt: user.emailVerificationExpiresAt ?? null,
+          emailVerificationAttempts: user.emailVerificationAttempts ?? 0,
+          emailVerificationSentAt: user.emailVerificationSentAt ?? null,
+        },
+      );
       throw error;
     }
 
