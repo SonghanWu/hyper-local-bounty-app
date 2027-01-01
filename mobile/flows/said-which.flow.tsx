@@ -52,6 +52,22 @@ async function annWithHelper(title: string) {
   return ann;
 }
 
+test('the question before paying names the gig, as a tapped notification changes the page behind it', async () => {
+  const ann = await annWithHelper('Trim a tree');
+  await ann.goHome();
+  await postGig(ann, 'Walk the cat');
+  await openMyGig(ann, 'Trim a tree');
+  const other = (await ann.myGigs()).find((gig) => gig.title === 'Walk the cat')!;
+  await ann.tap("Confirm it's done");
+  ann.device.tapNotification({ type: 'ORDER_UPDATE', orderId: other.id });
+  await ann.sees('Cancel gig');
+  const question = await ann.answer('Is the work done?', 'Complete');
+  expect(question.message).toBe('This releases the reward for "Trim a tree" to Bo.');
+  await ann.answer('Gig completed');
+  const now = Object.fromEntries((await ann.myGigs()).map((gig) => [gig.title, gig.status]));
+  expect(now).toEqual({ 'Trim a tree': 'COMPLETED', 'Walk the cat': 'PENDING' });
+});
+
 test('a report or a block that fails after they have gone on says who it was about', async () => {
   const ann = await annWithHelper('Trim a tree');
   let fail = failLater(/\/reports$/);

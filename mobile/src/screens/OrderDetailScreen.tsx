@@ -305,7 +305,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
 
     Alert.alert(
       'Is the work done?',
-      `This releases the reward to your helper.${practice}`,
+      // The page behind it can change to another gig, by a tapped notification
+      `This releases the reward for "${order.title}" to ${order.helper?.name ?? 'your helper'}.${practice}`,
       [
         { text: 'Cancel', style: 'cancel' },
         {

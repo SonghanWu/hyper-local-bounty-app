@@ -76,6 +76,10 @@ async function history(seed: number, log: string[]) {
   const open: Socket[] = [];
   const turnOf = (o: { helperId: string; acceptedAt: Date }) => `${o.helperId} ${o.acceptedAt?.getTime()}`;
 
+  const helpers = new Set<string>();
+  /** Whether the helper of now reads what was written in that turn: their own, or any if nobody else ever helped. */
+  const isTheirs = (turn: string, now: string) => turn === now || helpers.size === 1;
+
   const connect = async (user: User) => {
     sockets.get(user.id)?.disconnect();
     const socket = io(server().url + '/chat', { auth: { token: h.token(user) }, reconnection: false, forceNew: true });
@@ -133,7 +137,7 @@ async function history(seed: number, log: string[]) {
     // Sent again by one who left: the owner's chat must not turn back to them
     const isHere = from === ann || from.id === order.helperId;
     for (const [userId, socket] of sockets) {
-      const reads = userId === ann.id || (userId === order.helperId && (earlier ?? { turn }).turn === turn);
+      const reads = userId === ann.id || (userId === order.helperId && isTheirs((earlier ?? { turn }).turn, turn));
       const expected = ok && isHere && reads && !deleted.has(userId) && socket.connected ? [id] : [];
       expect([userId === ann.id, got.get(socket).slice(heard.get(socket))]).toEqual([userId === ann.id, expected]);
     }
@@ -148,7 +152,7 @@ async function history(seed: number, log: string[]) {
         expect(status).toBe(403);
         continue;
       }
-      const mine = said.filter((s) => user === ann || s.turn === turnOf(order));
+      const mine = said.filter((s) => user === ann || isTheirs(s.turn, turnOf(order)));
       expect(body.messages.map((m: any) => m.id)).toEqual(mine.map((s) => s.id));
     }
   };
@@ -169,7 +173,7 @@ async function history(seed: number, log: string[]) {
       else if (op === 'agent') await say(ann, 'agent');
       else if (op === 'accept') {
         const next = pick([ben, cat].filter((u) => !deleted.has(u.id)));
-        if (next) await tried(`${next.name} accepts`, () => server().orders.acceptOrder(orderId, next.id));
+        if (next) await tried(`${next.name} accepts`, () => server().orders.acceptOrder(orderId, next.id).then(() => helpers.add(next.id)));
       } else if (op === 'drop' && helper) {
         await tried(`${helper.name} drops`, () => server().orders.cancelOrder(orderId, helper.id));
       } else if (op === 'block' || op === 'unblock') {
