@@ -340,7 +340,8 @@ export class WalletService {
   ): Promise<User> {
     const user = await manager.findOne(User, {
       where: { id: userId },
-      lock: { mode: 'pessimistic_write' },
+      // Not FOR UPDATE: a chat message holds the key of its sender while it waits for the gig, which a payout holds
+      lock: { mode: 'for_no_key_update' },
     });
     if (!user) {
       throw new NotFoundException(notFoundMessage);
