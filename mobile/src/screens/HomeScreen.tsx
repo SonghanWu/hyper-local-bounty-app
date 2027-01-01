@@ -337,6 +337,11 @@ export default function HomeScreen({ navigation }: Props) {
   // What was typed stays, and posting closes it itself
   useFocusEffect(useCallback(() => () => void (isPostingNow.current || setShowPostForm(false)), []));
 
+  // It couldn't be posted, and they are on another screen by now
+  useEffect(() => {
+    if (Platform.OS === 'android' && !isPosting && !navigation.isFocused()) setShowPostForm(false);
+  }, [isPosting, navigation]);
+
   // iOS can't present Stripe's PaymentSheet (or an alert) while our own sheet
   // is still sliding away: the sheet gets stuck and won't open again.
   const closePostForm = () =>

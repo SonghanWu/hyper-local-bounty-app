@@ -677,7 +677,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       })
       .andWhere('order.requesterId != :userId', { userId })
       .andWhere('order.isDemo = :viewerIsDemo', { viewerIsDemo: viewerGroup !== null })
-      .andWhere(`order.requesterId NOT IN ${BLOCKED_USER_IDS_SQL}`, { blockUserId: userId });
+      .andWhere(`order.requesterId NOT IN ${BLOCKED_USER_IDS_SQL}`, { blockUserId: userId })
+      // Open until their refund goes through, and acceptOrder refuses it
+      .andWhere('(SELECT u."suspendedAt" FROM users u WHERE u.id = order.requesterId) IS NULL');
     if (viewerGroup) {
       query.andWhere(`COALESCE(order.demoGroup, 'review') = :viewerGroup`, { viewerGroup });
     }
@@ -753,6 +755,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         order.paymentStatus === OrderPaymentStatus.PAID);
     if (
       !isOpen ||
+      order.requester.suspendedAt ||
       demoGroupOfOrder(order) !== (await this.demoGroupOfUser(viewerId)) ||
       (await this.safetyService.isBlockedEitherWay(order.requesterId, viewerId))
     ) {

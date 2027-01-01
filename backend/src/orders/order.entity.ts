@@ -110,6 +110,10 @@ export class Order {
   @UpdateDateColumn()
   updatedAt: Date;
 
+  // Helpers see a gig that has to be paid from here on. Null also for gigs from before this was noted
+  @Column({ nullable: true, select: false })
+  paidAt?: Date;
+
   @Column({ nullable: true })
   acceptedAt: Date;
 

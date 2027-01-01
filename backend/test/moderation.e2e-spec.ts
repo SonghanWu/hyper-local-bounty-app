@@ -195,6 +195,20 @@ describe('Suspending an account', () => {
     expect(out).not.toContain('goes on');
   });
 
+  it('whose refund Stripe refuses: nobody is offered their gig meanwhile', async () => {
+    const order = await h.paidOrder(ann);
+    const nearby = async () =>
+      (await h.http('GET', `/orders/nearby?latitude=${order.latitude}&longitude=${order.longitude}&radius=1000`, { as: ben })).body.orders.map((o: Order) => o.id);
+    const seen = async () => (await h.http('GET', `/orders/${order.id}`, { as: ben })).status;
+    expect(await nearby()).toContain(order.id);
+    expect(await seen()).toBe(200);
+    await h.db.getRepository(User).update(ann.id, { suspendedAt: new Date() });
+    expect(await nearby()).not.toContain(order.id);
+    expect(await seen()).toBe(404);
+    await h.db.getRepository(User).update(ann.id, { suspendedAt: null });
+    expect(await nearby()).toContain(order.id);
+  });
+
   it('can have the team decide about done work, which a suspended requester can no longer object to', async () => {
     const order = await h.acceptedOrder(ann, ben);
     await h.orders.markDone(order.id, ben.id);

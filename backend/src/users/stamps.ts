@@ -1,7 +1,7 @@
 import type { Order } from '../orders/order.entity';
 
 /** What a stamp needs to know about a finished gig, oldest first. */
-export type FinishedGig = Pick<Order, 'id' | 'requesterId' | 'helperId' | 'createdAt' | 'acceptedAt'> & {
+export type FinishedGig = Pick<Order, 'id' | 'requesterId' | 'helperId' | 'createdAt' | 'paidAt' | 'acceptedAt'> & {
   finishedAt: Date;
 };
 
@@ -43,7 +43,8 @@ const STAMPS: Array<{
     how: 'Accept a gig within 10 minutes of it being posted, and finish it.',
     need: 1,
     have: (gigs, me) =>
-      helped(gigs, me).filter((g) => g.acceptedAt && g.acceptedAt.getTime() - g.createdAt.getTime() <= QUICK_MS).length,
+      // Nobody could see it before it was paid
+      helped(gigs, me).filter((g) => g.acceptedAt && g.acceptedAt.getTime() - (g.paidAt ?? g.createdAt).getTime() <= QUICK_MS).length,
   },
   {
     id: 'both-sides',

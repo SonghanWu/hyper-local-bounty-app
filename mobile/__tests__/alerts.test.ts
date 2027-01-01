@@ -56,3 +56,18 @@ test('nothing of the old login is left when a button of an alert ends it', () =>
   expect(alertsWaiting()).toEqual([]);
   read();
 });
+
+test('a warning that went away unseen with the old login can come again for the next one', () => {
+  Platform.OS = 'ios';
+  const warn = () => keyedAlert('Far from this gig', 'Go back', { key: 'far:1', single: true });
+  // An iPhone's own alerts, without the queue Android has
+  const asked = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+  warn();
+  warn();
+  expect(asked).toHaveBeenCalledTimes(1);
+  dropAllAlerts();
+  warn();
+  expect(asked).toHaveBeenCalledTimes(2);
+  asked.mockRestore();
+  Platform.OS = 'android';
+});

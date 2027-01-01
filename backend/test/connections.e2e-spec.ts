@@ -300,3 +300,31 @@ it.each(['/', '/chat'])('the database fails while a login on %s is checked: the 
     socket.disconnect();
   }
 });
+
+// Last: the login check is shared within one process, and goes with the server started last
+describe('A server that stops', () => {
+  it('still passes on the news of its last request', async () => {
+    const { ann, ben, order } = await pair();
+    const leaving = await secondServer(a);
+    const heard: any[] = [];
+    (await connect(a, '', a.token(ben))).on('order_accepted', (news) => heard.push(news));
+    const pay = a.stripe.createTransfer.bind(a.stripe);
+    let paying = false;
+    let goOn!: () => void;
+    const held = jest.spyOn(a.stripe, 'createTransfer').mockImplementationOnce(async (...args: any[]) => {
+      paying = true;
+      await new Promise<void>((r) => (goOn = r));
+      return (pay as any)(...args);
+    });
+    const answer = leaving.http('POST', `/orders/${order.id}/complete`, { as: ann });
+    await until(() => paying);
+    const stopped = leaving.stop();
+    await new Promise((r) => setTimeout(r, 700));
+    goOn();
+    expect((await answer).status).toBeLessThan(300);
+    await stopped;
+    held.mockRestore();
+    await until(() => heard.length);
+    expect(heard).toEqual([expect.objectContaining({ orderId: order.id, status: 'COMPLETED' })]);
+  });
+});

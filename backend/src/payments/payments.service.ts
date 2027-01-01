@@ -818,6 +818,7 @@ export class PaymentsService implements OnModuleInit {
       if (!order || order.paymentIntentId !== paymentIntentId) return;
       if (order.paymentStatus === OrderPaymentStatus.REQUIRES_PAYMENT) {
         order.paymentStatus = OrderPaymentStatus.PAID;
+        order.paidAt = new Date();
         order.stripeChargeId = typeof chargeId === 'string' ? chargeId : null;
         await manager.save(Order, order);
         // Not if a chargeback, heard of first, has taken it down

@@ -397,6 +397,33 @@ test('a new gig half written when news of an unpaid one is tapped: that one can 
   await ann.doesNotSee(/^Pay \$/);
 });
 
+test('news of an unpaid gig is tapped while another is being posted, which then fails: the unpaid one can be paid, the words stay', async () => {
+  const { ann } = await pair();
+  ann.device.card = 'cancel';
+  await fillInGig(ann, unique('Not paid yet'));
+  await ann.answer('Payment needed');
+  const [{ id }] = await ann.myGigs();
+  await ann.goHome();
+  await ann.tap('Post a gig');
+  await ann.type(TITLE_FIELD, 'On its way: fix the gate');
+  await ann.type('Reward in dollars', '500');
+  ann.device.gpsMs = 3000;
+  await ann.tap('Continue to payment');
+  ann.device.tapNotification(id);
+  await ann.answer('Could not post your gig');
+  ann.device.gpsMs = 0;
+  // An iPhone keeps the form on top, Android shows the gig that was tapped
+  if (ann.device.os === 'ios') await ann.tap('Close');
+  ann.device.card = 'pay';
+  await ann.tap(/^Pay \$/);
+  await ann.until(() => ann.device.dialogs.length > 0, 'an answer to paying');
+  await ann.doesNotSee(/^Pay \$/);
+  await ann.answer(/Payment/);
+  await ann.goHome();
+  await ann.tap('Post a gig');
+  await ann.sees('On its way: fix the gate');
+});
+
 test('a gig half reworded when news about that gig is tapped: the words stay, and there is still only one page', async () => {
   const { ann } = await pair();
   const title = unique('Reword');
