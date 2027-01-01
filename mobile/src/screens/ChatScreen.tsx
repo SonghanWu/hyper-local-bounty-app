@@ -30,6 +30,8 @@ import { colors, fonts, radius, type } from '../theme';
 
 const CATCH_UP_AGAIN_MS = 1500;
 const CHATTING_RECONNECT_MS = 2000;
+/** The server refuses longer ones. */
+const LONGEST_MESSAGE = 2000;
 
 /** Unlike the library's own, leaves out what follows a link: "see x.com/menu，thanks" */
 const URL_MATCHER: LinkMatcher = {
@@ -195,12 +197,19 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       );
     };
 
+    // An answer that took longer must not replace a newer one
+    let historyAsked = 0;
+    let historyShown = 0;
     const loadHistory = async () => {
+      const request = ++historyAsked;
       const response = await api.get(`/chat/${orderId}/messages`);
       if (!closed) {
         addMessages(response.data.messages);
         tellOfMissed(response.data.messages);
-        setClosedWhy(response.data.closed ?? null);
+        if (request > historyShown) {
+          historyShown = request;
+          setClosedWhy(response.data.closed ?? null);
+        }
       }
       return response.data.messages as Array<{ id: string }>;
     };
@@ -478,7 +487,9 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         textInputProps={{
           placeholder: 'Type a message',
           placeholderTextColor: colors.muted,
-          maxLength: 2000,
+          // Unsent messages that came back together can be longer. iOS refuses to shorten such a
+          // field, and Android hides the rest, so then only sending is refused
+          maxLength: draft.length > LONGEST_MESSAGE ? undefined : LONGEST_MESSAGE,
           onChangeText: keepDraft,
           style: styles.input,
         }}

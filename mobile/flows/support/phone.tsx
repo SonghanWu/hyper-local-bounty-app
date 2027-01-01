@@ -371,9 +371,18 @@ export class Phone {
           (matches(n.props.accessibilityLabel, label) || matches(n.props.placeholder, label)),
       );
     await this.until(() => !this.isCovered() && !!field(), `to type in ${label}`);
-    const typed = text.slice(0, field()!.props.maxLength ?? Infinity);
+    const { value = '', maxLength = Infinity } = field()!.props;
+    // RCTTextInputComponentView.mm turns down even a deletion then, and Android hides the rest
+    if (value.length > maxLength) throw new Error(`${label} holds more than its ${maxLength} characters, so it can't be edited`);
+    let typed = text.slice(0, maxLength);
+    // A password on show is ordinary text, which the keyboard starts with a capital (TextInput.js: 'sentences')
+    const { secureTextEntry, autoCapitalize } = field()!.props;
+    if (secureTextEntry === false && !autoCapitalize && /password/i.test(String(label))) {
+      typed = typed.charAt(0).toUpperCase() + typed.slice(1);
+    }
     fireEvent.changeText(field()!, typed);
     await this.until(() => field()?.props.value === typed, `to see "${typed}" in ${label}`);
+    if (typed !== text.slice(0, maxLength)) throw new Error(`The keyboard turned "${text}" into "${typed}"`);
   }
 
   /** Paste from another app: the field cuts it to its length before the app sees it. */
@@ -480,6 +489,12 @@ export class Phone {
     }
     await this.settle();
     this.checkForCrash('after the back button');
+  }
+
+  /** What a field holds. */
+  typedIn(label: Match): string {
+    const field = this.nodes().find((n) => isA(n, 'TextInput') && matches(n.props.accessibilityLabel, label));
+    return field?.props.value ?? '';
   }
 
   /** Which way a switch stands. Android's calls it `on`. */

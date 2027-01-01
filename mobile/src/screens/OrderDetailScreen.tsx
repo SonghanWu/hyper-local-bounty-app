@@ -21,7 +21,7 @@ import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
 import { NewStamps } from '../components/Stamps';
 import { Button, Coin, Loading, Message, StatusPill } from '../components/ui';
 import { colors, fonts, radius, type } from '../theme';
-import { helperShare } from '../utils/reward';
+import { cameBack, helperShare } from '../utils/reward';
 import { inWords, isLoginExpired, showError } from '../utils/showError';
 
 type OrderDetailScreenNavigationProp = NativeStackNavigationProp<
@@ -55,6 +55,8 @@ interface OrderDetail {
   /** PinGig took it down */
   removedAt?: string | null;
   chargebackAt?: string | null;
+  returnedAt?: string | null;
+  stripeTransferReversalId?: string | null;
   refundFailedAt?: string | null;
   bankReturnedCents?: number | null;
   isDemo?: boolean;
@@ -588,6 +590,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     });
   }
   const isOver = order.status === 'COMPLETED' || order.status === 'CANCELLED';
+  const back = cameBack(order);
   // Paid by card, or from the wallet; practice gigs involve no money
   const moneyBack =
     (order.paymentStatus === 'REFUNDED' && !order.refundFailedAt) || (!isPaidOrder && !order.isDemo);
@@ -608,6 +611,38 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       title: 'Payment on hold',
       body: `${isRequester ? 'Your' : "The requester's"} bank is reviewing this payment and decides about the money. Questions: team@pin-gig.com.`,
     });
+  } else if (order.status === 'CANCELLED' && order.paymentStatus === 'PAID' && isRequester && !back) {
+    // Cancelled while their bank looked at the payment. The team refunds it by hand
+    notices.push({
+      title: 'PinGig still owes you a refund',
+      body: 'Your bank finished its review, and PinGig returns your payment by hand. Questions: team@pin-gig.com.',
+    });
+  } else if (order.status === 'COMPLETED' && isHelper && order.stripeTransferReversalId) {
+    notices.push(
+      order.chargebackAt
+        ? {
+            title: 'Payment on hold',
+            body: "The requester's bank is reviewing this payment. You get yours back if the bank decides for PinGig. Questions: team@pin-gig.com.",
+          }
+        : {
+            title: 'Your payment was taken back',
+            body: order.returnedAt
+              ? 'The requester got the money back. Questions: team@pin-gig.com.'
+              : 'It has not been returned to your balance yet. Questions: team@pin-gig.com.',
+          },
+    );
+  } else if (order.status === 'COMPLETED' && isRequester && (order.chargebackAt || back)) {
+    notices.push(
+      order.chargebackAt
+        ? {
+            title: 'Your bank is reviewing this payment',
+            body: 'It decides about the money. Questions: team@pin-gig.com.',
+          }
+        : {
+            title: 'You got money back',
+            body: `$${back.toFixed(2)} of your payment was returned to you. Questions: team@pin-gig.com.`,
+          },
+    );
   } else if (isOver && wasDisputed) {
     notices.push({
       title: 'The dispute is settled',
@@ -679,7 +714,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             <Text accessibilityRole="header" style={[type.title, styles.fill]}>{order.title}</Text>
             <Coin amount={order.rewardAmount} size={76} />
           </View>
-          {isPaidOrder && !isRequester && order.status !== 'CANCELLED' && helperEarns && payments && (
+          {isPaidOrder && !isRequester && order.status !== 'CANCELLED' && !order.stripeTransferReversalId && helperEarns && payments && (
             <Text style={[type.small, styles.fee]}>
               The helper receives {helperEarns} after PinGig's {payments.platformFeePercentage}% fee.
             </Text>

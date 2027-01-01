@@ -12,3 +12,20 @@ export function helperShare(reward: number, feePercentage: number): number {
   const cents = Math.round(reward * 100);
   return (cents - Math.round((cents * feePercentage) / 100)) / 100;
 }
+
+/** What the requester has back of what they paid, in dollars: through their bank, or a refund in Stripe. */
+export function cameBack(order: {
+  rewardAmount: number | string;
+  paymentStatus?: string;
+  refundFailedAt?: string | null;
+  returnedAt?: string | null;
+  bankReturnedCents?: number | null;
+  refundedCents?: number | null;
+}): number {
+  const reward = Number(order.rewardAmount);
+  const refunded = (order.paymentStatus === 'REFUNDED' && !order.refundFailedAt) || !!order.returnedAt;
+  if (refunded && order.bankReturnedCents == null) return reward;
+  // Only a part, if the bank or a refund in Stripe returned less than the reward
+  const part = (order.bankReturnedCents ?? 0) + (order.refundFailedAt ? 0 : (order.refundedCents ?? 0));
+  return Math.min(reward, part / 100);
+}

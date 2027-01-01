@@ -102,7 +102,12 @@ export function Field({
         <TextInput
           accessibilityLabel={label}
           placeholderTextColor={colors.muted}
+          // Shown, a password is ordinary text to the keyboard, which would make it "Sunshine1"
+          {...(secret && { autoCapitalize: 'none', autoCorrect: false })}
           {...input}
+          // iOS refuses to shorten what is over the limit, e.g. emoji from elsewhere, which count as one
+          // on the server. Then the server is the one to say that it is too long
+          maxLength={input.maxLength && (input.value?.length ?? 0) > input.maxLength ? undefined : input.maxLength}
           editable={editable}
           multiline={multiline}
           secureTextEntry={secret && !revealed}

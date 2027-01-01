@@ -226,3 +226,36 @@ test('iPhone: a refusal is read out by VoiceOver, not only drawn in red', async 
   for (let i = 0; i < 5; i++) await phone.rest();
   for (const each of words) expect(said().join('\n')).toContain(each);
 });
+
+test('a password typed while it is shown stays as typed, when signing up and when logging in', async () => {
+  const email = emailFor('Uma');
+  const uma = await fresh('Uma');
+  const password = 'sunny123Day';
+  await uma.tap('Create account');
+  await uma.type('Name', 'Uma');
+  await uma.type('Email', email);
+  for (const label of ['Password', 'Confirm password']) {
+    await uma.tap(`Show ${label.toLowerCase()}`);
+    await uma.type(label, password);
+  }
+  await uma.tap('Create account');
+  await uma.tap("I'll do this later");
+  await uma.sees('Gigs near you');
+  await logOut(uma);
+  await uma.tap('Show password');
+  await logIn(uma, email, password);
+  await uma.sees('Gigs near you');
+});
+
+test('a gig of emoji posted from elsewhere, longer than the field counts, can still be edited', async () => {
+  const [ann] = await neighbours('Ann', 'Ben');
+  const title = '\u{1F4E6}'.repeat(60);
+  await ann.call('post', '/orders', { title, rewardAmount: 20, ...ann.device.location });
+  await openMyGig(ann, title);
+  await ann.tap('Edit gig');
+  await ann.type('What do you need done?', `${title} boxes`);
+  await ann.type('What do you need done?', 'Move sixty boxes');
+  await ann.tap('Save changes');
+  await ann.sees('Move sixty boxes');
+  expect((await ann.myGigs()).map((gig) => gig.title)).toEqual(['Move sixty boxes']);
+});

@@ -170,3 +170,35 @@ test('no signal for four seconds, as in a lift: what was typed arrives by itself
     network.stop();
   }
 });
+
+test('two long messages that come back together can be shortened and sent one by one', async () => {
+  const location = somewhere();
+  const network = await Network.start();
+  try {
+    const ann = await newcomer(phoneFor('Ann', network), location);
+    const ben = await newcomer(phoneFor('Ben'), location);
+    await talking(ann, ben, 'Assemble a wardrobe');
+    const [first, second] = ['First the frame. '.repeat(75).trim(), 'Then the doors. '.repeat(75).trim()];
+    network.cut();
+    await chat(ann, first);
+    await chat(ann, second);
+    await ann.answer(/not sent|Slow/);
+    await ann.answer(/not sent|Slow/);
+    network.restore();
+
+    const both = () => ann.typedIn('Type a message');
+    await ann.until(() => both().includes(first) && both().includes(second), 'to find both messages in the field');
+    await ann.tap('send');
+    expect((await ann.answer('Message not sent')).message).toContain('2000');
+    await ann.until(() => both().includes(first) && both().includes(second), 'to still have both');
+
+    await chat(ann, first);
+    await ben.sees(first);
+    await chat(ann, second);
+    await ben.sees(second);
+    await expect(ann.type('Type a message', 'm'.repeat(2001))).resolves.toBeUndefined();
+    expect(both()).toHaveLength(2000);
+  } finally {
+    network.stop();
+  }
+});
