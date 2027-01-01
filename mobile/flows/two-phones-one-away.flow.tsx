@@ -59,7 +59,8 @@ test('messages picked up after being away are read out together, once', async ()
   await openChat(tablet, 'Walk the dog', 'Ben');
   await ben.tap('Chat with Ann');
   await chatIsLive(ben);
-  await ann.sees('Hello');
+  // Ben's as well as her own, or it is a third one she missed
+  await ann.until(() => times(ann, 'Hello') === 2, "Ben's Hello");
 
   await leave(ann);
   await chat(ben, 'At the door');
