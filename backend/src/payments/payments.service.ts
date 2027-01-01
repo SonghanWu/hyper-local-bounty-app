@@ -202,7 +202,8 @@ export class PaymentsService implements OnModuleInit {
     return this.moneyTransaction(async (manager) => {
       const user = await manager.findOne(User, {
         where: { id: userId },
-        lock: { mode: 'pessimistic_write' },
+        // Stripe can be slow, and messages to and from them must not wait for it
+        lock: { mode: 'for_no_key_update' },
       });
       if (user[column]) return user[column];
       const id = await create();
