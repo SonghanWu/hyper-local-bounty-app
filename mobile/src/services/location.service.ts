@@ -3,6 +3,7 @@ import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import websocketService from './websocket.service';
 import geofencingService from './geofencing.service';
+import { distanceBetween } from '../utils/distance';
 
 export interface UserLocation {
   latitude: number;
@@ -88,6 +89,9 @@ const toUserLocation = ({ coords, timestamp }: Location.LocationObject): UserLoc
   timestamp,
 });
 
+/** Found just now, exactly or roughly: not where the phone was some time ago. */
+export const isFromNow = (location: UserLocation) => !location.approximate || !!location.current;
+
 /** How to turn on the phone's own location switch, which PinGig's page in Settings doesn't have. */
 export const turnOnLocation = () =>
   Platform.OS === 'ios'
@@ -102,6 +106,8 @@ class LocationService {
   /** Finding the phone for the first time takes a while, so the switch can be tapped again before it is on. */
   private starting: Promise<boolean> | null = null;
   private latest: UserLocation | null = null;
+  /** Where a screen that follows the phone last saw it: newer, but rougher. */
+  private followed: UserLocation | null = null;
   private pendingFix: Promise<UserLocation | null> | null = null;
   /** For a phone that can't store SWITCHED_OFF, e.g. because it is full. */
   private switchedOff = false;
@@ -205,8 +211,10 @@ class LocationService {
 
   /** The last position found while the app was open, for a screen's first frame. */
   getLatest(): UserLocation | null {
-    if (!this.latest || Date.now() - this.latest.timestamp > RECENT_MS) return null;
-    return { ...this.latest, approximate: true };
+    const { latest, followed } = this;
+    const last = latest && followed ? (followed.timestamp > latest.timestamp ? followed : latest) : (latest ?? followed);
+    if (!last || Date.now() - last.timestamp > RECENT_MS) return null;
+    return { ...last, approximate: true };
   }
 
   private async getLastKnownLocation(): Promise<UserLocation | null> {
@@ -423,7 +431,13 @@ class LocationService {
     try {
       const watch = await keepWatching(
         { accuracy: Location.Accuracy.Balanced, distanceInterval: 50, mayShowUserSettingsDialog: false },
-        (location) => onLocation(toUserLocation(location)),
+        (location) => {
+          const here = toUserLocation(location);
+          const last = this.getLatest();
+          // A rougher look at the same place is no news
+          if (!last || distanceBetween(last, here) > (here.accuracy ?? 0)) this.followed = here;
+          onLocation(here);
+        },
       );
       return () => watch.remove();
     } catch {

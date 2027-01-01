@@ -163,3 +163,16 @@ test('the 48 hours run out while the helper is deciding whether to decline', asy
   await ann.tap('Wallet');
   await ann.sees('Refunded: Walk the dog');
 });
+
+test("a phone three days ahead keeps the button to report a problem while the server takes reports", async () => {
+  const [ann, ben] = await neighbours('Ann', 'Ben');
+  await underway(ann, ben, 'Hang the curtains');
+  await markDone(ann, ben);
+  phoneClock(80);
+  await ann.goBack();
+  await ann.pullToRefresh();
+  await ann.sees("Ben says it's done: please check");
+  await openMyGig(ann, 'Hang the curtains');
+  await ann.sees(/^Your helper marked this as done. Confirm it or report a problem by/);
+  expect(ann.hasButton('Report a problem')).toBe(true);
+});

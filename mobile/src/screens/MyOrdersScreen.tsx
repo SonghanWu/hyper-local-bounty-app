@@ -4,6 +4,7 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { me } from '../services/me';
 import { TabNavigation } from '../navigation/types';
 import api from '../services/api';
+import { serverNow } from '../utils/serverClock';
 import { inWords } from '../utils/showError';
 import { formatTimestamp } from '../utils/dateFormatter';
 import { useReload } from '../utils/useReload';
@@ -136,7 +137,7 @@ export default function MyOrdersScreen({ navigation }: Props) {
     if (tab === 'helping') return order.cancelRequestedAt ? 'The requester wants to cancel: please answer' : null;
     if (!order.doneAt) return null;
     // Nothing to check any more: the helper is paid automatically
-    if (Date.now() >= new Date(order.doneAt).getTime() + 72 * HOUR_MS) return null;
+    if (serverNow() >= new Date(order.doneAt).getTime() + 72 * HOUR_MS) return null;
     return `${order.helper?.name} says it's done: please check`;
   };
 

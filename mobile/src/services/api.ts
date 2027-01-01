@@ -2,6 +2,7 @@ import axios, { AxiosError, AxiosResponse } from 'axios';
 import * as SecureStore from 'expo-secure-store';
 import { AuthResponse, RegisterRequest, LoginRequest, User } from '../types/user.types';
 import { API_BASE_URL } from '../../config/api.config';
+import { heardTime } from '../utils/serverClock';
 import { currentLogin, ifStillOn, loginChanged } from './login';
 
 declare module 'axios' {
@@ -47,6 +48,18 @@ api.interceptors.request.use(
     console.log('[API Request Error]', error.message);
     return Promise.reject(error);
   }
+);
+
+// Before anything waits: the later it is read, the more it is off
+api.interceptors.response.use(
+  (response) => {
+    heardTime(response.headers?.date);
+    return response;
+  },
+  (error) => {
+    heardTime(error?.response?.headers?.date);
+    return Promise.reject(error);
+  },
 );
 
 /** Stops here for good if whoever asked has logged out since. */
