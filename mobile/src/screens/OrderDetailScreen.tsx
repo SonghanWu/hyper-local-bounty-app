@@ -313,7 +313,11 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     const dropsOut = isHelper && order.status === 'ACCEPTED' && !order.disputedAt && !order.cancelRequestedAt;
     const isPaidFor = order.paymentStatus === 'PAID';
     const givesUp = isHelper && order.status === 'ACCEPTED' && !dropsOut;
-    const question = givesUp
+    const question = asksHelper && order.chargebackAt
+      ? 'Your helper is asked to agree. Your bank is reviewing this payment, so nothing is cancelled or refunded until it decides.'
+      : givesUp && order.chargebackAt
+      ? "The requester's bank is reviewing this payment, so the gig can't be cancelled until it decides."
+      : givesUp
       ? 'The requester is refunded and you will not be paid for this gig.'
       : dropsOut
       ? order.chargebackAt
@@ -385,7 +389,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     confirmAndPost(
       'mark-done',
       'Work finished?',
-      `We ask the requester to confirm. If they don't respond within 72 hours, you are paid automatically.${practice}`,
+      order?.chargebackAt
+        ? 'We ask the requester to confirm. Payment stays on hold while their bank reviews it.'
+        : `We ask the requester to confirm. If they don't respond within 72 hours, you are paid automatically.${practice}`,
       'Mark as done',
     );
 
@@ -402,7 +408,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     Alert.alert(
       approve ? 'Agree to cancel?' : 'Decline cancellation?',
       approve
-        ? `The requester is refunded and you will not be paid for this gig.${practice}`
+        ? order?.chargebackAt
+          ? "The requester's bank is reviewing this payment, so the gig can't be cancelled until it decides."
+          : `The requester is refunded and you will not be paid for this gig.${practice}`
         : 'The gig stays open. If you can\'t agree with the requester, PinGig will settle it.',
       [
         { text: 'Back', style: 'cancel' },
@@ -565,6 +573,11 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     notices.push({
       title: 'Taken down by PinGig',
       body: `This gig breaks our rules${moneyBack ? ', so it was cancelled and the reward refunded' : ', so it was cancelled'}. Questions: team@pin-gig.com.`,
+    });
+  } else if (order.status === 'CANCELLED' && order.chargebackAt) {
+    notices.push({
+      title: 'Payment on hold',
+      body: `${isRequester ? 'Your' : "The requester's"} bank is reviewing this payment and decides about the money. Questions: team@pin-gig.com.`,
     });
   } else if (isOver && wasDisputed) {
     notices.push({
