@@ -137,6 +137,7 @@ touch areas and native crashes still need a look on a device.
 | `codes-and-locks` | Locked out by wrong passwords and back in with a new one, a code that runs out while typed, no more code mails today, a new password set on a second phone while the first waits on the code screen or at "Accept this gig?" |
 | `post-to-paid` | From "Post a gig" to paid: ten rounds of closed sheets, late payments, edits and cancels; killed while the card page loads or on the bank's page; a card page so slow that they pay from the gig page first |
 | `chat-not-open` | A chat that failed to open: notifications about its messages are still shown, and are quiet again once it opens |
+| `chat-both-ends` | A chat left and opened again with messages still to go |
 | `words-for-someone` | Chat words that don't get through are kept, once, and only for the helper they were written to |
 | `stuck-and-stale` | A phone that never finds itself, a new gig at the pin of the open card, a sign-up code that was not mailed, paying a gig that is paid already, a refund while the Wallet is open |
 | `said-and-kept` | Location allowed but no position, location switched off under the Map, a code mail that fails late, words for a helper who has gone, drafts over an expired login |
@@ -148,3 +149,4 @@ touch areas and native crashes still need a look on a device.
 | `release-services` | Closed while a chat message was on its way and opened after the login ended: the words are back in the field after logging in again |
 | `first-questions` | First start on a phone that has never asked: one question about notifications and one about location, "turned off" only after a no, asked once more at Android's next start, and Settings turned off later |
 | `other-pages-waits` | Logged out while a change was still being saved and an ended login noticed afterwards, a gig title with a sum of money in the wallet, a notification tapped while "Log out?" is asked |
+| `bank-review` | While the bank reviews a payment: confirming and reporting a problem, a cancel request left over 48 hours, and a refund that fails afterwards |

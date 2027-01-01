@@ -55,6 +55,7 @@ interface OrderDetail {
   /** PinGig took it down */
   removedAt?: string | null;
   chargebackAt?: string | null;
+  refundFailedAt?: string | null;
   bankReturnedCents?: number | null;
   isDemo?: boolean;
   completedAt?: string;
@@ -277,7 +278,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
 
     Alert.alert(
       'Is the work done?',
-      `This releases the reward to your helper.${practice}`,
+      order.chargebackAt
+        ? "Your bank is reviewing this payment, so the reward can't be released until it decides."
+        : `This releases the reward to your helper.${practice}`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -327,6 +330,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       ? 'Your helper may already be working on this, so they need to agree. If they don\'t respond within 48 hours, the gig is cancelled and you are refunded.'
       : isPaidFor
       ? 'This gig will be closed and your payment refunded to your card.'
+      : order.paymentStatus === 'REQUIRES_PAYMENT' && isConfirming(order.id)
+      ? 'This gig will be closed. If your card is charged, you are refunded.'
       : 'This gig will be closed.';
     // What the question promises; the server refuses if it would now do something else
     const outcome = asksHelper ? 'ASKED' : dropsOut && !order.chargebackAt ? 'REOPENED' : 'CANCELLED';
@@ -512,6 +517,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     ? `$${helperShare(Number(order.rewardAmount), payments.platformFeePercentage).toFixed(2)}`
     : null;
 
+  // A held gig is not judged until the bank is done
+  const afterBank = `PinGig settles this after ${isRequester ? 'your' : "the requester's"} bank has decided. You can explain what happened in the chat. Questions: team@pin-gig.com.`;
+
   // What this gig is waiting for, most urgent first
   const notices: Array<{ title: string; body: string; urgent?: boolean }> = [];
   if (order.status === 'ACCEPTED' && order.chargebackAt) {
@@ -532,7 +540,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   if (disputed) {
     notices.push({
       title: 'Problem reported',
-      body: `Payment is on hold. Explain what happened in the chat by ${hoursAfter(order.disputedAt, 24)}; PinGig then reviews both sides and decides. Questions: team@pin-gig.com.`,
+      body: order.chargebackAt
+        ? afterBank
+        : `Payment is on hold. Explain what happened in the chat by ${hoursAfter(order.disputedAt, 24)}; PinGig then reviews both sides and decides. Questions: team@pin-gig.com.`,
       urgent: true,
     });
   }
@@ -553,7 +563,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   if (cancelDeclined) {
     notices.push({
       title: 'Cancellation declined',
-      body: `Explain what happened in the chat by ${hoursAfter(order.cancelDeclinedAt, 24)}; PinGig then reviews both sides and decides. Questions: team@pin-gig.com.`,
+      body: order.chargebackAt
+        ? afterBank
+        : `Explain what happened in the chat by ${hoursAfter(order.cancelDeclinedAt, 24)}; PinGig then reviews both sides and decides. Questions: team@pin-gig.com.`,
     });
   }
   if (cancelPending) {
@@ -568,7 +580,15 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   }
   const isOver = order.status === 'COMPLETED' || order.status === 'CANCELLED';
   // Paid by card, or from the wallet; practice gigs involve no money
-  const moneyBack = order.paymentStatus === 'REFUNDED' || (!isPaidOrder && !order.isDemo);
+  const moneyBack =
+    (order.paymentStatus === 'REFUNDED' && !order.refundFailedAt) || (!isPaidOrder && !order.isDemo);
+  if (isRequester && order.refundFailedAt) {
+    notices.push({
+      title: "Your refund didn't reach your card",
+      body: 'PinGig will arrange another way to return it. Questions: team@pin-gig.com.',
+      urgent: true,
+    });
+  }
   if (order.removedAt) {
     notices.push({
       title: 'Taken down by PinGig',
@@ -586,7 +606,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         `${
           order.status === 'COMPLETED'
             ? 'The helper was paid.'
-            : order.bankReturnedCents != null
+            : order.refundFailedAt
+              ? 'The requester is owed a refund.'
+              : order.bankReturnedCents != null
               ? `The requester's bank returned $${(order.bankReturnedCents / 100).toFixed(2)} to them.`
               : 'The requester was refunded.'
         } ` +

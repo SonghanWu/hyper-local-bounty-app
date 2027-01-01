@@ -204,7 +204,16 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     }
 
     try {
-      await this.rateLimit.countRequest('chat', userId, 300);
+      try {
+        await this.rateLimit.countRequest('chat', userId, 300, {
+          refusal: 'You have sent too many messages. Try again in 15 minutes.',
+        });
+      } catch (refused) {
+        // Sent again after a lost answer: it is in the chat, so "not sent" would get it written twice
+        const earlier = id && (await this.chatService.findSent(id, orderId, userId));
+        if (!earlier) throw refused;
+        return { success: true, message: 'Message sent successfully', data: earlier };
+      }
       const savedMessage = await this.post(orderId, userId, text, id, to);
 
       console.log(`💬 Message sent in room ${orderId} by user ${userId}`);
