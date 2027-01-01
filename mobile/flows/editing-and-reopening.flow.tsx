@@ -94,6 +94,7 @@ test('backing out of payment, rewording, a declined card, then paying: one gig, 
   await ann.tap('Edit gig');
   await ann.type('Details (optional)', 'The blue one');
   await ann.tap('Save changes');
+  await ann.savedChanges();
   await ann.sees('The blue one');
   await ben.pullToRefresh();
   await ben.sees(/^No gigs within/);
@@ -110,6 +111,7 @@ test('backing out of payment, rewording, a declined card, then paying: one gig, 
   await ann.tap('Edit gig');
   await ann.type(TITLE, 'Wash both cars');
   await ann.tap('Save changes');
+  await ann.savedChanges();
   await ann.sees('Wash both cars');
   // Ben still has the old page up: he is told, reads it again, and takes it
   await ben.tap(/^Accept for/);

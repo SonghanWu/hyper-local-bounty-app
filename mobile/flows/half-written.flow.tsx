@@ -241,6 +241,7 @@ test('an edit with no signal stays in the form and is saved once the signal is b
   await ann.goTo('active');
   expect(valueOf(ann, DETAILS)).toBe('White paint is in the shed, key under the pot');
   await ann.tap('Save changes');
+  await ann.savedChanges();
   await ann.sees('White paint is in the shed, key under the pot');
   await ann.doesNotSee('What do you need done?');
   expect((await stored(ann)).description).toBe('White paint is in the shed, key under the pot');

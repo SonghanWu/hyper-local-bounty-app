@@ -43,6 +43,7 @@ test('saved, left while the page still reloads, changed on the other phone: the 
   await tablet.tap('Edit gig');
   await tablet.type(TITLE, 'Third words');
   await tablet.tap('Save changes');
+  await tablet.savedChanges();
   await tablet.sees('Third words');
 
   await mine.tap('Nearby');

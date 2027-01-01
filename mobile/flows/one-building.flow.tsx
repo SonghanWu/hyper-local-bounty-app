@@ -142,6 +142,7 @@ test('the card on the map follows its gig: reworded, then taken by someone else'
   await ann.tap('Edit gig');
   await ann.type('What do you need done?', 'Lift two sofas');
   await ann.tap('Save changes');
+  await ann.savedChanges();
   await ann.sees('Lift two sofas');
   await freshMap(hana, 2);
   await hana.sees('Lift two sofas');

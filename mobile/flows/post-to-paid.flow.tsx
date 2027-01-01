@@ -66,6 +66,7 @@ test('ten rounds in one sitting of closed sheets, late payments, edits and cance
     await ann.tap('Edit gig');
     await ann.type('What do you need done?', `Dropped ${round}`);
     await ann.tap('Save changes');
+    await ann.savedChanges();
     await ann.sees(`Dropped ${round}`);
     ann.device.card = 'cancel';
     await ann.tap(/^Pay /);

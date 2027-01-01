@@ -51,6 +51,7 @@ test('the gig is reworded just before the helper says yes: they are told, not si
   await ann.type('What do you need done?', 'Carry forty boxes');
   await ann.type('Details (optional)', 'Fifth floor, no lift');
   await ann.tap('Save changes');
+  await ann.savedChanges();
   await ann.sees('Fifth floor, no lift');
 
   await ben.answer('Accept this gig?', 'Accept');
@@ -170,6 +171,7 @@ test('one person, two phones: saving the details on one does not undo the new ti
   await mine.tap('Edit gig');
   await mine.type('What do you need done?', 'Mow the back lawn only');
   await mine.tap('Save changes');
+  await mine.savedChanges();
   await mine.sees('Mow the back lawn only');
 
   // Only the details are touched here

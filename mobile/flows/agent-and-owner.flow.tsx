@@ -331,6 +331,7 @@ test('a whole day: drafted, fixed, paid, taken, asked, answered, done, confirmed
   await ann.tap('Edit gig');
   await ann.type('What do you need done?', 'Ask the bakery for rye');
   await ann.tap('Save changes');
+  await ann.savedChanges();
   await ann.sees('Ask the bakery for rye');
   await ann.sees('Pay $17.45 to publish');
   await pay(ann);

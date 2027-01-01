@@ -35,6 +35,7 @@ test('the gig is reworded while the helper has it open, and again as they accept
   await ann.type('What do you need done?', 'Carry two boxes');
   await ann.type('Details (optional)', 'Third floor, no lift');
   await ann.tap('Save changes');
+  await ann.savedChanges();
   await ann.sees('Third floor, no lift');
 
   await ben.leaveAndReturn();
