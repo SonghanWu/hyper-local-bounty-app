@@ -8,6 +8,7 @@ import { Faulty } from './support/faults';
 import {
   accept,
   chat,
+  chatIsLive,
   emailFor,
   fillInGig,
   finishPayoutSetup,
@@ -422,6 +423,69 @@ test('the server got the message but the phone never heard, then it was killed: 
   expect(stored()).toBe(1);
   expect(bo.lines().filter((l) => l === 'Ladder is in the car')).toHaveLength(1);
   link.stop();
+});
+
+test.each(BOTH)('%s: words in the chat field when the phone closes the app twice are still there, and go out once', async (os) => {
+  const network = await Network.start();
+  const email = emailFor('Bo');
+  const spot = somewhere();
+  const ann = await newcomer(phoneFor('Ann'), spot);
+  let bo = await newcomer(phoneFor('Bo', network, os), spot, email);
+  const id = await takenGig(ann, bo, 'Deliver a cake');
+  const field = () => bo.elements().find((n) => n.props.placeholder === 'Type a message')?.props.value;
+  const openChat = async () => {
+    await openMyGig(bo, 'Deliver a cake', 'Helping');
+    await bo.tap('Chat with Ann');
+    await bo.until(() => field() !== undefined, 'the chat');
+  };
+  const killedAgain = async () => {
+    await bo.goTo('background');
+    bo = await killed(bo, os, network);
+    await bo.openApp();
+  };
+  await openChat();
+  await chatIsLive(bo);
+  await bo.type('Type a message', 'Which door is it, the one');
+  await killedAgain();
+  await bo.sees('Gigs near you');
+  await openChat();
+  await bo.until(() => field() === 'Which door is it, the one', 'what was typed');
+
+  // Not sent, back in the field, and closed again before they see to it
+  await chatIsLive(bo);
+  await bo.type('Type a message', 'Which door is it?');
+  network.cut();
+  await bo.tap('send');
+  await bo.answer('Message not sent');
+  expect(field()).toBe('Which door is it?');
+  await killedAgain();
+  await bo.sees('Gigs near you');
+  bo.putAway();
+  // And their login has ended by the next time
+  bo = await killed(bo, os, network);
+  bo.device.keychain.set('token', 'no-longer-good');
+  network.restore();
+  await bo.openApp();
+  await bo.sees('Log in');
+  bo.putAway();
+  await killedAgain();
+  await logIn(bo, email);
+  await openChat();
+  await bo.until(() => field() === 'Which door is it?', 'what was typed');
+  await bo.tap('send');
+  await bo.until(() => field() === '', 'an empty field');
+  const inChat = () => database('SELECT message FROM chat_messages WHERE "orderId" = $1', [id]).map(({ message }) => message).filter((message) => message !== 'Hello');
+  for (let i = 0; i < 50 && !inChat().length; i++) await bo.rest();
+
+  // Sent: nothing of it comes back
+  await killedAgain();
+  await bo.sees('Gigs near you');
+  await openChat();
+  await bo.sees('Which door is it?');
+  await awhile(bo, 1);
+  expect(field()).toBe('');
+  expect(inChat()).toEqual(['Which door is it?']);
+  network.stop();
 });
 
 // ── Forms and accounts ──────────────────────────────────────────────

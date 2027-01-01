@@ -88,6 +88,7 @@ const EVERY_KEY = [
   'unsent_messages',
   'notifications_asked',
   'new_gig_words',
+  'chat_drafts',
 ];
 
 test.each([

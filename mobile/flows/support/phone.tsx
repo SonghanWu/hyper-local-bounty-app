@@ -18,7 +18,7 @@ import locationService, { forgetAccuracyAnswer } from '../../src/services/locati
 import geofencingService from '../../src/services/geofencing.service';
 import websocketService from '../../src/services/websocket.service';
 import { alertsWaiting, forgetAlerts } from '../../src/utils/alerts';
-import { dropDraftsAside, forgetDrafts } from '../../src/services/chat-drafts';
+import { resetDrafts } from '../../src/services/chat-drafts';
 import { loginChanged } from '../../src/services/login';
 import notificationService from '../../src/services/notification.service';
 import { confirming } from '../../src/services/payments';
@@ -202,8 +202,7 @@ export class Phone {
     });
     forgetAccuracyAnswer();
     geofencingService.stopAllMonitoring();
-    forgetDrafts();
-    dropDraftsAside();
+    resetDrafts();
     interruptedEdits.clear();
     newGigWords.reset();
     // Nothing that was still on its way or waiting for a next try goes on
