@@ -198,6 +198,56 @@ test('approved at the bank with the app killed, and Stripe hears during the next
   expect(ann.device.dialogs).toEqual([]);
 });
 
+describe('back from the bank by the icon, for which Android takes the payment sheet down', () => {
+  async function atTheBank(title: string) {
+    const location = somewhere();
+    const email = emailFor('Ann');
+    const ann = await newcomer(phoneFor('Ann', undefined, 'android'), location, email);
+    ann.device.card = 'wait';
+    await fillInGig(ann, title);
+    await ann.until(() => ann.device.sheetsShown > 0, 'to see the payment sheet');
+    const [gig] = gigsOf(email);
+    const approve = () =>
+      stripeEvent('payment_intent.succeeded', {
+        id: gig.paymentIntentId,
+        latest_charge: `ch_${gig.id}`,
+        metadata: { orderId: gig.id },
+      });
+    const byTheIcon = async () => {
+      await ann.goTo('background');
+      ann.device.dropSheet!();
+      await ann.goTo('active');
+    };
+    return { ann, approve, byTheIcon };
+  }
+
+  test('approved, and Stripe hears a moment later: the gig is posted', async () => {
+    const { ann, approve, byTheIcon } = await atTheBank('Approved by app');
+    await byTheIcon();
+    await ann.rest();
+    await approve();
+    expect((await ann.answer('Gig posted')).message).toContain('Payment received');
+    expect(ann.device.dialogs).toEqual([]);
+  });
+
+  test('not approved: they hear that it still has to be paid, and can', async () => {
+    const { ann, byTheIcon } = await atTheBank('Not approved');
+    await byTheIcon();
+    await ann.answer('Payment needed');
+    expect(ann.device.dialogs).toEqual([]);
+
+    await openMyGig(ann, 'Not approved');
+    await ann.tap(/^Pay /);
+    await ann.until(() => ann.device.sheetsShown > 1, 'to see the sheet again');
+    await byTheIcon();
+    ann.device.card = 'pay';
+    await ann.tap(/^Pay /);
+    await ann.answer('Payment received');
+    await ann.sees('Open');
+    expect(ann.device.dialogs).toEqual([]);
+  });
+});
+
 test.each([['the same person', true], ['someone else', false]])(
   'the login runs out with the sheet open, they still pay, and %s logs in: only the payer hears of it',
   async (_, isPayer) => {

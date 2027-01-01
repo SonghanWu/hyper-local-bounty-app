@@ -134,6 +134,8 @@ export interface DeviceState {
   onPaid: (clientSecret: string) => void;
   /** The person closes the sheet that 'wait' left open. */
   closeSheet?: () => void;
+  /** Android takes the sheet down with PinGig's other screens when the app is opened by its icon or a notification (singleTask). */
+  dropSheet?: () => void;
 }
 
 jest.mock('./device-state', () => ({
@@ -568,10 +570,13 @@ jest.mock('@stripe/stripe-react-native', () => {
       device.payerKnown = true;
       if (device.card === 'wait') {
         return new Promise((resolve) => {
-          device.closeSheet = () => {
-            device.closeSheet = undefined;
-            resolve({ error: { code: 'Canceled', message: 'Canceled' } });
+          const end = (code: string, message: string) => () => {
+            device.closeSheet = device.dropSheet = undefined;
+            resolve({ error: { code, message } });
           };
+          device.closeSheet = end('Canceled', 'Canceled');
+          // PaymentSheetContract.kt, parseResult without a result
+          if (device.os === 'android') device.dropSheet = end('Failed', 'Failed to retrieve a PaymentSheetResult.');
         });
       }
       if (device.card === 'cancel') return { error: { code: 'Canceled', message: 'Canceled' } };

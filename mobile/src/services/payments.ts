@@ -123,6 +123,13 @@ async function waitUntilPaid(orderId: string): Promise<PayResult | null> {
   return isPaid(3000);
 }
 
+/**
+ * Android takes the sheet down when they come back from their bank by PinGig's
+ * icon or a notification, and Stripe's library then says only this, in words
+ * for developers (PaymentSheetContract.kt). Their bank may have approved.
+ */
+const isLostSheet = (error: { message?: string }) => /PaymentSheetResult/.test(error.message ?? '');
+
 /** Show Stripe's PaymentSheet for an unpaid order. */
 export async function payForOrder(orderId: string, isStillThere: () => boolean, title: string): Promise<PayResult> {
   const login = currentLogin();
@@ -165,6 +172,11 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean, 
       return ifStillOn(login, result ?? 'confirming');
     }
     if (error.code === 'Canceled') return 'canceled';
+    if (isLostSheet(error)) {
+      const result = await waitUntilPaid(orderId);
+      if (result === 'paid') paidHere.add(orderId);
+      return ifStillOn(login, result ?? 'canceled');
+    }
     Alert.alert('Payment failed', wordsOf(error));
     return 'failed';
   } catch (e: any) {
