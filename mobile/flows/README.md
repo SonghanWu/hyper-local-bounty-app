@@ -141,3 +141,4 @@ touch areas and native crashes still need a look on a device.
 | `large-text-and-by-ear` | One gig from sign-up to report, and failed lists, map and chat: names and states for a screen reader, errors read out, room for large text, targets of 44 points |
 | `busy-people` | Much going on at once: a helper with three gigs in different stages, four gigs posted back to back, both roles with one person, two gigs with one title, a notification over a half written gig, payouts Stripe cannot send to, a late "verify your email" |
 | `asked-and-answered` | Yes to a question the gig has moved past, a code from an older mail or typed after the app was closed, a chat nobody can write in |
+| `release-review` | Remembered too long: a code mail that fails after "Send a new code" was refused, and a lost answer to a password change before a new code was asked for |

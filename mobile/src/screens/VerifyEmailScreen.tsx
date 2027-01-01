@@ -90,13 +90,14 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
     try {
       await api.post('/auth/resend-verification');
       setCodeSent(true);
-      setAsking((n) => n + 1);
       // The complaint was about the code before this one
       setError(null);
       Alert.alert('Code sent', `We sent a new code to ${email}.`);
     } catch (error: any) {
       showError('Could not resend', error);
     } finally {
+      // Also after a refusal: the code before this one can still turn out unsent
+      setAsking((n) => n + 1);
       setResending(false);
     }
   };

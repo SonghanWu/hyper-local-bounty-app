@@ -52,6 +52,8 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
     }
     run(async () => {
       await api.post('/auth/forgot-password', { email: email.trim() });
+      // A refusal of the new code says nothing about the old one
+      mayBeChanged.current = false;
       setHadCode(false);
       setCodeSent(true);
     });
