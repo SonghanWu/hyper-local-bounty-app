@@ -296,8 +296,8 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
           g,
           'Decline',
           ['Decline cancellation?', 'Decline'],
-          (x) => void (days.age(g, 'asked') >= 48 || (x.declined = true)),
-          days.age(g, 'asked') >= 48
+          (x) => void ((!g.onHold && days.age(g, 'asked') >= 48) || (x.declined = true)),
+          !g.onHold && days.age(g, 'asked') >= 48
             ? refused('Could not decline')
             : { watcher: told(g.by), shows: () => phone.sees('Cancellation declined'), dialogs: [] },
         ),

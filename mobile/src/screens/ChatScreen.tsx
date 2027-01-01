@@ -550,7 +550,8 @@ const styles = StyleSheet.create({
   theirText: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 22, color: colors.text },
   myText: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 22, color: colors.white },
   sending: { fontFamily: fonts.regular, fontSize: 12, color: colors.white, paddingRight: 8 },
-  input: { fontFamily: fonts.regular, fontSize: 16, color: colors.text },
+  // Without an end it would push the words being typed, and Send, under the keyboard
+  input: { fontFamily: fonts.regular, fontSize: 16, color: colors.text, maxHeight: 130 },
   over: { ...type.small, padding: 16, textAlign: 'center' },
   send: { justifyContent: 'center', paddingHorizontal: 8, paddingVertical: 4 },
   sendButton: {

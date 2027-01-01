@@ -43,6 +43,10 @@ export const isRefusal = (error: any): boolean =>
  */
 const isGoneAccount = (error: any): boolean => error?.code === 'account_invalid' && error?.statusCode === 403;
 
+/** Deleted in Stripe's dashboard, or made with the test key: https://docs.stripe.com/error-codes#resource-missing */
+const isGone = (error: any, what: 'customer' | 'intent'): boolean =>
+  error?.code === 'resource_missing' && error?.param === what;
+
 /** The held reward can't reach the helper until they set up payouts again. */
 export class HelperCannotBePaid extends BadRequestException {
   constructor(
@@ -230,9 +234,34 @@ export class PaymentsService implements OnModuleInit {
       throw new BadRequestException('This gig is already paid, or was cancelled. Nothing was charged.');
     }
     const customerId = await this.ensureCustomer(requester);
+    try {
+      return await this.preparePaymentAs(customerId, order, requester);
+    } catch (error) {
+      if (!isGone(error, 'customer')) throw error;
+      // Or they could never pay again. Nobody can pay with the old customer's payment either
+      this.logger.warn(`Stripe has no customer ${customerId} any more: making user ${requester.id} a new one`);
+      if (order.paymentIntentId) {
+        await this.gw.cancelPaymentIntent(order.paymentIntentId).catch((refused) => {
+          if (!isRefusal(refused)) throw refused;
+        });
+      }
+      await this.dataSource
+        .getRepository(User)
+        .update({ id: requester.id, stripeCustomerId: customerId }, { stripeCustomerId: null });
+      const anew = await this.ensureCustomer({ ...requester, stripeCustomerId: null } as User);
+      return this.preparePaymentAs(anew, order, requester, true);
+    }
+  }
+
+  private async preparePaymentAs(customerId: string, order: Order, requester: User, isNewCustomer = false) {
     // Reuse the stored PaymentIntent: Stripe forgets idempotency keys after
     // about a day, and a second intent would let one order be paid twice.
-    const known = order.paymentIntentId ? await this.gw.getPaymentIntent(order.paymentIntentId) : null;
+    const known = order.paymentIntentId
+      ? await this.gw.getPaymentIntent(order.paymentIntentId).catch((error) => {
+          if (isGone(error, 'intent')) return null;
+          throw error;
+        })
+      : null;
     // Canceled in the dashboard, or by a cancellation that was not saved here
     const insteadOf = known?.status === 'canceled' ? known.id : undefined;
     const pi = known && !insteadOf
@@ -240,6 +269,7 @@ export class PaymentsService implements OnModuleInit {
       : {
           ...(await this.gw.createPaymentIntent({
             insteadOf,
+            isNewCustomer,
             amountCents: toCents(order.rewardAmount),
             customerId,
             orderId: order.id,
