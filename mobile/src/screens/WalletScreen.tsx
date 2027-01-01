@@ -1,5 +1,5 @@
 import React, { useCallback, useRef, useState, useEffect } from 'react';
-import { AccessibilityInfo, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Alert, FlatList, Pressable, RefreshControl, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { TabNavigation } from '../navigation/types';
@@ -264,132 +264,142 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
 
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
-      <ScrollView
+      {/* Years of payments: only the rows near the screen are drawn */}
+      <FlatList
         contentContainerStyle={styles.content}
         refreshControl={
           <RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} tintColor={colors.navy} />
         }
-      >
-        <Text accessibilityRole="header" style={[type.title, styles.title]}>Wallet</Text>
-        {!loaded ? (
-          // Not "$0" and "no payments": we don't know
-          <Message
-            icon="cloud-offline-outline"
-            title="Couldn't load your wallet"
-            problem
-            body={problem}
-          >
-            <Button label="Try again" onPress={handleRefresh} loading={isRefreshing} />
-          </Message>
-        ) : (
+        data={loaded ? transactions : []}
+        keyExtractor={(transaction) => transaction.id}
+        ListHeaderComponent={
           <>
-            {realMoney ? (
-              /* Helpers get paid to their bank through Stripe */
-              <View style={styles.card}>
-                <View style={styles.cardHeader}>
-                  <Text style={styles.cardLabel}>Payouts</Text>
-                  <Pressable
-                    onPress={() => Alert.alert('How payouts work', PAYOUTS_HELP)}
-                    hitSlop={12}
-                    accessibilityRole="button"
-                    accessibilityLabel="How payouts work"
-                  >
-                    <Ionicons name="help-circle-outline" size={20} color="#C3D5E4" />
-                  </Pressable>
-                </View>
-                <Text style={styles.cardStatus}>
-                  {payouts?.demo
-                    ? 'Practice account: no real money is charged or paid'
-                    : (payoutNews ?? "Couldn't check your payout setup")}
-                </Text>
-                {!!payouts?.review && isOnHold(payouts) && <Text style={styles.cardLabel}>{holdWords(payouts)[1]}</Text>}
-                {!payouts?.demo && (
-                  <Button
-                    kind={payouts?.payoutsEnabled ? 'secondary' : 'money'}
-                    label={
-                      !payouts || payouts.payoutsEnabled
-                        ? 'Update payout details'
-                        : isOnHold(payouts)
-                          ? 'Open Stripe'
-                          : 'Set up payouts'
-                    }
-                    onPress={startPayoutOnboarding}
-                  />
-                )}
-              </View>
+            <Text accessibilityRole="header" style={[type.title, styles.title]}>Wallet</Text>
+            {!loaded ? (
+              // Not "$0" and "no payments": we don't know
+              <Message
+                icon="cloud-offline-outline"
+                title="Couldn't load your wallet"
+                problem
+                body={problem}
+              >
+                <Button label="Try again" onPress={handleRefresh} loading={isRefreshing} />
+              </Message>
             ) : (
-              <View style={styles.card}>
-                <Text style={styles.cardLabel}>Your balance</Text>
-                <Text style={styles.balance} numberOfLines={1} adjustsFontSizeToFit>${Number(balance).toFixed(2)}</Text>
-                <Text style={styles.cardLabel}>Virtual currency</Text>
-              </View>
-            )}
-
-            <Text accessibilityRole="header" style={[type.heading, styles.historyTitle]}>History</Text>
-            <View style={styles.history}>
-              {transactions.length === 0 ? (
-                <Message
-                  icon="receipt-outline"
-                  title="No payments yet"
-                  body="What you pay for gigs and earn from them shows up here."
-                />
-              ) : (
-                transactions.map((transaction) => {
-                  const incoming = transaction.toUserId === currentUserId;
-                  const { orderId, status } = transaction;
-                  const amount = (
-                    <Text style={[styles.amount, incoming && { color: colors.green }]}>
-                      {incoming ? '+' : '−'}${getDisplayAmount(transaction).toFixed(2)}
+              <>
+                {realMoney ? (
+                  /* Helpers get paid to their bank through Stripe */
+                  <View style={styles.card}>
+                    <View style={styles.cardHeader}>
+                      <Text style={styles.cardLabel}>Payouts</Text>
+                      <Pressable
+                        onPress={() => Alert.alert('How payouts work', PAYOUTS_HELP)}
+                        hitSlop={12}
+                        accessibilityRole="button"
+                        accessibilityLabel="How payouts work"
+                      >
+                        <Ionicons name="help-circle-outline" size={20} color="#C3D5E4" />
+                      </Pressable>
+                    </View>
+                    <Text style={styles.cardStatus}>
+                      {payouts?.demo
+                        ? 'Practice account: no real money is charged or paid'
+                        : (payoutNews ?? "Couldn't check your payout setup")}
                     </Text>
-                  );
-                  return (
-                    <Pressable
-                      key={transaction.id}
-                      accessibilityRole={orderId ? 'button' : undefined}
-                      disabled={!orderId}
-                      onPress={() => navigation.navigate('OrderDetail', { orderId: orderId! })}
-                      style={({ pressed }) => [
-                        styles.row,
-                        pressed && { backgroundColor: colors.navyTint },
-                      ]}
-                    >
-                      <View style={[styles.rowIcon, incoming && { backgroundColor: colors.greenTint }]}>
-                        <Ionicons
-                          name={TRANSACTION_ICONS[transaction.type] ?? 'cash-outline'}
-                          size={20}
-                          color={incoming ? colors.green : colors.navy}
-                        />
-                      </View>
-                      <View style={styles.rowText}>
-                        <Text style={type.strong} numberOfLines={3}>
-                          {transaction.description || 'Payment'}
-                        </Text>
-                        <Text style={type.small}>
-                          {transaction.createdAt ? formatTimestamp(transaction.createdAt) : ''}
-                        </Text>
-                        {status !== 'COMPLETED' && (
-                          <Text
-                            style={[type.small, status === 'FAILED' && { color: colors.red }]}
-                          >
-                            {status === 'FAILED'
-                              ? 'Failed'
-                              : status === 'CANCELLED'
-                                ? 'Cancelled'
-                                : 'Pending'}
-                          </Text>
-                        )}
-                        {/* Beside the text it would leave that no room */}
-                        {largeText && amount}
-                      </View>
-                      {!largeText && amount}
-                    </Pressable>
-                  );
-                })
-              )}
-            </View>
+                    {!!payouts?.review && isOnHold(payouts) && <Text style={styles.cardLabel}>{holdWords(payouts)[1]}</Text>}
+                    {!payouts?.demo && (
+                      <Button
+                        kind={payouts?.payoutsEnabled ? 'secondary' : 'money'}
+                        label={
+                          !payouts || payouts.payoutsEnabled
+                            ? 'Update payout details'
+                            : isOnHold(payouts)
+                              ? 'Open Stripe'
+                              : 'Set up payouts'
+                        }
+                        onPress={startPayoutOnboarding}
+                      />
+                    )}
+                  </View>
+                ) : (
+                  <View style={styles.card}>
+                    <Text style={styles.cardLabel}>Your balance</Text>
+                    <Text style={styles.balance} numberOfLines={1} adjustsFontSizeToFit>${Number(balance).toFixed(2)}</Text>
+                    <Text style={styles.cardLabel}>Virtual currency</Text>
+                  </View>
+                )}
+
+                <Text accessibilityRole="header" style={[type.heading, styles.historyTitle]}>History</Text>
+                <View style={styles.historyLine} />
+              </>
+            )}
           </>
-        )}
-      </ScrollView>
+        }
+        renderItem={({ item: transaction }) => {
+          const incoming = transaction.toUserId === currentUserId;
+          const { orderId, status } = transaction;
+          const amount = (
+            <Text style={[styles.amount, incoming && { color: colors.green }]}>
+              {incoming ? '+' : '−'}${getDisplayAmount(transaction).toFixed(2)}
+            </Text>
+          );
+          return (
+            <Pressable
+              accessibilityRole={orderId ? 'button' : undefined}
+              disabled={!orderId}
+              onPress={() => navigation.navigate('OrderDetail', { orderId: orderId! })}
+              style={({ pressed }) => [
+                styles.row,
+                pressed && { backgroundColor: colors.navyTint },
+              ]}
+            >
+              <View style={[styles.rowIcon, incoming && { backgroundColor: colors.greenTint }]}>
+                <Ionicons
+                  name={TRANSACTION_ICONS[transaction.type] ?? 'cash-outline'}
+                  size={20}
+                  color={incoming ? colors.green : colors.navy}
+                />
+              </View>
+              <View style={styles.rowText}>
+                <Text style={type.strong} numberOfLines={3}>
+                  {transaction.description || 'Payment'}
+                </Text>
+                <Text style={type.small}>
+                  {transaction.createdAt ? formatTimestamp(transaction.createdAt) : ''}
+                </Text>
+                {status !== 'COMPLETED' && (
+                  <Text
+                    style={[type.small, status === 'FAILED' && { color: colors.red }]}
+                  >
+                    {status === 'FAILED'
+                      ? 'Failed'
+                      : status === 'CANCELLED'
+                        ? 'Cancelled'
+                        : 'Pending'}
+                  </Text>
+                )}
+                {/* Beside the text it would leave that no room */}
+                {largeText && amount}
+              </View>
+              {!largeText && amount}
+            </Pressable>
+          );
+        }}
+        ListEmptyComponent={
+          loaded ? (
+            <View style={styles.history}>
+              <Message
+                icon="receipt-outline"
+                title="No payments yet"
+                body="What you pay for gigs and earn from them shows up here."
+              />
+            </View>
+          ) : null
+        }
+        // White down to the bottom of a short history
+        ListFooterComponent={loaded && transactions.length ? <View style={styles.history} /> : null}
+        ListFooterComponentStyle={styles.fill}
+      />
     </SafeAreaView>
   );
 }
@@ -409,18 +419,16 @@ const styles = StyleSheet.create({
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   balance: { fontFamily: fonts.bold, fontSize: 46, lineHeight: 54, color: colors.gold },
   historyTitle: { paddingHorizontal: 20, marginTop: 28, marginBottom: 12 },
-  history: {
-    flexGrow: 1,
-    backgroundColor: colors.white,
-    borderTopWidth: 1,
-    borderTopColor: colors.line,
-  },
+  historyLine: { height: 1, backgroundColor: colors.line },
+  history: { flexGrow: 1, backgroundColor: colors.white },
+  fill: { flexGrow: 1 },
   row: {
     flexDirection: 'row',
     alignItems: 'center',
     gap: 14,
     paddingHorizontal: 20,
     paddingVertical: 14,
+    backgroundColor: colors.white,
     borderBottomWidth: 1,
     borderBottomColor: colors.line,
   },
