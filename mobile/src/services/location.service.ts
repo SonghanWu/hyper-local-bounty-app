@@ -63,7 +63,9 @@ class LocationService {
   private nextReport?: ReturnType<typeof setTimeout>;
   /** Switched off by hand: the server has to forget the last position too, as soon as it can be reached. */
   private readonly takeBack = async () => {
-    if (await websocketService.stopSharing()) websocketService.off('connect', this.takeBack);
+    if (!(await websocketService.stopSharing())) return;
+    websocketService.off('connect', this.takeBack);
+    await AsyncStorage.removeItem(SHARED).catch(() => undefined);
   };
   /** Anything that changed while there was no connection. */
   private readonly handleConnect = () => void this.report();
