@@ -17,10 +17,11 @@ Comprehensive automated tests for all phases of the hyper-local bounty app.
 | Click-through: two people tapping through whole gigs in the real app, against a real backend | `mobile/flows` ([how it works](../mobile/flows/README.md)) | `cd mobile && npm run test:flows` |
 | Website: links, promises against the source, fit on a phone (the last needs Playwright, else skipped) | `tests/test-website.js` | `node tests/test-website.js` |
 | Website: every claim against the code, small phones, large text, keyboard, contrast | `tests/test-website-truth.js` | `node tests/test-website-truth.js` |
+| Website: words cut off at the bottom, crowded tap targets, errors and other hosts (needs Playwright, not in CI) | `tests/test-website-look.js` | `node tests/test-website-look.js` |
 | What is shipped: the production image with its settings, start and stop, personal data in logs, deploy steps | `tests/test-production-shape.js` | `node tests/test-production-shape.js` |
 | HTTP and socket tests against a running server | `tests/*.js` (this folder) | see below |
 
-CI runs all of them on every pull request, the last group in both payment modes.
+CI runs all of them but `test-website-look.js` on every pull request, the last group in both payment modes.
 `npm run test:e2e` needs PostgreSQL and Redis on localhost and recreates its own
 `bounty_e2e_test` database each time. To run
 several at once, give each its own `E2E_LANE=<name>` and its own Redis with `REDIS_PORT`. Stripe, Bedrock, email and push are always
