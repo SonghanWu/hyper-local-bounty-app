@@ -99,6 +99,8 @@ export interface DeviceState {
   notificationsAllowed: boolean;
   /** Where pushes reach this phone. Null is a simulator, which gets none. */
   pushToken: string | null;
+  /** Google's or Apple's push service can't be reached. */
+  pushServiceDown: boolean;
   /** Expo hands the token out only once this resolves, as on a slow network. */
   pushTokenHeld: Promise<void> | null;
   /** The gig of the notification whose tap started the app. */
@@ -156,6 +158,7 @@ jest.mock('./device-state', () => ({
     modalStuck: false,
     notificationsAllowed: true,
     pushToken: null,
+    pushServiceDown: false,
     pushTokenHeld: null,
     startedFrom: null,
     lastTap: null,
@@ -327,6 +330,14 @@ jest.mock('expo-notifications', () => {
   const tapOn = (what: string | object) => ({
     notification: { request: { identifier: `tap-${++taps}`, content: { data: typeof what === 'string' ? { orderId: what } : what } } },
   });
+  // The library keeps a failed answer and repeats it (getDevicePushTokenAsync.js)
+  let stuck = false;
+  const askGoogleOrApple = async () => {
+    if (device.pushServiceDown) throw new Error('SERVICE_NOT_AVAILABLE');
+    return 'device-token';
+  };
+  const { modules } = (globalThis as any).expo;
+  modules.ExpoPushTokenManager = { ...modules.ExpoPushTokenManager, getDevicePushTokenAsync: askGoogleOrApple };
   return {
     setNotificationHandler: ({ handleNotification }: any) => {
       device.showsNotification = async (data: object) =>
@@ -337,7 +348,13 @@ jest.mock('expo-notifications', () => {
       await askPermission(device, 'notifications');
       return permission();
     },
-    getExpoPushTokenAsync: async () => {
+    getExpoPushTokenAsync: async ({ devicePushToken }: { devicePushToken?: object } = {}) => {
+      if (!devicePushToken) {
+        if (stuck) throw new Error('SERVICE_NOT_AVAILABLE');
+        stuck = true;
+        await askGoogleOrApple();
+        stuck = false;
+      }
       await device.pushTokenHeld;
       return { data: device.pushToken };
     },

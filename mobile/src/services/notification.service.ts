@@ -2,6 +2,7 @@ import Constants from 'expo-constants';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import * as Notifications from 'expo-notifications';
 import * as Device from 'expo-device';
+import { requireOptionalNativeModule } from 'expo';
 import { Platform } from 'react-native';
 import api, { authApi } from './api';
 import { currentLogin } from './login';
@@ -44,6 +45,7 @@ const REGISTERED = 'push_token';
 /** The same after logging out, until the server has heard of it. */
 const LOGGED_OUT = 'push_token_logged_out';
 const RETRY_MS = 15000;
+const LONGEST_RETRY_MS = 10 * 60 * 1000;
 /** They have been asked, whatever they said. */
 const ASKED = 'notifications_asked';
 
@@ -51,6 +53,8 @@ class NotificationService {
   private expoPushToken: string | null = null;
   private retry?: ReturnType<typeof setTimeout>;
   private registerAgain?: ReturnType<typeof setTimeout>;
+  /** Times in a row that there was no token to register. */
+  private failures = 0;
   /** One request about this phone at a time: a late "forget" must not undo a new registration. */
   private talking: Promise<unknown> = Promise.resolve();
   /** Whether the server has this phone's token for the current login. */
@@ -145,7 +149,20 @@ class NotificationService {
     const { status } = await Notifications.getPermissionsAsync();
     if (status !== 'granted') return null;
     const projectId = Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
-    return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+    return this.askForToken(projectId);
+  }
+
+  private async askForToken(projectId?: string): Promise<string> {
+    try {
+      return (await Notifications.getExpoPushTokenAsync({ projectId })).data;
+    } catch (error) {
+      // After one failure (no signal, Google's or Apple's service down) the library repeats
+      // it until the app is closed (getDevicePushTokenAsync.js), so ask the phone itself
+      const phone = requireOptionalNativeModule('ExpoPushTokenManager');
+      if (!phone) throw error;
+      const devicePushToken = { type: Platform.OS as 'ios' | 'android', data: await phone.getDevicePushTokenAsync() };
+      return (await Notifications.getExpoPushTokenAsync({ projectId, devicePushToken })).data;
+    }
   }
 
   /** Works without a login. Offline, it tries again until it gets through or someone logs in. */
@@ -200,8 +217,8 @@ class NotificationService {
       try {
         const projectId =
           Constants.expoConfig?.extra?.eas?.projectId ?? Constants.easConfig?.projectId;
-        const tokenData = await Notifications.getExpoPushTokenAsync({ projectId });
-        this.expoPushToken = tokenData.data;
+        this.expoPushToken = await this.askForToken(projectId);
+        this.failures = 0;
         console.log('Expo Push Token:', this.expoPushToken);
       } catch (error: any) {
         if (error.message?.includes('projectId')) {
@@ -221,6 +238,11 @@ class NotificationService {
       return this.expoPushToken;
     } catch (error) {
       console.error('Error registering for push notifications:', error);
+      if (login === currentLogin()) {
+        clearTimeout(this.registerAgain);
+        const wait = Math.min(RETRY_MS * 2 ** this.failures++, LONGEST_RETRY_MS);
+        this.registerAgain = setTimeout(() => this.registerIfAllowed().catch(() => {}), wait);
+      }
       return null;
     }
   }
