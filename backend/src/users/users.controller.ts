@@ -92,6 +92,7 @@ export class UsersController {
       changes.sessionsValidFrom = User.nextSession(req.user.sessionsValidFrom);
       changes.expoPushToken = null;
       changes.passwordResetCodeHash = null;
+      changes.passwordResetSentAt = null;
     }
 
     // Against what was read above

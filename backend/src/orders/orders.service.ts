@@ -1267,7 +1267,28 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         await this.sendUnsentTeamMail(id);
       } catch (error) {
         this.logger.error(`Paying the helper of order ${id} again failed, will retry: ${error.message}`);
+        await this.remindOfRepayment(id, error.message);
       }
+    }
+  }
+
+  /** The team was told not to pay by hand when the chargeback was won. It hears again while that stays undone. */
+  private async remindOfRepayment(id: string, reason: string): Promise<void> {
+    try {
+      const reminded = await this.dataSource.transaction(async (manager) => {
+        const order = await this.lockOrder(manager, id);
+        // Paid by another server meanwhile, or not long enough since the last mail
+        if (!order.stripeTransferReversalId || !(await this.claimNotice(manager, `repay ${id}`))) return false;
+        await this.queueTeamMail(
+          manager,
+          id,
+          `Helper still not paid again after a chargeback that was won\n\n${reason}\n\nPinGig keeps trying, so don't pay them by hand. Check that PinGig's Stripe balance covers it and that the helper's Stripe account can be sent money.\n\nOrder: ${id} ("${order.title}")\n${await this.people(order, manager)}`,
+        );
+        return true;
+      });
+      if (reminded) await this.sendUnsentTeamMail(id);
+    } catch (error) {
+      this.logger.error(`Could not remind the team of order ${id}: ${error.message}`);
     }
   }
 

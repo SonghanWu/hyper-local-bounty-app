@@ -579,7 +579,7 @@ export class PaymentsService implements OnModuleInit {
           const made =
             !helper.deletedAt &&
             (await this.gw.findPayoutCents(helper.stripeAccountId, `monthly-${helper.stripeAccountId}-${month}`));
-          if (made) this.tellPayoutSent(helper, made, `monthly-${helper.stripeAccountId}-${month}`);
+          if (made) noted.push(this.tellPayoutSent(helper, made, `monthly-${helper.stripeAccountId}-${month}`));
           continue;
         }
         const before = helper.stripePayoutsEnabled ? null : await this.payoutsOn(helper);

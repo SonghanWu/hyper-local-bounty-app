@@ -81,6 +81,34 @@ describe('Codes in emails, followed to the end', () => {
   });
 });
 
+describe('Forgotten again straight after', () => {
+  const login = (nia: { email: string }, password: string) => post('/auth/login', { identifier: nia.email, password });
+  const resetAgain = async (nia: { email: string }) => {
+    h.mails.length = 0;
+    const code = await resetCodeFor(nia.email);
+    expect((await post('/auth/reset-password', { email: nia.email, code, newPassword: 'F0urthPassword' })).status).toBe(200);
+    expect((await login(nia, 'F0urthPassword')).status).toBe(201);
+  };
+
+  it('a new code comes at once after the last one was used', async () => {
+    const nia = await signUp();
+    const code = await resetCodeFor(nia.email);
+    expect((await post('/auth/reset-password', { email: nia.email, code, newPassword: 'N3wPassword' })).status).toBe(200);
+    await resetAgain(nia);
+  });
+
+  it('and after a password change made the last one useless', async () => {
+    const nia = await signUp();
+    await resetCodeFor(nia.email);
+    const changed = await h.http('PATCH', '/users/me', {
+      token: nia.token,
+      body: { currentPassword: PASSWORD, newPassword: 'N3wPassword' },
+    });
+    expect(changed.status).toBe(200);
+    await resetAgain(nia);
+  });
+});
+
 describe('The mail provider is down', () => {
   it('after a failed sign-up mail, "send again" works straight away', async () => {
     mailDownOnce();
