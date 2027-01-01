@@ -6,6 +6,10 @@ export class AddFairUse1828000000000 implements MigrationInterface {
 
   public async up(queryRunner: QueryRunner): Promise<void> {
     await queryRunner.query(`ALTER TABLE "orders" ADD "reopenedAt" TIMESTAMP, ADD "paidCancelAt" TIMESTAMP`);
+    // When their last helper left was not noted, but not later than this
+    await queryRunner.query(
+      `UPDATE "orders" SET "reopenedAt" = "updatedAt" WHERE "status" = 'PENDING' AND cardinality("pastHelperIds") > 0`,
+    );
   }
 
   public async down(queryRunner: QueryRunner): Promise<void> {

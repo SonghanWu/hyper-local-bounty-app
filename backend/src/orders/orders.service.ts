@@ -2711,7 +2711,6 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     notifyUserId: string | null,
     { onlyUnpaid = false, byRequester = false } = {},
   ): Promise<OrderUpdate | null> {
-    if (byRequester && order.paymentStatus === OrderPaymentStatus.PAID) order.paidCancelAt = new Date();
     if (order.paymentStatus !== OrderPaymentStatus.NOT_REQUIRED) {
       await this.paymentsService.refundOrder(manager, order, { onlyUnpaid });
     } else if (toCents(order.escrowedAmount ?? 0) > 0) {
@@ -2723,6 +2722,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         `Refund for cancelled order "${order.title}"`,
       );
     }
+    // Also if Stripe had the payment before we heard of it
+    if (byRequester && order.paymentStatus === OrderPaymentStatus.REFUNDED) order.paidCancelAt = new Date();
     order.status = OrderStatus.CANCELLED;
     order.escrowedAmount = 0;
     await manager.save(Order, order);

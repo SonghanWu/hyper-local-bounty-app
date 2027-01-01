@@ -209,6 +209,23 @@ describe('paying and cancelling again and again', () => {
     await expect(h.orders.createOrder(ann.id, gig)).rejects.toThrow(REFUSAL);
   });
 
+  it('counts when the card was charged but the server had not heard of it yet', async () => {
+    const ann = await h.user('Ann');
+    await cancelled(ann, 2);
+    const { id } = await h.orders.createOrder(ann.id, gig);
+    await h.payments.preparePayment(await h.order(id), ann);
+    const { paymentIntentId } = await h.order(id);
+    const cancel = jest.spyOn(h.stripe, 'cancelPaymentIntent').mockRejectedValueOnce(stripeError('StripeInvalidRequestError', 'succeeded'));
+    const look = jest.spyOn(h.stripe, 'getPaymentIntent').mockResolvedValue({
+      id: paymentIntentId, status: 'succeeded', chargeId: 'ch_early', clientSecret: 'x',
+    } as any);
+    await h.orders.cancelOrder(id, ann.id);
+    cancel.mockRestore();
+    look.mockRestore();
+    expect((await h.order(id)).paymentStatus).toBe(OrderPaymentStatus.REFUNDED);
+    await expect(h.orders.createOrder(ann.id, gig)).rejects.toThrow(REFUSAL);
+  });
+
   it("doesn't count what was never paid, what PinGig took down, or a helper who gave up during a dispute", async () => {
     const [ann, ben] = [await h.user('Ann'), await h.user('Ben')];
     for (let i = 0; i < 4; i++) {
