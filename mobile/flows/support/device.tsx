@@ -86,6 +86,8 @@ export interface DeviceState {
   /** Android's alerts that haven't reported how they ended. */
   unreported: Dialog[];
   openedLinks: string[];
+  /** No app on the phone can open a link, e.g. the browser is switched off. */
+  noBrowser: boolean;
   /** Payment sheets shown so far. */
   sheetsShown: number;
   /** One of the app's own modals is on screen, or still sliding away. */
@@ -141,6 +143,7 @@ jest.mock('./device-state', () => ({
     dialogs: [],
     unreported: [],
     openedLinks: [],
+    noBrowser: false,
     sheetsShown: 0,
     modalOnScreen: false,
     modalStuck: false,
