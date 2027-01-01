@@ -126,6 +126,8 @@ export function dropAllAlerts() {
   logins += 1;
   waiting = [];
   unseen = [];
+  // One that was never shown can't be put away either
+  up.clear();
 }
 
 /** For tests: what is still to come. */
