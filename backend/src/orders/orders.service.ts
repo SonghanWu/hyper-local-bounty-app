@@ -1188,7 +1188,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       } catch (error) {
         this.logger.error(`Automatic payment of order ${id} failed, will retry: ${error.message}`);
         if (await this.changedMeanwhile(id)) continue;
-        await this.reportOnce(id, `Helper not paid for order ${id}`, `${error.message}\n\nPinGig keeps retrying.`);
+        await this.reportOnce(id, `Helper not paid for order ${id}`, `${error.message}\n\nPinGig keeps retrying. If it can never work, decide who gets the money: ${settleCommand(id)}`);
       }
     }
   }
@@ -2290,7 +2290,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         throw new BadRequestException(
           order.disputedAt
             ? `The helper says the work is done, so decide who gets the money: ${settleCommand(orderId)}`
-            : 'The helper says the work is done. It ends by itself when the requester answers, or 72 hours after that. If one of them is suspended, you can decide: ' +
+            : 'The helper says the work is done. It ends by itself when the requester answers, or 72 hours after that. If the 72 hours are over or one of them is suspended, you can decide: ' +
                 settleCommand(orderId),
         );
       }
