@@ -341,7 +341,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
               <Text style={[type.strong, styles.section]}>Blocked people</Text>
               {blocked.map((person) => (
                 <View key={person.id} style={styles.linkRow}>
-                  <Text style={[type.body, styles.fill]} numberOfLines={1}>
+                  <Text style={[type.body, styles.fill]}>
                     {person.name}
                   </Text>
                   <Button

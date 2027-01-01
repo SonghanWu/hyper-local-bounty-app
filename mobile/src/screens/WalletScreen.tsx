@@ -1,5 +1,5 @@
-import React, { useCallback, useRef, useState } from 'react';
-import { Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useCallback, useRef, useState, useEffect } from 'react';
+import { AccessibilityInfo, Alert, Pressable, RefreshControl, ScrollView, StyleSheet, Text, View } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { TabNavigation } from '../navigation/types';
@@ -144,6 +144,26 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
     }, []),
   );
 
+  const payoutNews = !realMoney || !payouts || payouts.demo
+    ? null
+    : payouts.payoutsEnabled
+    ? 'Ready to receive payments'
+    : payouts.gone
+    ? 'Your Stripe payout account can no longer be used'
+    : isOnHold(payouts)
+    ? 'Payouts on hold at Stripe'
+    : payouts.connected
+    ? 'Setup not finished'
+    : 'Not set up yet';
+  // It changes by itself after Stripe's page, higher up than where they were
+  const payoutBefore = useRef(payoutNews);
+  useEffect(() => {
+    if (payoutBefore.current && payoutNews && payoutBefore.current !== payoutNews && navigation.isFocused()) {
+      AccessibilityInfo.announceForAccessibility(`Payouts: ${payoutNews}`);
+    }
+    payoutBefore.current = payoutNews;
+  }, [payoutNews]);
+
   const loadCurrentUser = async () => {
     try {
       setCurrentUserId((await me()).id);
@@ -282,17 +302,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
                 <Text style={styles.cardStatus}>
                   {payouts?.demo
                     ? 'Practice account: no real money is charged or paid'
-                    : !payouts
-                    ? "Couldn't check your payout setup"
-                    : payouts.payoutsEnabled
-                    ? 'Ready to receive payments'
-                    : payouts.gone
-                      ? 'Your Stripe payout account can no longer be used'
-                      : isOnHold(payouts)
-                        ? 'Payouts on hold at Stripe'
-                        : payouts.connected
-                          ? 'Setup not finished'
-                          : 'Not set up yet'}
+                    : (payoutNews ?? "Couldn't check your payout setup")}
                 </Text>
                 {!payouts?.demo && (
                   <Button
