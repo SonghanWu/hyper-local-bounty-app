@@ -7,6 +7,7 @@
  * Interleavings are forced, not slept for: the test holds the gig's row lock
  * while both servers queue for it, or holds a Stripe call of one server.
  */
+import { Turnstile } from '../src/common/turnstile';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { CancelAnswer } from '../src/orders/orders.service';
 import { UsersService } from '../src/users/users.service';
@@ -499,6 +500,8 @@ describe('One server dies between asking Stripe and saving, the other goes on', 
     );
     await sleep(20);
     mail.mockImplementation(real);
+    // Started again: what the dead process waited for holds no place in the new one
+    (a.orders as any).heldPlaces = new Turnstile(2);
     await b.orders.retryTeamMails();
     await b.orders.retryTeamMails();
     expect(allMails().filter((m) => m.to === 'team@example.com')).toHaveLength(1);
