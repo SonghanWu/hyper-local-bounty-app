@@ -307,3 +307,19 @@ describe('Guards', () => {
     expect(teamAbout(order).filter((m) => m.subject.includes('partly refunded'))).toHaveLength(2);
   });
 });
+
+describe('The money moves because somebody was silent', () => {
+  it.each([
+    ['72 hours after "done"', { doneAt: new Date(Date.now() - 73 * HOUR) }, 'completed automatically'],
+    ['48 hours after asking to cancel', { cancelRequestedAt: new Date(Date.now() - 49 * HOUR) }, 'refunded'],
+  ])('%s: both are mailed once, as their push may be off', async (_, state, says) => {
+    const order = await h.acceptedOrder(ann, ben);
+    await settle();
+    await h.set(order.id, state);
+    h.mails.length = 0;
+    await h.orders.payUnansweredOrders();
+    await h.orders.expireCancelRequests();
+    await settle();
+    for (const user of [ann, ben]) expect(mailed(user)).toEqual([expect.stringContaining(says)]);
+  });
+});

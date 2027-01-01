@@ -99,6 +99,10 @@ export interface DeviceState {
   notificationsAllowed: boolean;
   /** Where pushes reach this phone. Null is a simulator, which gets none. */
   pushToken: string | null;
+  /** What the lock screen shows. */
+  tray: string[];
+  /** Who hears of a push that arrives while the app is open. */
+  pushListeners: Set<(notification: object) => void>;
   /** The text size in the phone's settings. Android's largest is 2, the iPhone's 3.57. */
   fontScale: number;
   /** Google's or Apple's push service can't be reached. */
@@ -161,6 +165,8 @@ jest.mock('./device-state', () => ({
     notificationsAllowed: true,
     pushToken: null,
     fontScale: 1,
+    tray: [],
+    pushListeners: new Set(),
     pushServiceDown: false,
     pushTokenHeld: null,
     startedFrom: null,
@@ -376,7 +382,11 @@ jest.mock('expo-notifications', () => {
       return device.lastTap;
     },
     clearLastNotificationResponse: () => void (device.lastTap = null),
-    addNotificationReceivedListener: () => ({ remove: () => undefined }),
+    addNotificationReceivedListener: (listener: (notification: object) => void) => {
+      device.pushListeners.add(listener);
+      return { remove: () => void device.pushListeners.delete(listener) };
+    },
+    dismissAllNotificationsAsync: async () => void (device.tray.length = 0),
     addNotificationResponseReceivedListener: (onTap: (response: unknown) => void) => {
       device.tapNotification = (what: Tapped) => onTap((device.lastTap = tapOn(what)));
       return { remove: () => undefined };

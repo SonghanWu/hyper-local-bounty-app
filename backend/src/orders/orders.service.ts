@@ -1162,6 +1162,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             });
           tell(order.helperId, 'you were');
           tell(order.requesterId, 'the helper was');
+          for (const update of updates) await this.holdUpdateMail(manager, update);
         }).catch((error) => this.tellIfHelperCannotBePaid(error));
         updates.forEach((update) => this.notifyOrderUpdate(update));
       } catch (error) {
@@ -2420,6 +2421,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           if (order.status !== OrderStatus.ACCEPTED || order.chargebackAt || !this.cancelRequestExpired(order)) return;
           const toHelper = await this.refundAndCancel(manager, order, order.helperId);
           updates.push(toHelper, { ...toHelper, to: order.requesterId });
+          for (const update of updates) await this.holdUpdateMail(manager, update);
         });
         updates.forEach((update) => this.notifyOrderUpdate(update));
       } catch (error) {
