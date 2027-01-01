@@ -92,7 +92,7 @@ const operations: Record<string, Op> = {
       const { failed } = await h.orders.closeGigsOfSuspended(c.ann.id);
       if (failed.length) throw new Error(failed.join());
     },
-    told: ['ann: News about your PinGig gig'],
+    told: ['ann: News about your PinGig gig', 'ben: News about your PinGig gig'],
     gigs: [
       ['ACCEPTED', 'PAID', [], 0],
       ['CANCELLED', 'REFUNDED', [], 1],
