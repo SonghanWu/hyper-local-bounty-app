@@ -66,6 +66,13 @@ describe('A graceful stop waits for what is being told', () => {
     await stopWhileHeld(mail);
   });
 
+  it('the mail that a password was changed, for whoever did not do it', async () => {
+    const ann = await h.user('Ann', false);
+    const mail = heldSend(h.get(MailService), 'send');
+    h.get(MailService).passwordChanged(ann);
+    await stopWhileHeld(mail);
+  });
+
   it('the push about a chat message', async () => {
     const [requester, helper] = [await h.user('Rita', false), await h.user('Hal')];
     const order = await h.acceptedOrder(requester, helper);
