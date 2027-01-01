@@ -1,7 +1,7 @@
 /** What was being typed when the phone closed the app, and the moments in which it could get lost or come back too often. */
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import api from '../src/services/api';
-import { chatDrafts, keepText, resetDrafts, restoreDrafts } from '../src/services/chat-drafts';
+import { chatDrafts, chattingWith, keepText, resetDrafts, restoreDrafts } from '../src/services/chat-drafts';
 import { newGigWords } from '../src/services/interrupted-edits';
 import { unfinishedGig } from '../src/services/unfinished-gig';
 
@@ -89,6 +89,15 @@ it('on a full phone nothing older stays behind: it may have been sent since', as
   resetDrafts();
   await restoreDrafts();
   expect(chatDrafts.get('g1 bo')).toBeUndefined();
+});
+
+it('is in the field before the server says who is in the chat', async () => {
+  chattingWith.set('g1', 'bo');
+  keepText('g1 bo', 'On my way');
+  await settled();
+  resetDrafts();
+  await restoreDrafts();
+  expect(chatDrafts.get(`g1 ${chattingWith.get('g1')}`)).toBe('On my way');
 });
 
 it('is given back once, and not to someone else', async () => {
