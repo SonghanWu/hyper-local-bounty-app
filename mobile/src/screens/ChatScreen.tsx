@@ -357,10 +357,10 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         };
         chatSocket.on('connect', join);
         chatSocket.on('new_message', (message: any) => {
-          lastNews = Date.now();
           addMessages([message]);
           // A new helper may have taken over since this chat was opened
           if (message.senderId !== currentUser.id) {
+            lastNews = Date.now();
             setOtherUser({ id: message.senderId, name: message.senderName });
             writeTo(message.senderId);
             // They could write, so it is open again, e.g. after an unblock
