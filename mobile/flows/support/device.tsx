@@ -264,9 +264,11 @@ jest.mock('expo-location', () => {
       options: { mayShowUserSettingsDialog?: boolean },
       onLocation: (p: unknown) => void,
     ) => {
-      if (device.os === 'android' && device.locationAllowed) await switchedOn(options);
+      // No watch without permission (LocationModule.kt watchPositionImplAsync, EXPermissionsMethodsDelegate on iOS)
+      if (!device.locationAllowed) throw new Error('Location permission is not granted');
+      if (device.os === 'android') await switchedOn(options);
       if (device.watchStartsAfter) await new Promise((resolve) => setTimeout(resolve, device.watchStartsAfter));
-      if (device.locationOn && device.locationAllowed && device.gpsMs !== Infinity) onLocation(position());
+      if (device.locationOn && device.gpsMs !== Infinity) onLocation(position());
       device.watchers.add(onLocation);
       return { remove: () => void device.watchers.delete(onLocation) };
     },
