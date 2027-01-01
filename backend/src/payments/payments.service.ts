@@ -157,6 +157,10 @@ export class PaymentsService implements OnModuleInit {
     }
     // Events about helpers' own accounts come from a second webhook with its own secret
     const connectSecret = this.config.get<string>('STRIPE_CONNECT_WEBHOOK_SECRET');
+    // Only a warning: the server still takes money without it
+    if (!connectSecret) {
+      this.logger.warn('STRIPE_CONNECT_WEBHOOK_SECRET is not set: news about helpers\' accounts is not checked');
+    }
     this.gateway = new StripeGateway(key, webhookSecret, connectSecret);
   }
 

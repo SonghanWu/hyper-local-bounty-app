@@ -1,3 +1,4 @@
+import { Logger } from '@nestjs/common';
 import { PaymentsService } from './payments.service';
 import { StripeGateway } from './stripe-gateway';
 
@@ -29,6 +30,32 @@ describe('Payment settings', () => {
       expect(() => start({ ...LIVE, [name]: undefined })).toThrow('PAYMENTS_MODE=stripe needs');
     },
   );
+
+  it('starts with exactly the settings of the production task definition', () => {
+    const task = require('../../../ecs/task-definition.json').containerDefinitions[0];
+    const env: Record<string, string> = {};
+    for (const { name, value } of task.environment) env[name] = value;
+    // Secrets have no value here: any text stands for it
+    for (const { name } of task.secrets) env[name] = 'x';
+    const service = start(env);
+    expect(service.enabled).toBe(true);
+    expect((service as any).gateway).toBeInstanceOf(StripeGateway);
+  });
+
+  it.each(['strpe', 'Stripe', 'stripe ', ''])('refuses PAYMENTS_MODE="%s"', (mode) => {
+    expect(() => start({ ...LIVE, PAYMENTS_MODE: mode })).toThrow('PAYMENTS_MODE=');
+  });
+
+  it('keeps virtual mode when PAYMENTS_MODE is not set', () => {
+    expect(start({ NODE_ENV: 'production' }).enabled).toBe(false);
+  });
+
+  it('only warns without STRIPE_CONNECT_WEBHOOK_SECRET', () => {
+    const warn = jest.spyOn(Logger.prototype, 'warn').mockImplementation();
+    expect(start(LIVE).enabled).toBe(true);
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('STRIPE_CONNECT_WEBHOOK_SECRET'));
+    warn.mockRestore();
+  });
 
   it('refuses unsigned webhooks in production', async () => {
     const forged = { type: 'payment_intent.succeeded', data: { object: { id: 'pi_1' } } };
