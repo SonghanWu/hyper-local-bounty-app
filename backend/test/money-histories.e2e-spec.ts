@@ -611,6 +611,16 @@ describe('Found by the histories', () => {
     expect(await gig.dispute('lost')).toBe(200);
   });
 
+  it('tells the team where the money is when a second part is charged back before the first is decided', async () => {
+    const gig = await paidOut();
+    await gig.complete();
+    await gig.dispute('created', 1, 500);
+    expect(await gig.dispute('created', 2, 1500)).toBe(200);
+    expect(gig.held()).toBe(1700);
+    expect(gig.mail()).toContain('another chargeback on the same payment. The helper was already paid and keeps it');
+    expect(gig.mail()).not.toContain('stays frozen');
+  });
+
   it('does not claim the money left Stripe at a second chargeback while the share is taken back', async () => {
     const gig = await paidOut();
     await gig.complete();

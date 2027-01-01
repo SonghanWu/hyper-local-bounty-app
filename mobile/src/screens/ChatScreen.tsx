@@ -325,13 +325,14 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         // The app was closed before these got through: theirs to send again, or not
         outbox.current.leftBehind().then((left) => {
           if (login !== currentLogin()) return;
-          /** Kept by an older version of the app, without saying to whom. */
+          /** For a helper who has left since, whose field nobody sees, or kept by an older version, without saying to whom. */
           const forWhom: string[] = [];
           for (const { id, text, to } of left) {
             if (history.some((message) => message.id === id)) continue;
             // A helper only ever writes to the requester. A requester may have had several helpers
             const meant = to || (!isMine && person.current);
-            if (meant) returnUnconfirmed(draftKey(orderId, meant), id, text);
+            const hasLeft = isMine && !!person.current && !!to && to !== person.current;
+            if (meant && !hasLeft) returnUnconfirmed(draftKey(orderId, meant), id, text);
             else forWhom.push(text);
           }
           if (forWhom.length) {

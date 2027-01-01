@@ -1,3 +1,4 @@
+import { beforeLeaving } from '../common/before-leaving';
 import { Injectable, Logger } from '@nestjs/common';
 import { ConfigService } from '@nestjs/config';
 import { SESv2Client, SendEmailCommand } from '@aws-sdk/client-sesv2';
@@ -44,11 +45,12 @@ export class MailService {
   passwordChanged(user: { id: string; name: string; email: string | null; emailVerified: boolean }): void {
     if (!user.email) return;
     const since = new Date();
-    this.sendPasswordChanged(user, 'The password of your PinGig account was just changed').catch(async (error) => {
+    const told = this.sendPasswordChanged(user, 'The password of your PinGig account was just changed').catch(async (error) => {
       this.logger.error(`Could not mail user ${user.id} about their new password: ${error.message}`);
       const message = `The password of your PinGig account was changed on ${since.toUTCString()}`;
       await this.keepForLater({ userId: user.id, orderId: null, state: PASSWORD_CHANGED, message, since });
     });
+    void beforeLeaving(told.catch(() => undefined));
   }
 
   async sendPasswordChanged(user: { name: string; email: string; emailVerified: boolean }, what: string): Promise<void> {

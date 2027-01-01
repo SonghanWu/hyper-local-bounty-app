@@ -469,6 +469,17 @@ test('location switched off on a trip: the map and Nearby say this is an older p
   await eventually(ben, 'Nearby without the notice', () => !ben.reads(/^PinGig can't see where you are/));
   await ben.tap('Map');
   await eventually(ben, 'the map without the notice', () => !ben.reads(/^Location is off/));
+
+  // The same for someone who wants no alerts
+  await ben.tap('Nearby');
+  await ben.toggle('Alerts for new gigs');
+  expect(ben.reads(/^Location is off/)).toBe(false);
+  ben.device.locationOn = false;
+  await ben.leaveAndReturn();
+  await ben.sees('Location is off: these gigs are near where you last were.');
+  ben.device.locationOn = true;
+  await ben.leaveAndReturn();
+  await eventually(ben, 'Nearby without the notice', () => !ben.reads(/^Location is off/));
 });
 
 test('a map moved by hand is left where it is; "Show my location" goes to where they are now', async () => {

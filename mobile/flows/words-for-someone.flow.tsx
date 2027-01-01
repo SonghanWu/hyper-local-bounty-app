@@ -89,7 +89,9 @@ test('the app closed mid-send: the words are not offered for the next helper', a
   await ann.openApp();
 
   await openChat(ann, 'Cat');
-  await putAway(ann);
+  // but Ann is told, or she would believe that Ben rings twice
+  await eventually(() => titles(ann).includes('Message not sent'));
+  expect((await ann.answer('Message not sent')).message).toContain('Ben, ring twice');
   expect(field(ann)).toBe('');
 });
 

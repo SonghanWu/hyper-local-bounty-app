@@ -1465,7 +1465,14 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           if (inquiry) await this.noteOnce(manager, `inquiry ${disputeId}`);
           order.openDisputeIds = [...order.openDisputeIds, disputeId];
           if (order.chargebackAt) {
-            mail = 'The bank opened another chargeback on the same payment. The reward stays frozen until both are decided. Answer this one in the Stripe dashboard too.';
+            const meanwhile = held
+              ? 'The reward stays frozen until both are decided.'
+              : order.stripeTransferReversalId
+                ? "The helper's share stays taken back until both are decided."
+                : order.paymentStatus === OrderPaymentStatus.PAID_OUT
+                  ? 'The helper was already paid and keeps it, so losing both can cost PinGig the whole payment.'
+                  : 'The payment is no longer held.';
+            mail = `The bank opened another chargeback on the same payment. ${meanwhile} Answer this one in the Stripe dashboard too.`;
             break;
           }
           order.chargebackAt = new Date();
