@@ -351,7 +351,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       : asksHelper
       ? 'Your helper may already be working on this, so they need to agree. If they don\'t respond within 48 hours, the gig is cancelled and you are refunded.'
       : isPaidFor
-      ? 'This gig will be closed and your payment refunded to your card.'
+      ? 'This gig will be closed and your payment refunded to your card. Banks take a few days to show it.'
       : order.paymentStatus === 'REQUIRES_PAYMENT' && isConfirming(order.id)
       ? 'This gig will be closed. If your card is charged, you are refunded.'
       : 'This gig will be closed.';

@@ -81,6 +81,7 @@ test('payouts becoming ready after Stripe is announced', async () => {
   await finishPayoutSetup(ben);
   await ben.leaveAndReturn();
   await ben.sees('Ready to receive payments');
+  await ben.sees('Sent to your bank on the 1st of each month, once you have $25 or more.');
   await ben.until(() => said().includes('Payouts: Ready to receive payments'), 'the new state to be announced');
 });
 
