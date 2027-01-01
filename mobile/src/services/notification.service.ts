@@ -203,8 +203,10 @@ class NotificationService {
     try {
       await api.post('/auth/forget-phone', { expoPushToken: token }, { forAnyone: true });
     } catch (error: any) {
-      if (!error.response || error.response.status >= 500) {
-        this.retry = setTimeout(() => this.finishForgetting(), RETRY_MS);
+      const status = error.response?.status;
+      // Too many from one address, e.g. a campus: not heard either
+      if (!status || status >= 500 || status === 429) {
+        this.retry = setTimeout(() => this.finishForgetting(), status === 429 ? 4 * RETRY_MS : RETRY_MS);
         return;
       }
     }

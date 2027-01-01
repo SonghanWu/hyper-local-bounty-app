@@ -1,6 +1,7 @@
 /** Two loads of the same screen are under way at once, and their answers come in the wrong order. */
-import { phoneFor, ServerTrouble } from './support';
-import { newcomer, openMyGig, postGig, somewhere } from './support/people';
+import { database, phoneFor, ServerTrouble } from './support';
+import { chat, newcomer, openMyGig, openNearbyGig, accept, postGig, somewhere } from './support/people';
+import { setUpPayouts } from './support/seed';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 
@@ -63,4 +64,32 @@ test('Profile shows no empty form while the newest answer is on its way', async 
   expect(ann.reads('Save changes')).toBe(false);
   second();
   await ann.sees('Save changes');
+});
+
+test('an answer to the helper who wrote does not reach the new one when the phone cannot tell who is helping', async () => {
+  const home = somewhere();
+  const ann = await newcomer(phoneFor('Ann', trouble), home);
+  await postGig(ann, 'Mow the lawn');
+  const [{ id }] = await ann.myGigs();
+  const ben = await newcomer(phoneFor('Ben'), home);
+  const cat = await newcomer(phoneFor('Cat'), home);
+  await setUpPayouts(ben);
+  await setUpPayouts(cat);
+  await openNearbyGig(ben, 'Mow the lawn');
+  await accept(ben);
+  await ben.tap('Chat with Ann');
+  await chat(ben, 'Where is the key?');
+  await openMyGig(ann, 'Mow the lawn');
+  await ann.sees('Chat with Ben');
+
+  trouble.on(new RegExp(`^GET /orders/${id}$`), { status: 502, times: 1000 });
+  await ben.call('post', `/orders/${id}/cancel`);
+  await cat.call('post', `/orders/${id}/accept`);
+  await sleep(1000);
+  while (ann.device.dialogs.length) await ann.answer(ann.device.dialogs[ann.device.dialogs.length - 1].title);
+  await ann.tap('Chat with Ben');
+  await ann.sees('Where is the key?');
+  await chat(ann, 'Under the pot');
+  await ann.answer('Message not sent');
+  expect(database('SELECT message FROM chat_messages WHERE "orderId" = $1', [id]).map((m) => m.message)).toEqual(['Where is the key?']);
 });

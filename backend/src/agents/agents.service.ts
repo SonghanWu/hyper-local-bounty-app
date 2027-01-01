@@ -168,7 +168,15 @@ export class AgentsService {
     );
     // An id that was used before, but not by this agent
     if (order.agentKeyId !== agent.id) throw new ConflictException('This id is already used. Pick another one.');
-    return this.describe(order);
+    // Their owner may have reworded it, so this is no error, but the agent must not think that its changes are in
+    const isSame =
+      order.title === dto.title && order.description === dto.description + AGENT_NOTE && Number(order.rewardAmount) === dto.rewardAmount;
+    return {
+      ...this.describe(order),
+      ...(!isSame && {
+        note: 'You used this request_id before. This is that gig as it is now, not what you just sent. For another gig, choose a new request_id.',
+      }),
+    };
   }
 
   /** The key was looked at when the call came in, and may have ended since. */

@@ -26,6 +26,9 @@ import type { Dialog } from './device';
 import { device } from './device-state';
 import { stripeEvent } from './backend';
 
+/** React's own. */
+const scheduler = require('scheduler');
+
 const PATIENCE_MS = Number(process.env.PATIENCE_MS || 10_000);
 const WEBHOOK_DELAY_MS = 150;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
@@ -66,6 +69,13 @@ for (const event of ['connect', 'disconnect']) {
 
 /** How much later every answer comes, on average. */
 const LATE_MS = Number(process.env.FLOW_LATE_MS ?? 0);
+
+/** React draws in slices, so on a busy machine a screen can be half drawn when the time is up. Not for ever: some never stop moving. */
+const drawn = () =>
+  Promise.race([
+    new Promise<void>((done) => void scheduler.unstable_scheduleCallback(scheduler.unstable_IdlePriority, () => done())),
+    sleep(500),
+  ]);
 
 /**
  * One phone in someone's hand. It can only do what a person can: read what is
@@ -667,6 +677,7 @@ export class Phone {
   /** Let finished requests, sockets and animations reach the screen. */
   private async settle() {
     await sleep(20);
+    await drawn();
     // A test that empties the dialogs has dismissed them, which Android reports
     for (const dialog of device.unreported.splice(0)) {
       if (device.dialogs.includes(dialog)) device.unreported.push(dialog);

@@ -39,12 +39,12 @@ const CHATTING_RECONNECT_MS = 2000;
 /**
  * Unlike the library's own, leaves out what follows a link: "see x.com/menu，thanks".
  * Letters with accents, Greek and Cyrillic belong to it (a part of "münchen.de" is
- * another website); "I am done.See you" is no website.
+ * another website), Hebrew and Arabic where a page is named; "I am done.See you" is no website.
  */
 const URL_MATCHER: LinkMatcher = {
   type: 'url',
   pattern:
-    /(?:[Hh][Tt][Tt][Pp][Ss]?:\/\/|[Ww]{3}\.)[\w\u00C0-\u052F\u1E00-\u1EFF.~:/?#[\]@!$&'()*+,;=%-]*[\w\u00C0-\u052F\u1E00-\u1EFF~/#=&%+$-](?:(?<=\([\w\u00C0-\u052F\u1E00-\u1EFF.~%-]+)\))?|(?<![\w\u00C0-\u052F\u1E00-\u1EFF.@+-])(?:[A-Za-z0-9\u00C0-\u052F\u1E00-\u1EFF][A-Za-z0-9\u00C0-\u052F\u1E00-\u1EFF-]*\.)+(?:[a-z]{2,}|[A-Z]{2,})(?![\w\u00C0-\u052F\u1E00-\u1EFF.%+-]*@)(?![\w\u00C0-\u052F\u1E00-\u1EFF])(?:\/(?:[\w\u00C0-\u052F\u1E00-\u1EFF.~:/?#[\]@!$&'()*+,;=%-]*[\w\u00C0-\u052F\u1E00-\u1EFF~/#=&%+$-](?:(?<=\([\w\u00C0-\u052F\u1E00-\u1EFF.~%-]+)\))?)?)?/g,
+    /(?:[Hh][Tt][Tt][Pp][Ss]?:\/\/|[Ww]{3}\.)[\w\u00C0-\u052F\u05D0-\u05EA\u0620-\u064A\u0660-\u0669\u066E-\u06D3\u1E00-\u1EFF.~:/?#[\]@!$&'()*+,;=%-]*[\w\u00C0-\u052F\u05D0-\u05EA\u0620-\u064A\u0660-\u0669\u066E-\u06D3\u1E00-\u1EFF~/#=&%+$-](?:(?<=\([\w\u00C0-\u052F\u05D0-\u05EA\u0620-\u064A\u0660-\u0669\u066E-\u06D3\u1E00-\u1EFF.~%-]+)\))?|(?<![\w\u00C0-\u052F\u1E00-\u1EFF.@+-])(?:[A-Za-z0-9\u00C0-\u052F\u1E00-\u1EFF][A-Za-z0-9\u00C0-\u052F\u1E00-\u1EFF-]*\.)+(?:[a-z]{2,}|[A-Z]{2,})(?![\w\u00C0-\u052F\u1E00-\u1EFF.%+-]*@)(?![\w\u00C0-\u052F\u1E00-\u1EFF])(?:\/(?:[\w\u00C0-\u052F\u05D0-\u05EA\u0620-\u064A\u0660-\u0669\u066E-\u06D3\u1E00-\u1EFF.~:/?#[\]@!$&'()*+,;=%-]*[\w\u00C0-\u052F\u05D0-\u05EA\u0620-\u064A\u0660-\u0669\u066E-\u06D3\u1E00-\u1EFF~/#=&%+$-](?:(?<=\([\w\u00C0-\u052F\u05D0-\u05EA\u0620-\u064A\u0660-\u0669\u066E-\u06D3\u1E00-\u1EFF.~%-]+)\))?)?)?/g,
   getLinkUrl: (text) => (/^https?:\/\//i.test(text) ? text : `http://${text}`),
 };
 
@@ -235,7 +235,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
           setClosedWhy(response.data.closed ?? null);
         }
       }
-      return response.data.messages as Array<{ id: string }>;
+      return response.data.messages as Array<{ id: string; senderId: string }>;
     };
 
     /** The other person in this chat, for the report / block menu. */
@@ -307,6 +307,9 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         myId = currentUser.id;
         await findOther();
         if (closed) return;
+        // It can't be told who is here now: then it is an answer to whoever wrote last, and not to a new helper
+        const writer = [...history].reverse().find(({ senderId }) => senderId !== myId);
+        if (!person.current && writer) writeTo(writer.senderId);
 
         chatSocket = io(`${API_BASE_URL}/chat`, {
           // Not with the login of whoever uses this phone next

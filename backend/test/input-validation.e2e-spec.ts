@@ -62,6 +62,8 @@ function textCases({ min, max, required, nullable }: { min: number; max: number;
     ['empty text', '', atLeast('')],
     ['only spaces', '    ', atLeast('')],
     ['only a NUL byte', '\u0000', atLeast('')],
+    ['only zero-width characters', `${ZERO_WIDTH}\u2060\ufeff`, atLeast('')],
+    ['only fillers that look like nothing', '\u3164\u2800', atLeast('')],
     ['one letter', 'x', atLeast('x')],
     ['the shortest allowed', 'x'.repeat(Math.max(min, 1)), 'x'.repeat(Math.max(min, 1))],
     ['one more than the shortest', 'x'.repeat(min + 1), 'x'.repeat(min + 1)],
