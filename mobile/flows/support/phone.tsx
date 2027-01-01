@@ -371,7 +371,10 @@ export class Phone {
           (matches(n.props.accessibilityLabel, label) || matches(n.props.placeholder, label)),
       );
     await this.until(() => !this.isCovered() && !!field(), `to type in ${label}`);
-    const typed = text.slice(0, field()!.props.maxLength ?? Infinity);
+    const { value = '', maxLength = Infinity } = field()!.props;
+    // RCTTextInputComponentView.mm turns down even a deletion then, and Android hides the rest
+    if (value.length > maxLength) throw new Error(`${label} holds more than its ${maxLength} characters, so it can't be edited`);
+    const typed = text.slice(0, maxLength);
     fireEvent.changeText(field()!, typed);
     await this.until(() => field()?.props.value === typed, `to see "${typed}" in ${label}`);
   }
@@ -480,6 +483,12 @@ export class Phone {
     }
     await this.settle();
     this.checkForCrash('after the back button');
+  }
+
+  /** What a field holds. */
+  typedIn(label: Match): string {
+    const field = this.nodes().find((n) => isA(n, 'TextInput') && matches(n.props.accessibilityLabel, label));
+    return field?.props.value ?? '';
   }
 
   /** Which way a switch stands. Android's calls it `on`. */

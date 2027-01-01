@@ -94,6 +94,22 @@ describe('A chargeback won while the helper cannot be sent money', () => {
     expect(h.transfersFor(order).at(-1).destination).toBe(`${ben.stripeAccountId}_new`);
   });
 
+  it('a key without permission says nothing about the helper, who keeps their account', async () => {
+    const order = await takenBack();
+    const off = spy(jest.spyOn(h.stripe, 'createTransfer')).mockRejectedValue(stripeError('StripeInvalidRequestError'));
+    const noEntry = spy(jest.spyOn(h.stripe, 'getAccountStatus'))
+      .mockRejectedValue(Object.assign(new Error('no permission'), { code: 'more_permissions_required', statusCode: 403 }));
+    await bank(order, 'closed', 'won');
+    await mailed();
+    expect(about(ben, 'can no longer be used')).toEqual([]);
+    expect((await h.db.getRepository(User).findOneByOrFail({ id: ben.id })).stripeAccountId).toBe(ben.stripeAccountId);
+    off.mockRestore();
+    noEntry.mockRestore();
+
+    await repay();
+    expect(h.transfersFor(order).at(-1).destination).toBe(ben.stripeAccountId);
+  });
+
   it('is not paid if the requester has the money back by then', async () => {
     const order = await takenBack();
     const off = noTransfers();
