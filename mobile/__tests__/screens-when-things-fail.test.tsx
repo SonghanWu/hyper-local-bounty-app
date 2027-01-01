@@ -67,6 +67,7 @@ jest.mock('../src/services/geofencing.service', () => ({
     stopMonitoring: jest.fn() },
 }));
 jest.mock('../src/services/location.service', () => ({
+  isFromNow: () => true,
   turnOnLocation: () => "Turn on your phone's location.",
   __esModule: true,
   default: {
@@ -79,6 +80,7 @@ jest.mock('../src/services/location.service', () => ({
       return location;
     }),
     isAllowed: async () => true,
+    isSwitchedOnHere: async () => true,
     isSwitchedOff: async () => false,
     reportOnce: jest.fn(),
     reportLatest: jest.fn(),

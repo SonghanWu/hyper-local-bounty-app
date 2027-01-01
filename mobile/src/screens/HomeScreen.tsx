@@ -5,7 +5,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { me } from '../services/me';
 import { TabNavigation } from '../navigation/types';
 import websocketService from '../services/websocket.service';
-import locationService, { turnOnLocation, UserLocation } from '../services/location.service';
+import locationService, { isFromNow, turnOnLocation, UserLocation } from '../services/location.service';
 import notificationService from '../services/notification.service';
 import geofencingService from '../services/geofencing.service';
 import api from '../services/api';
@@ -144,10 +144,21 @@ export default function HomeScreen({ navigation }: Props) {
     setIsStarting(false);
   };
 
+  const looking = useRef(0);
+  const wasBlocked = useRef(false);
+  wasBlocked.current = locationDenied || locationOff;
   /** They may be somewhere else by now, or have allowed location in Settings. */
   const locateAgain = async () => {
     if (starting.current) return;
-    if (await locationService.isAllowed()) return void locate(false);
+    if (await locationService.isAllowed()) {
+      // Just allowed or switched on: looking for them is no failure yet
+      if (wasBlocked.current && !locationRef.current) setIsStarting(true);
+      looking.current++;
+      await locate(false);
+      // Another look may still be on its way
+      if (!--looking.current && !starting.current) setIsStarting(false);
+      return;
+    }
     setLocationDenied(true);
     setLocationOff(!(await locationService.isSwitchedOnHere()));
     forgetPosition();
@@ -180,12 +191,14 @@ export default function HomeScreen({ navigation }: Props) {
     const found = await locationService.locate((location) => {
       locationRef.current = location;
       setCurrentLocation(location);
+      if (isFromNow(location)) setLocationOff(false);
       setSearchFrom((from) =>
         from && distanceBetween(from, location) < SAME_PLACE_METERS ? from : location,
       );
-      if (!location.approximate || location.current) locationService.reportOnce(location);
+      if (isFromNow(location)) locationService.reportOnce(location);
     }, mayAsk);
-    setLocationOff(!found && !(await locationService.isSwitchedOnHere()));
+    // Also with an older position to go by, which may be far from here by now
+    setLocationOff(!(await locationService.isSwitchedOnHere()));
     return found;
   };
 
@@ -233,7 +246,8 @@ export default function HomeScreen({ navigation }: Props) {
   const handleRefresh = async () => {
     setIsRefreshing(true);
     const location = await locate();
-    if (location) await loadGigs(location, chosenRadius.current);
+    const from = location ?? locationRef.current;
+    if (from) await loadGigs(from, chosenRadius.current);
     setIsRefreshing(false);
   };
 

@@ -23,6 +23,7 @@ import { NewStamps } from '../components/Stamps';
 import { Button, Coin, Loading, Message, StatusPill, useAnnounce, useLargeText } from '../components/ui';
 import { colors, fonts, radius, type } from '../theme';
 import { cameBack, helperShare } from '../utils/reward';
+import { serverNow } from '../utils/serverClock';
 import { inWords, isLoginExpired, showError } from '../utils/showError';
 
 type OrderDetailScreenNavigationProp = NativeStackNavigationProp<
@@ -542,7 +543,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const explain = order.isChatClosed ? 'Email team@pin-gig.com what happened' : 'Explain what happened in the chat';
   /** Until the day is over. After a bank review, or while a person decides, it can be long past. */
   const explainBy = (since?: string | null) =>
-    Date.now() < new Date(since!).getTime() + 24 * HOUR_MS
+    serverNow() < new Date(since!).getTime() + 24 * HOUR_MS
       ? `${explain} by ${hoursAfter(since, 24)}; PinGig then reviews both sides and decides.`
       : `${explain}. PinGig reviews both sides and decides.`;
   const afterBank = `PinGig settles this after ${isRequester ? 'your' : "the requester's"} bank has decided. ${explain}. Questions: team@pin-gig.com.`;
@@ -573,7 +574,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       urgent: true,
     });
   }
-  const isAnswerLate = awaitingConfirmation && Date.now() >= new Date(order.doneAt!).getTime() + 72 * HOUR_MS;
+  const isAnswerLate = awaitingConfirmation && serverNow() >= new Date(order.doneAt!).getTime() + 72 * HOUR_MS;
   // The deadlines stand still while the bank decides
   if (awaitingConfirmation && !order.chargebackAt) {
     notices.push(

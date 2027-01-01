@@ -418,6 +418,59 @@ test('walking across town with the map open: the pins and the count follow', asy
   await eventually(ben, `${counted(2)} where Ben now stands`, () => ben.reads(counted(2)), 25_000);
 });
 
+test('a long walk in small steps: the map keeps up, also after a look at another screen', async () => {
+  const spot = somewhere();
+  const ben = await person('Ben', spot);
+  const regions = () => ((ben.device as any).regions ??= []) as Spot[];
+  await openMap(ben, counted(0));
+  regions().length = 0;
+  for (let meters = 60; meters <= 600; meters += 60) await ben.walkTo(north(spot, meters));
+  await eventually(ben, 'the map keeping up', () => regions().length > 0);
+  expect(regions().pop()!.latitude).toBeGreaterThan(north(spot, 350).latitude);
+
+  // Back from the Home screen of the phone, without a detour to where the walk began
+  regions().length = 0;
+  await ben.leaveAndReturn();
+  await rests(ben, 5);
+  regions().forEach(({ latitude }) => expect(latitude).toBeGreaterThan(north(spot, 350).latitude));
+});
+
+test('a pin they are reading stays on the map while they walk on', async () => {
+  const spot = somewhere();
+  const ann = await person('Ann', spot);
+  await gigAt(ann, spot, 'Job: read me');
+  const ben = await person('Ben', spot);
+  const regions = () => ((ben.device as any).regions ??= []) as Spot[];
+  await openMap(ben, counted(1));
+  await tapPin(ben);
+  await ben.sees('Job: read me');
+  regions().length = 0;
+  for (let meters = 60; meters <= 360; meters += 60) await ben.walkTo(north(spot, meters));
+  await rests(ben, 10);
+  expect(regions()).toEqual([]);
+  await ben.tap('Show my location');
+  expect(regions().pop()!.latitude).toBeGreaterThan(north(spot, 250).latitude);
+});
+
+test('location switched off on a trip: the map and Nearby say this is an older place, until it is on again', async () => {
+  const spot = somewhere();
+  const ben = await person('Ben', spot);
+  await openMap(ben, counted(0));
+  expect(ben.reads(/^Location is off/)).toBe(false);
+
+  ben.device.locationOn = false;
+  await ben.leaveAndReturn();
+  await ben.sees('Location is off: this is where you last were');
+  await ben.tap('Nearby');
+  await ben.sees(/^PinGig can't see where you are/);
+
+  ben.device.locationOn = true;
+  await ben.leaveAndReturn();
+  await eventually(ben, 'Nearby without the notice', () => !ben.reads(/^PinGig can't see where you are/));
+  await ben.tap('Map');
+  await eventually(ben, 'the map without the notice', () => !ben.reads(/^Location is off/));
+});
+
 test('a map moved by hand is left where it is; "Show my location" goes to where they are now', async () => {
   const spot = somewhere();
   const ben = await person('Ben', spot);

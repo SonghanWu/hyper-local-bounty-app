@@ -88,7 +88,8 @@ class WebSocketService {
       // Order updates arrive here whichever screen is open: no more distance
       // alerts once nobody has to be there any more
       socket.on('order_accepted', (data: any) => {
-        if (['CANCELLED', 'COMPLETED', 'DONE', 'DISPUTED'].includes(data?.status)) {
+        // Anything else ends it or puts it on hold; what is read next says if it goes on
+        if (data?.status && data.status !== 'ACCEPTED') {
           geofencingService.stopMonitoring(data.orderId);
         }
       });

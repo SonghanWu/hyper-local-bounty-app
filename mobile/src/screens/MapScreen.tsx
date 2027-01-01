@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { TabNavigation } from '../navigation/types';
-import locationService, { turnOnLocation, UserLocation } from '../services/location.service';
+import locationService, { isFromNow, turnOnLocation, UserLocation } from '../services/location.service';
 import api from '../services/api';
 import { formatDistance } from '../utils/format';
 import { distanceBetween } from '../utils/distance';
@@ -96,6 +96,8 @@ export default function MapScreen({ navigation }: Props) {
   // Where the pins were searched from; stays put while the phone does
   const searchFrom = useRef(currentLocation);
   const movedByHand = useRef(false);
+  /** What the map was last centered on: small steps add up. */
+  const centeredOn = useRef(currentLocation);
   radiusRef.current = searchRadius;
 
   const unanswered = useRef(0);
@@ -151,6 +153,7 @@ export default function MapScreen({ navigation }: Props) {
     movedByHand.current = false;
     const location = locationRef.current;
     if (location && mapRef.current) {
+      centeredOn.current = location;
       mapRef.current.animateToRegion(
         around(location, radiusRef.current),
         400,
@@ -161,6 +164,7 @@ export default function MapScreen({ navigation }: Props) {
   // Each time the map opens or the app comes back: the phone may have moved, or
   // location may have been allowed in Settings
   const asked = useRef(false);
+  const wasBlocked = useRef(false);
   const tryAgain = useRef(() => {});
   useFocusEffect(
     useCallback(() => {
@@ -168,16 +172,24 @@ export default function MapScreen({ navigation }: Props) {
       let isFollowing = false;
       let stopFollowing = () => {};
       let again: ReturnType<typeof setTimeout>;
+      const isSeen = () => {
+        setIsOff(false);
+        setIsDenied(false);
+      };
       const show = (location: UserLocation) => {
         if (left) return;
         locationRef.current = location;
         setCurrentLocation(location);
         setIsLoadingLocation(false);
+        if (isFromNow(location)) isSeen();
         const moved = searchFrom.current ? distanceBetween(searchFrom.current, location) : Infinity;
         if (moved < SAME_PLACE_METERS) return;
         searchFrom.current = location;
         fetchNearbyOrders();
-        if (moved > RECENTER_METERS && !movedByHand.current) recenter();
+        const off = centeredOn.current ? distanceBetween(centeredOn.current, location) : Infinity;
+        if (off > RECENTER_METERS && !movedByHand.current) recenter();
+        // Not drawn yet: it starts there
+        centeredOn.current ??= location;
       };
       /** On a walk or a bus, with the map open all the time. */
       const follow = async () => {
@@ -185,6 +197,8 @@ export default function MapScreen({ navigation }: Props) {
         isFollowing = true;
         clearTimeout(again);
         const stop = await locationService.follow((location) => {
+          if (left) return;
+          isSeen();
           const known = locationRef.current;
           // Rougher than what is known, unless they really moved
           if (!known || distanceBetween(known, location) > Math.max(SAME_PLACE_METERS, location.accuracy ?? 0)) show(location);
@@ -201,7 +215,7 @@ export default function MapScreen({ navigation }: Props) {
         asked.current = true;
         const hasPermission = await (isFirst || byHand ? locationService.requestPermissions() : locationService.isAllowed());
         const mayAsk = !hasPermission && (await locationService.canAskFirst());
-        const isOff = !hasPermission && !(await locationService.isSwitchedOnHere());
+        const isOff = !(await locationService.isSwitchedOnHere());
         if (!left) {
           // An iPhone with location off says refused, and PinGig's own settings can't change that
           setIsOff(isOff);
@@ -209,6 +223,8 @@ export default function MapScreen({ navigation }: Props) {
           setCanAsk(mayAsk);
         }
         if (hasPermission) {
+          // Just allowed or switched on: looking for them is no failure yet
+          if (!left && wasBlocked.current && !locationRef.current) setIsLoadingLocation(true);
           await locationService.locate(show, isFirst || byHand);
           if (!left) follow();
         } else if (isFirst) {
@@ -217,6 +233,7 @@ export default function MapScreen({ navigation }: Props) {
             isOff ? `${turnOnLocation()} Then the map shows gigs near you.` : 'Enable location access to see nearby gigs on the map.',
           );
         }
+        wasBlocked.current = !hasPermission || isOff;
         setIsLoadingLocation(false);
       };
       tryAgain.current = () => {
@@ -273,6 +290,8 @@ export default function MapScreen({ navigation }: Props) {
     : failed
       ? "Can't load gigs, trying again"
       : null;
+  /** An older position still shows gigs, but not where they are now. */
+  const isLost = !!currentLocation && (isDenied || isOff);
   const hasFarGigs = nearbyOrders.some((order) => order.distance > searchRadius);
   const count =
     trouble ??
@@ -310,7 +329,11 @@ export default function MapScreen({ navigation }: Props) {
             ids.length > 1 ? `${ids.length} gigs here` : `Gig: ${nearbyOrders.find(({ id }) => id === ids[0])?.title}`
           }
           pinColor={colors.gold}
-          onPress={() => setSelectedIds(ids)}
+          onPress={() => {
+            // Looking at that one now, and Android moves the map to it
+            movedByHand.current = true;
+            setSelectedIds(ids);
+          }}
         />
       )),
     [nearbyOrders],
@@ -366,6 +389,11 @@ export default function MapScreen({ navigation }: Props) {
           </Text>
           {isFetchingOrders && <ActivityIndicator size="small" color={colors.navy} />}
         </View>
+        {isLost && (
+          <View style={[styles.floating, styles.count]}>
+            <Text style={styles.countText}>Location is off: this is where you last were</Text>
+          </View>
+        )}
       </View>
 
       <View style={styles.bottom} pointerEvents="box-none">
@@ -378,7 +406,7 @@ export default function MapScreen({ navigation }: Props) {
           <Ionicons name="locate" size={24} color={colors.navy} />
         </Pressable>
 
-        {!currentLocation && isDenied && (
+        {isDenied && (
           <Button label={canAsk ? 'Allow location' : 'Open Settings'} onPress={() => (canAsk ? tryAgain.current() : Linking.openSettings())} />
         )}
         {!currentLocation && !isDenied && <Button label="Try again" onPress={() => tryAgain.current()} />}

@@ -18,7 +18,7 @@ jest.mock('expo-secure-store', () => {
     deleteItemAsync: async (key: string) => void store.delete(key),
   };
 });
-jest.mock('expo-notifications', () => ({ setNotificationHandler: jest.fn() }));
+jest.mock('expo-notifications', () => ({ setNotificationHandler: jest.fn(), dismissNotificationAsync: async () => undefined }));
 jest.mock('expo-location', () => ({}));
 jest.mock('@stripe/stripe-react-native', () => ({ resetPaymentSheetCustomer: jest.fn(async () => null) }));
 jest.mock('socket.io-client', () => ({ io: jest.fn() }));

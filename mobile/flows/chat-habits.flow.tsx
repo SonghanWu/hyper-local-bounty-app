@@ -174,10 +174,15 @@ test('a link without http is the whole address, not its first half', async () =>
     'bbc.co.uk/news',
     'https://en.wikipedia.org/wiki/Mercury_(planet)',
     'example.com',
+    'https://en.wikipedia.org/wiki/Café',
+    'münchen.de',
+    'bạnhmì.com',
   ];
   await chat(ann, `One ${links.join(' two ')} end`);
   await ben.sees(/^ end$|end$/);
   expect(ben.lines().filter((line) => links.includes(line))).toEqual(links);
+  await chat(ann, 'I am done.See you');
+  await ben.sees('I am done.See you');
   await chat(ann, 'Mail jo.smith@mail.example.com (or example.org/a).');
   await ben.sees(/Mail jo/);
   expect(ben.lines()).toContain('example.org/a');

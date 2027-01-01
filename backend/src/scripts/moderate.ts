@@ -49,9 +49,11 @@ async function main() {
       const { removed, reopened, failed, taken } = await orders.closeGigsOfSuspended(user.id);
       for (const id of removed) console.log(`Gig ${id}: cancelled`);
       for (const id of reopened) console.log(`Gig ${id}: open again, someone else can take it`);
-      for (const { id, title, doneAt, disputedAt, cancelDeclinedAt } of taken) {
+      for (const { id, title, doneAt, disputedAt, cancelDeclinedAt, chargebackAt } of taken) {
         console.log(
-          disputedAt || cancelDeclinedAt
+          chargebackAt
+            ? `Gig ${id} ("${title}") waits for the bank, which is reviewing the payment. Nothing can be decided before.`
+            : disputedAt || cancelDeclinedAt
             ? `Gig ${id} ("${title}") has a dispute. To settle it: ${settleCommand(id)}`
             : doneAt
               ? `Gig ${id} ("${title}") is marked done, and its helper is paid 72 hours after that. To decide now: ${settleCommand(id)}`

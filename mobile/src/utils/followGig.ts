@@ -7,6 +7,10 @@ interface Gig {
   latitude: number | string;
   longitude: number | string;
   doneAt?: string | null;
+  disputedAt?: string | null;
+  cancelRequestedAt?: string | null;
+  cancelDeclinedAt?: string | null;
+  chargebackAt?: string | null;
   requester?: { id: string };
   helper?: { id: string };
 }
@@ -16,7 +20,9 @@ export function followGig(gig: Gig, userId: string, askedAt: number) {
   const isRequester = gig.requester?.id === userId;
   const isHelper = gig.helper?.id === userId;
   // Before someone accepts there is nobody to meet
-  const isOpen = gig.status === 'ACCEPTED' && (isRequester || isHelper) && !gig.doneAt;
+  // or while it waits for an answer, PinGig or the bank: the work is on hold
+  const isOnHold = gig.disputedAt || gig.cancelRequestedAt || gig.cancelDeclinedAt || gig.chargebackAt;
+  const isOpen = gig.status === 'ACCEPTED' && (isRequester || isHelper) && !gig.doneAt && !isOnHold;
   if (!isOpen) return geofencingService.stopMonitoring(gig.id, askedAt);
   geofencingService.startMonitoring(
     gig.id,

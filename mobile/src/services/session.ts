@@ -44,7 +44,7 @@ export async function clearSession({ expired = false } = {}) {
     () => locationService.forgetShared(),
     () => (owner ? unfinishedGig.keepFor(owner) : unfinishedGig.forget()),
     () => unsentMessages.forget(),
-    () => startedPayment.forget(),
+    () => (owner ? startedPayment.keepFor(owner) : startedPayment.forget()),
     () => forgetPayer(),
     // Last: closed before this, the next login can tell whose the rest was
     () => AsyncStorage.removeItem('user'),

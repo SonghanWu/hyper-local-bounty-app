@@ -36,6 +36,10 @@ function warnings(phone: Phone) {
   return bodies;
 }
 
+/** How many of them are in the phone's own list. */
+const inTray = (phone: Phone) =>
+  phone.device.tray.filter((shown) => typeof shown !== 'string' && shown.identifier.startsWith('far:')).length;
+
 async function share(phone: Phone) {
   await phone.tap('Nearby');
   ahead += 30_000;
@@ -75,8 +79,10 @@ test('the helper: nothing within reach, one warning when away, again only five m
   expect(warnings(ben)).toEqual([]);
   await walk(ben, north(spot, 1300), 300);
   expect(warnings(ben)).toHaveLength(1);
+  expect(inTray(ben)).toBe(1);
   await walk(ben, spot, 600);
   expect(warnings(ben)).toEqual([]);
+  expect(inTray(ben)).toBe(0);
 
   // Looking at the gig again is no reason to warn again
   await walk(ben, north(spot, 800), 600);
@@ -112,6 +118,45 @@ test('the helper marks the gig done: the requester, elsewhere in the app, is not
   // Time for the news to reach her phone
   for (let i = 0; i < 25; i++) await ann.rest();
   await walk(ann, north(spot, 2000), 600);
+  expect(warnings(ann)).toEqual([]);
+});
+
+test('asked to cancel: nobody is told to hurry back, or to cancel, while that is open or PinGig decides', async () => {
+  const { spot, ann, ben } = await takenGig();
+  await share(ben);
+  await walk(ben, north(spot, 800));
+  expect([warnings(ben).length, inTray(ben)]).toEqual([1, 1]);
+
+  await openMyGig(ann, 'Fix the gate');
+  await ann.tap('Cancel gig');
+  await ann.answer('Cancel this gig?', 'Cancel gig');
+  await ann.answer('Cancellation requested');
+  // Heard of on whichever screen they are
+  await ben.until(() => inTray(ben) === 0, 'for the warning to go');
+  await walk(ben, north(spot, 900), 600);
+  expect(warnings(ben)).toEqual([]);
+  await openMyGig(ben, 'Fix the gate', 'Helping');
+
+  await ben.tap('Decline');
+  await ben.answer('Decline cancellation?', 'Decline');
+  await walk(ben, north(spot, 1000), 600);
+  expect(warnings(ben)).toEqual([]);
+});
+
+test('the helper drops out: the requester is not warned about a gig nobody is coming to', async () => {
+  const { spot, ann, ben } = await takenGig();
+  await openMyGig(ann, 'Fix the gate');
+  await ann.goHome();
+  await share(ann);
+  await walk(ann, north(spot, 800));
+  expect(warnings(ann)).toHaveLength(1);
+  await walk(ann, spot);
+  await openMyGig(ben, 'Fix the gate', 'Helping');
+  await ben.tap('Cancel gig');
+  await ben.answer('Drop out of this gig?', 'Drop out');
+  await ben.answer('You dropped out');
+  for (let i = 0; i < 10; i++) await ann.rest();
+  await walk(ann, north(spot, 900), 600);
   expect(warnings(ann)).toEqual([]);
 });
 
