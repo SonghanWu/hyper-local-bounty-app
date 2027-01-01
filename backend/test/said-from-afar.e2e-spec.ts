@@ -305,7 +305,9 @@ describe('A payout the bank sends back', () => {
       await returned(ben, id);
       await new Promise((r) => setTimeout(r, 1500));
       await returned(ben, id);
-      await new Promise((r) => setTimeout(r, 1500));
+      for (let i = 0; i < 200 && !mailed(ben).length; i++) await new Promise((r) => setTimeout(r, 50));
+      // Long enough for a second one that was sent at the second news
+      await new Promise((r) => setTimeout(r, 4000));
       expect(mailed(ben)).toHaveLength(1);
     } finally {
       send.mockImplementation(usual);
