@@ -475,6 +475,20 @@ describe('Safety reports', () => {
     expect(mail.text).toContain(ben.id);
   });
 
+  it('a report from the chat, which names the person and the gig, comes with what the two wrote', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    for (let i = 1; i <= 30; i++) await h.say(order, i % 2 ? ann : ben, `Message no. ${i}.`);
+    await h.say(order, ben, 'I know where you live.');
+    const [mail] = await report(ann, { reportedUserId: ben.id, orderId: order.id, reason: ReportReason.HARASSMENT });
+    expect(mail.text).toContain('Reported person: I know where you live.');
+    expect(mail.text).toContain('Reporter: Message no. 3.');
+    expect(mail.text).not.toContain('Message no. 1.');
+    // Somebody who was never in it can't have the team read it
+    const cat = await h.user('Cat');
+    const [other] = await report(cat, { reportedUserId: ben.id, orderId: order.id });
+    expect(other.text).not.toContain('I know where you live.');
+  });
+
   it('a report about a gig says who posted it', async () => {
     const order = await h.paidOrder(ann);
     const [mail] = await report(ben, { orderId: order.id });

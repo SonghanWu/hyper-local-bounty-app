@@ -99,6 +99,26 @@ test('blocked from the chat in the middle of a gig, then unblocked: the talk car
   await ben.sees('Here you go');
 });
 
+test('a chat that was opened while blocked has its field back once the other person writes again', async () => {
+  const [ann, ben] = await neighbours('Ann', 'Ben');
+  await postGig(ann, 'Sweep the steps');
+  await openNearbyGig(ben, 'Sweep the steps');
+  await accept(ben);
+  await openMyGig(ann, 'Sweep the steps');
+  await block(ann, 'Ben');
+  await ben.tap('Chat with Ann');
+  await ben.sees('No message can be sent in this chat.');
+
+  await unblock(ann, 'Ben');
+  await openMyGig(ann, 'Sweep the steps');
+  await ann.tap('Chat with Ben');
+  await chat(ann, 'Here you go');
+  await ben.sees('Here you go');
+  await ben.doesNotSee('No message can be sent in this chat.');
+  await chat(ben, 'Thank you');
+  await ann.sees('Thank you');
+});
+
 test('after the gig: reported and blocked from the wallet, the history stays on both phones', async () => {
   const [ann, ben] = await neighbours('Ann', 'Ben');
   await postGig(ann, 'Shovel snow');

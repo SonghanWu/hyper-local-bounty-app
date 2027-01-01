@@ -38,7 +38,7 @@ const ZH_TERMS = [
 
 /** Everyday phrases that contain a blocked term: "a big hassle", "get documents", "spotless". */
 const HARMLESS_PHRASES = [
-  /大麻[烦袋绳花将雀]|办证明|(?<=[a-z\d])\s*k\s*粉|k\s*粉丝|办证件|枪手队/,
+  /大麻[烦袋绳花将雀]|办证明|(?<=[a-z\d])\s*k\s*粉|k\s*粉丝|办证(?=件|大厅|中心|窗口|处)|枪手队/,
   // The term starts inside another word: "disinfectant", "sick note", "test of time"
   /(?<=[消病])毒品|(?<=[放请病休产事婚寒暑])假证明|(?<=交)代考|现代考|古代考|时代考验|代考古|(?<=[支救])援交/,
   /(?<=[颜肤气脸角景特])色情|色情(?=人节|侣|歌|绪)|性服务(?=[员生器])|小姐服务(?=[很真也挺]|非常|态度|周到)|(?<![一二两三四五几每这整\d])个性服务|(?<=一次|弹|稳定)性服务|(?<=[水胶喷钉焊])枪(?:手|支架)/,

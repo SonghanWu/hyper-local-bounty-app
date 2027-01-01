@@ -108,6 +108,12 @@ it('says what happens to the money when cancelled while the payment is confirmin
   (isConfirming as jest.Mock).mockReturnValue(false);
 });
 
+it.each(['ann', 'ben'] as const)('past the 72 hours %s is not given a deadline that is over', async (who) => {
+  await open(who, { doneAt: new Date(Date.now() - 73 * 3600 * 1000).toISOString() });
+  expect(screen.getByText(/paid automatically/)).toBeTruthy();
+  expect(screen.queryByText(/ by .+ or the helper|respond by/)).toBeNull();
+});
+
 describe('Buttons shown', () => {
   const REQUEST = { cancelRequestedAt: NOW };
   const DECLINED = { cancelRequestedAt: NOW, cancelDeclinedAt: NOW };

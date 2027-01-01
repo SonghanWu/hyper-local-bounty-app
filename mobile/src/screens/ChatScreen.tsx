@@ -340,6 +340,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
           if (message.senderId !== currentUser.id) {
             setOtherUser({ id: message.senderId, name: message.senderName });
             writeTo(message.senderId);
+            // They could write, so it is open again, e.g. after an unblock
+            setClosedWhy(null);
             // It appears at the far end from the field, where nobody listening would know
             if (canBeHeard()) {
               heard.add(message.id);
