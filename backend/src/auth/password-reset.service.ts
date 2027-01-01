@@ -106,7 +106,9 @@ export class PasswordResetService {
             passwordResetAttempts: user.passwordResetAttempts,
           },
         );
-      });
+      })
+      // Nobody waits for this: unheard, it would end the whole server
+      .catch((error) => this.logger.error(`Could not take back the reset code of user ${user.id}: ${error.message}`));
     return this.exposeCodes ? { devCode: code } : {};
   }
 

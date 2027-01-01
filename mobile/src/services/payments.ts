@@ -133,6 +133,10 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean, 
     passOnReturnLinks();
 
     await inFront();
+    await ifStillOn(login, undefined);
+    if (paidHere.has(orderId)) return 'paid meanwhile';
+    // Not even prepared then: Stripe has one sheet, and the next gig's may be up
+    if ((await formSheet.isInTheWay()) || !isStillThere()) return 'canceled';
     const init = await initPaymentSheet({
       merchantDisplayName: 'PinGig',
       customerId: data.customerId,

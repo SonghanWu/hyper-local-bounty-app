@@ -130,9 +130,15 @@ export class UsersService {
     return stampsFor(gigs, userId);
   }
 
-  /** Someone logged out on this phone: it gets nobody's notifications. */
+  /**
+   * Someone logged out on this phone: it gets nobody's notifications. Without those, where
+   * they were is of no use, and they may have switched alerts off while there was no connection.
+   */
   async forgetPushToken(expoPushToken: string): Promise<void> {
-    await this.usersRepository.update({ expoPushToken }, { expoPushToken: null });
+    await this.usersRepository.update(
+      { expoPushToken },
+      { expoPushToken: null, lastLatitude: null, lastLongitude: null, lastLocationUpdatedAt: null },
+    );
   }
 
   /** `login` is the account as the caller's login was checked against it. */

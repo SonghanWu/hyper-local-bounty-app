@@ -136,6 +136,32 @@ test('"Pay", then back and reading another gig: no card sheet comes up over it',
   expect(ann.device.sheetsShown).toBe(sheets);
 });
 
+test('"Pay" is slow, so back and paying another gig: that one hears how its sheet ended', async () => {
+  const ann = await newcomer(phoneFor('Ann', server));
+  ann.device.card = 'cancel';
+  for (const title of ['Fix the gate', 'Feed the cat']) {
+    await fillInGig(ann, title);
+    await ann.answer('Payment needed');
+  }
+  await openMyGig(ann, 'Fix the gate');
+  const release = await tapAndHold(ann, /payment-sheet$/, () => ann.tap(/^Pay /));
+  await ann.goBack();
+  await openMyGig(ann, 'Feed the cat');
+  ann.device.card = 'wait';
+  const sheets = ann.device.sheetsShown;
+  await ann.tap(/^Pay /);
+  for (let i = 0; i < 20 && ann.device.sheetsShown === sheets; i++) await ann.rest();
+  release();
+  await awhile(ann);
+
+  expect(ann.device.closeSheet).toBeDefined();
+  ann.device.closeSheet!();
+  ann.device.card = 'pay';
+  await ann.tap(/^Pay /);
+  await ann.answer('Payment received');
+  await ann.sees('Feed the cat');
+});
+
 test('"Pay" seems stuck, so back, in again and pay: the card is asked for once', async () => {
   const ann = await newcomer(phoneFor('Ann', server));
   ann.device.card = 'cancel';

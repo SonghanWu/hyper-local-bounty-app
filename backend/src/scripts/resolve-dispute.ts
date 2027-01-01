@@ -30,6 +30,9 @@ main().then(
   () => process.exit(0),
   (error) => {
     console.error(error.message);
+    if (/already paid for this gig/.test(error.message)) {
+      console.error('The payment to the helper reached Stripe before. Run it again with "payout": that records it and sends nothing twice.');
+    }
     process.exit(1);
   },
 );

@@ -146,6 +146,25 @@ test('a link followed by punctuation is only the link', async () => {
   expect(ben.lines().filter((line) => line.startsWith('https://'))).toEqual(['https://example.com/menu']);
 });
 
+test('a door code can be copied, and a screen reader can open what is in a message', async () => {
+  const [ann, ben] = await neighbours('Ann', 'Ben');
+  await talking(ann, ben, 'Pick up keys');
+  const said = 'Code 4482, menu on example.com/menu or ask bob@example.com';
+  await chat(ann, said);
+  await ben.sees(/Code 4482/);
+  const about = `Ann: ${said}`;
+  expect(ben.offers(about)).toEqual(['Open example.com/menu', 'Open bob@example.com', 'Copy or share']);
+  await ben.choose(about, 'Copy or share');
+  expect(ben.device.shared).toEqual([said]);
+  await ben.choose(about, 'Open example.com/menu');
+  await ben.choose(about, 'Open bob@example.com');
+  expect(ben.device.openedLinks.slice(-2)).toEqual(['http://example.com/menu', 'mailto:bob@example.com']);
+
+  ben.device.noBrowser = true;
+  await ben.choose(about, 'Open bob@example.com');
+  await ben.answer('Could not open the link');
+});
+
 test('a link without http is the whole address, not its first half', async () => {
   const [ann, ben] = await neighbours('Ann', 'Ben');
   await talking(ann, ben, 'Meet there');
@@ -267,8 +286,11 @@ test('two long messages that come back together can be shortened and sent one by
     await ben.sees(first);
     await chat(ann, second);
     await ben.sees(second);
-    await expect(ann.type('Type a message', 'm'.repeat(2001))).resolves.toBeUndefined();
-    expect(both()).toHaveLength(2000);
+    // A paste that is too long is not cut off without a word
+    await ann.type('Type a message', 'm'.repeat(2001));
+    await ann.tap('send');
+    expect((await ann.answer('Message not sent')).message).toContain('2000');
+    await ann.until(() => both().length === 2001, 'to still have all of it');
   } finally {
     network.stop();
   }

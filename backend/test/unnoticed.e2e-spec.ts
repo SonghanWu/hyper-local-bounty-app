@@ -1,3 +1,5 @@
+import { randomBytes } from 'crypto';
+import { PasswordResetService } from '../src/auth/password-reset.service';
 import { UsersService } from '../src/users/users.service';
 import { Report, ReportReason } from '../src/safety/report.entity';
 import { UserBlock } from '../src/safety/user-block.entity';
@@ -145,6 +147,28 @@ describe('Passwords and deleted accounts', () => {
     (await h.http('POST', '/auth/forgot-password', { body: { email: user.email } })).body.devResetCode;
   const reset = (user: User, code: string) =>
     h.http('POST', '/auth/reset-password', { body: { email: user.email, code, newPassword: 'N3wPassword' } });
+
+  it('the mail with a reset code fails, and the database right after it: the server lives on', async () => {
+    const user = await h.user('Ann');
+    const service = h.get(PasswordResetService) as any;
+    jest.spyOn(service.mailService, 'send').mockRejectedValue(new Error('Mail is down'));
+    jest.spyOn(service.usersRepository, 'update').mockRejectedValue(new Error('The database is down'));
+    const logged = jest.spyOn(service.logger, 'error').mockImplementation(() => undefined);
+    try {
+      await service.sendCode(user.email, '127.0.0.1');
+      await slowly();
+      // Heard by nobody, it would end the process
+      expect(logged).toHaveBeenCalledWith(expect.stringMatching(/^Could not take back the reset code .*The database is down$/));
+    } finally {
+      jest.restoreAllMocks();
+    }
+  });
+
+  it('a push token far longer than any real one is refused', async () => {
+    const user = await h.user('Ann');
+    const expoPushToken = `ExponentPushToken[${randomBytes(15000).toString('base64url')}]`;
+    expect((await h.http('POST', '/users/push-token', { as: user, body: { expoPushToken } })).status).toBe(400);
+  });
 
   it.each([
     [14, 200],

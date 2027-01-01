@@ -86,6 +86,8 @@ export interface DeviceState {
   /** Android's alerts that haven't reported how they ended. */
   unreported: Dialog[];
   openedLinks: string[];
+  /** Handed to the phone's own share sheet, where Copy is too. */
+  shared: string[];
   /** No app on the phone can open a link, e.g. the browser is switched off. */
   noBrowser: boolean;
   /** Payment sheets shown so far. */
@@ -159,6 +161,7 @@ jest.mock('./device-state', () => ({
     dialogs: [],
     unreported: [],
     openedLinks: [],
+    shared: [],
     noBrowser: false,
     sheetsShown: 0,
     payerKnown: false,
@@ -545,6 +548,8 @@ jest.mock('@stripe/stripe-react-native', () => {
       return null;
     },
     initPaymentSheet: async (options: { paymentIntentClientSecret: string; returnURL?: string }) => {
+      // StripeSdkImpl+PaymentSheet.swift lets go of the sheet that is up, so nobody hears how it ends
+      if (device.os === 'ios') device.closeSheet = undefined;
       returnURL = options.returnURL;
       clientSecret = options.paymentIntentClientSecret;
       return {};
@@ -555,7 +560,10 @@ jest.mock('@stripe/stripe-react-native', () => {
       device.payerKnown = true;
       if (device.card === 'wait') {
         return new Promise((resolve) => {
-          device.closeSheet = () => resolve({ error: { code: 'Canceled', message: 'Canceled' } });
+          device.closeSheet = () => {
+            device.closeSheet = undefined;
+            resolve({ error: { code: 'Canceled', message: 'Canceled' } });
+          };
         });
       }
       if (device.card === 'cancel') return { error: { code: 'Canceled', message: 'Canceled' } };

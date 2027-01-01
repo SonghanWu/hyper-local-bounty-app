@@ -1249,7 +1249,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           `Stripe refused to move money for order ${order.id}`,
           `PinGig heard "${kind}" for "${order.title}" ($${order.rewardAmount}), but could not act on it: ${error.message}\n\n${
             issue.kind === 'chargeback_won' ? 'The helper has not been paid again yet. ' : ''
-          }Stripe repeats the event for a few days, and PinGig tries again each time. If that does not help, settle it in the Stripe dashboard.\n\nStripe payment: ${issue.paymentIntentId}`,
+          }Stripe repeats the event for a few days, and PinGig tries again each time. ${
+            issue.kind === 'chargeback_won'
+              ? 'Do not send them the money by hand meanwhile: PinGig does not see such a transfer and would pay again. If it still fails after that,'
+              : 'If that does not help,'
+          } settle it in the Stripe dashboard.\n\nStripe payment: ${issue.paymentIntentId}`,
         );
       }
       throw error;
@@ -1305,7 +1309,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         tell(order.helperId, 'COMPLETED', `"${order.title}" was confirmed and you were paid.`);
         tell(order.requesterId, 'COMPLETED', `"${order.title}" is completed and your helper was paid. Your bank is now reviewing the payment. Questions: team@pin-gig.com.`);
       }
-      const close = (message: string) => {
+      const close = (message: string, toHelper = message) => {
         order.paymentStatus = OrderPaymentStatus.REFUNDED;
         if (!open) {
           // Taken down for a chargeback that the bank then decided for us
@@ -1317,7 +1321,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         }
         order.status = OrderStatus.CANCELLED;
         tell(order.requesterId, 'CANCELLED', message);
-        tell(order.helperId, 'CANCELLED', message);
+        tell(order.helperId, 'CANCELLED', toHelper);
       };
 
       // Stripe can repeat events and send them out of order
@@ -1557,10 +1561,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
                 : `The chargeback over ${partOf} was lost after the helper was paid. PinGig bears the loss.`;
           }
           if (ours) {
+            const isPart = !!partOf && kept > 0;
+            const why = `"${order.title}" was cancelled because the bank returned ${isPart ? 'part of the payment' : 'the payment'}`;
             close(
-              partOf && kept > 0
-                ? `"${order.title}" was cancelled because the bank returned part of the payment. PinGig will settle the rest. Questions: team@pin-gig.com.`
-                : `"${order.title}" was cancelled because the bank returned the payment`,
+              isPart ? `${why}. PinGig will settle the rest. Questions: team@pin-gig.com.` : why,
+              `${why}. If you already did the work, write to team@pin-gig.com.`,
             );
           }
           if (order.paymentStatus === OrderPaymentStatus.PAID_OUT) {

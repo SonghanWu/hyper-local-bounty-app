@@ -134,7 +134,8 @@ export class UsersController {
     const { expoPushToken } = body;
 
     // Validate token format
-    if (!expoPushToken || !Expo.isExpoPushToken(expoPushToken)) {
+    // Real ones have about 40 characters; the index on them takes 2700 bytes
+    if (!expoPushToken || !Expo.isExpoPushToken(expoPushToken) || expoPushToken.length > 200) {
       throw new BadRequestException('Invalid Expo push token format');
     }
 
