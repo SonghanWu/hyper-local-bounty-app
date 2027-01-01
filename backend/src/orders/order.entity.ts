@@ -142,6 +142,10 @@ export class Order {
   @Column('varchar', { array: true, default: () => "'{}'" })
   openDisputeIds: string[];
 
+  // Who took it and dropped out, so the requester can still block them.
+  @Column('varchar', { array: true, default: () => "'{}'" })
+  pastHelperIds: string[];
+
   // The bank gave the requester the money back after a chargeback.
   @Column({ type: 'timestamp', nullable: true })
   bankReturnedAt: Date | null;
@@ -197,7 +201,7 @@ export class Order {
 
   // Runs whenever an order is sent to the app
   toJSON() {
-    const { closedDisputeIds, openDisputeIds, bankReturnedAt, unsentTeamMail, aiClaimedAt, aiRuling, agentKeyId, ...rest } = this;
+    const { closedDisputeIds, pastHelperIds, openDisputeIds, bankReturnedAt, unsentTeamMail, aiClaimedAt, aiRuling, agentKeyId, ...rest } = this;
     return { ...rest, postedByAgent: !!agentKeyId };
   }
 }

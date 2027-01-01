@@ -213,6 +213,18 @@ describe('Blocks and reports over a gig’s life', () => {
     expect((await h.http('POST', '/reports', { as: ann, body: { reportedUserId: ben.id, reason: 'SAFETY' } })).status).toBe(201);
   });
 
+  it('a helper who took it, said nothing and dropped out can be blocked too, and then stays away', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    await h.set(order.id, place);
+    expect((await h.http('POST', `/orders/${order.id}/cancel`, { as: ben })).status).toBe(201);
+    const mine = (await h.http('GET', `/orders/${order.id}`, { as: ann })).body.order;
+    expect(mine.earlierHelpers).toEqual([{ id: ben.id, name: 'Ben' }]);
+    expect(mine.pastHelperIds).toBeUndefined();
+    expect((await block(ann, ben)).status).toBe(200);
+    expect((await h.http('POST', `/orders/${order.id}/accept`, { as: ben })).status).toBe(400);
+    expect(await reach(ben, order.id)).toEqual({ listed: false, opened: false });
+  });
+
   it('after completion, a block keeps the history and stops new gigs and pushes, also after one deletes their account', async () => {
     const order = await h.completedOrder(ann, ben);
     const notifications = h.get(NotificationsService);

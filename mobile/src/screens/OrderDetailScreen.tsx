@@ -84,6 +84,8 @@ const hoursAfter = (since: string | null | undefined, hours: number) =>
   formatTimestamp(new Date(new Date(since!).getTime() + hours * HOUR_MS).toISOString());
 const ABOUT_WHERE = 'Shows about where it is. You get the exact place when you accept.';
 
+const CANT_CANCEL_YET = "The requester's bank is reviewing this payment, so the gig can't be cancelled until it decides.";
+
 export default function OrderDetailScreen({ navigation, route }: Props) {
   const { orderId } = route.params;
   const insets = useSafeAreaInsets();
@@ -280,12 +282,14 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
 
   const handleCompleteOrder = async () => {
     if (!order) return;
+    // The server would only refuse
+    if (order.chargebackAt) {
+      return tell('Payment on hold', "Your bank is reviewing this payment, so the reward can't be released until it decides.");
+    }
 
     Alert.alert(
       'Is the work done?',
-      order.chargebackAt
-        ? "Your bank is reviewing this payment, so the reward can't be released until it decides."
-        : `This releases the reward to your helper.${practice}`,
+      `This releases the reward to your helper.${practice}`,
       [
         { text: 'Cancel', style: 'cancel' },
         {
@@ -321,10 +325,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     const dropsOut = isHelper && order.status === 'ACCEPTED' && !order.disputedAt && !order.cancelRequestedAt;
     const isPaidFor = order.paymentStatus === 'PAID';
     const givesUp = isHelper && order.status === 'ACCEPTED' && !dropsOut;
+    if (givesUp && order.chargebackAt) return tell('Payment on hold', CANT_CANCEL_YET);
     const question = asksHelper && order.chargebackAt
       ? 'Your helper is asked to agree. Your bank is reviewing this payment, so nothing is cancelled or refunded until it decides.'
-      : givesUp && order.chargebackAt
-      ? "The requester's bank is reviewing this payment, so the gig can't be cancelled until it decides."
       : givesUp
       ? 'The requester is refunded and you will not be paid for this gig.'
       : dropsOut
@@ -415,12 +418,11 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
 
   const answerCancelRequest = (answer: 'approve' | 'decline') => {
     const approve = answer === 'approve';
+    if (approve && order?.chargebackAt) return tell('Payment on hold', CANT_CANCEL_YET);
     Alert.alert(
       approve ? 'Agree to cancel?' : 'Decline cancellation?',
       approve
-        ? order?.chargebackAt
-          ? "The requester's bank is reviewing this payment, so the gig can't be cancelled until it decides."
-          : `The requester is refunded and you will not be paid for this gig.${practice}`
+        ? `The requester is refunded and you will not be paid for this gig.${practice}`
         : 'The gig stays open. If you can\'t agree with the requester, PinGig will settle it.',
       [
         { text: 'Back', style: 'cancel' },
@@ -539,7 +541,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       title: 'Payment on hold',
       body: isRequester
         ? "Your bank is reviewing this payment, so it can't be paid out or refunded yet. Questions: team@pin-gig.com."
-        : "The requester's bank is reviewing this payment, so it can't be paid out or refunded yet. Please pause the work. Questions: team@pin-gig.com.",
+        : `The requester's bank is reviewing this payment, so it can't be paid out or refunded yet. ${order.doneAt ? '' : 'Please pause the work. '}Questions: team@pin-gig.com.`,
       urgent: true,
     });
   }

@@ -34,8 +34,9 @@ test('a problem reported during the review: no release, and no 24 hours', async 
   await ben.answer('Work finished?', 'Mark as done');
   await ann.answer('Gig updated');
   await review(ann, ben, 'dp_review_1');
+  expect(ben.reads(/pause the work/)).toBe(false); // there is none left
 
-  const confirm = await question(ann, "Confirm it's done", 'Is the work done?', 'Cancel');
+  const confirm = await question(ann, "Confirm it's done", 'Payment on hold', 'OK');
   expect(confirm).not.toMatch(/releases the reward/);
   expect(confirm).toMatch(/Your bank/);
 
