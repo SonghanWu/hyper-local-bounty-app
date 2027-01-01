@@ -108,7 +108,7 @@ export class UsersService {
   async getStamps(userId: string) {
     const finished = { status: OrderStatus.COMPLETED };
     const orders = await this.dataSource.getRepository(Order).find({
-      select: ['id', 'requesterId', 'helperId', 'createdAt', 'acceptedAt', 'completedAt', 'updatedAt'],
+      select: ['id', 'requesterId', 'helperId', 'createdAt', 'paidAt', 'acceptedAt', 'completedAt', 'updatedAt'],
       where: [
         { ...finished, requesterId: userId },
         { ...finished, helperId: userId },

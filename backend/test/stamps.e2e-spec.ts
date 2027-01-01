@@ -1,3 +1,4 @@
+import { Order } from '../src/orders/order.entity';
 import { User } from '../src/users/user.entity';
 import { Harness } from './harness';
 
@@ -34,6 +35,16 @@ it('comes with a finished gig and not before', async () => {
   expect(await earned(ben)).toEqual(['first-favor', 'quick-start']);
   expect(await earned(ann)).toEqual(['first-ask']);
   expect((await stampsOf(ben))[0].orderId).toBe(order.id);
+});
+
+it('a gig paid an hour after it was written counts as posted when helpers could see it', async () => {
+  const quick = await h.paidOrder(ann);
+  const orders = h.db.getRepository(Order);
+  await orders.update(quick.id, { createdAt: new Date(Date.now() - 3600_000) });
+  await h.orders.acceptOrder(quick.id, ben.id);
+  await h.orders.completeOrder(quick.id, ann.id);
+  expect(await earned(ben)).toContain('quick-start');
+  expect((await h.http('GET', `/orders/${quick.id}`, { as: ann })).body.order).not.toHaveProperty('paidAt');
 });
 
 it('gives nothing for a cancelled gig', async () => {
