@@ -74,6 +74,11 @@ export class ServerTrouble {
     this.restarting = false;
   }
 
+  /** Nothing more goes wrong. */
+  calm() {
+    this.faults = [];
+  }
+
   stop() {
     for (const link of this.links) link.destroy();
     this.server.close();
