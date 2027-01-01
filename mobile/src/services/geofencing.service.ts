@@ -1,8 +1,7 @@
 import * as Notifications from 'expo-notifications';
-import { ensureNotificationChannel } from './notification.service';
+import notificationService, { ensureNotificationChannel } from './notification.service';
 import { distanceBetween } from '../utils/distance';
 import { dropAlerts, keyedAlert } from '../utils/alerts';
-import notificationService from './notification.service';
 
 export interface GeofenceSettings {
   enabled: boolean;

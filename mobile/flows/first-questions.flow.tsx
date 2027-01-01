@@ -42,6 +42,13 @@ test('asked once for each, and called turned off only once refused', async () =>
   await ada.sees('Alerts for new gigs');
   await ada.rest();
   expect(ada.device.questions).toEqual(android ? ['notifications'] : []);
-  if (android) await ada.doesNotSee(OFF);
-  else await ada.sees(OFF);
+  if (!android) return ada.sees(OFF);
+  await ada.doesNotSee(OFF);
+
+  // Turned off in Settings: Android could ask again, but the answer was no
+  Object.assign(ada.device, { notificationsAllowed: false, notificationsAsked: 'once' });
+  ada.device.appState('background');
+  ada.device.appState('active');
+  await ada.sees(OFF);
+  expect(ada.device.dialogs).toEqual([]);
 });

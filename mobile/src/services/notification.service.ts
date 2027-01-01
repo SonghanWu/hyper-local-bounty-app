@@ -44,8 +44,8 @@ const REGISTERED = 'push_token';
 /** The same after logging out, until the server has heard of it. */
 const LOGGED_OUT = 'push_token_logged_out';
 const RETRY_MS = 15000;
-/** They were asked and did not allow it. */
-const DECLINED = 'notifications_declined';
+/** They have been asked, whatever they said. */
+const ASKED = 'notifications_asked';
 
 class NotificationService {
   private expoPushToken: string | null = null;
@@ -60,13 +60,15 @@ class NotificationService {
 
   /** The one question of this run of the app. */
   private question?: Promise<boolean>;
+  private isAsking = false;
 
   /** Whether this person has refused notifications. Not while they still have to be asked. */
   async isRefused(): Promise<boolean> {
     try {
       const { status, canAskAgain } = await Notifications.getPermissionsAsync();
       // Android says 'denied' before it has ever asked, too
-      return status === 'denied' && (!canAskAgain || !!(await AsyncStorage.getItem(DECLINED)));
+      if (status !== 'denied' || this.isAsking) return false;
+      return !canAskAgain || !!(await AsyncStorage.getItem(ASKED));
     } catch {
       return false;
     }
@@ -77,12 +79,22 @@ class NotificationService {
    * would show a second question right after a refusal, which is its last one.
    */
   async askToAllow(): Promise<boolean> {
-    if ((await Notifications.getPermissionsAsync()).status === 'granted') return true;
-    this.question ??= Notifications.requestPermissionsAsync().then(async ({ status }) => {
-      if (status !== 'granted') await AsyncStorage.setItem(DECLINED, '1').catch(() => undefined);
+    const isAllowed = (await Notifications.getPermissionsAsync()).status === 'granted';
+    if (!isAllowed) return (this.question ??= this.ask());
+    // Turned off in Settings later, it counts as refused
+    await AsyncStorage.setItem(ASKED, '1').catch(() => undefined);
+    return true;
+  }
+
+  private async ask(): Promise<boolean> {
+    this.isAsking = true;
+    try {
+      const { status } = await Notifications.requestPermissionsAsync();
+      await AsyncStorage.setItem(ASKED, '1').catch(() => undefined);
       return status === 'granted';
-    });
-    return this.question;
+    } finally {
+      this.isAsking = false;
+    }
   }
 
   /**
