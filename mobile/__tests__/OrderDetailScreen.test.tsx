@@ -134,7 +134,8 @@ describe('Buttons shown', () => {
     ['helper, work done', 'ben', DONE, ['Cancel gig', /^Chat with/]],
     ['requester, problem reported', 'ann', DISPUTED, ["Confirm it's done", /^Chat with/]],
     ['requester, completed', 'ann', { status: 'COMPLETED', paymentStatus: 'PAID_OUT' }, [/^Chat with/]],
-    ['requester, unpaid kind, cancelled', 'ann', { status: 'CANCELLED', paymentStatus: 'NOT_REQUIRED' }, ['Edit and reopen']],
+    ['requester, practice gig, cancelled', 'ann', { status: 'CANCELLED', paymentStatus: 'NOT_REQUIRED', isDemo: true }, ['Edit and reopen']],
+    ['requester, from before card payments, cancelled', 'ann', { status: 'CANCELLED', paymentStatus: 'NOT_REQUIRED' }, []],
     ['requester, unpaid kind, taken down', 'ann', { status: 'CANCELLED', paymentStatus: 'NOT_REQUIRED', removedAt: NOW }, []],
     ['requester, cancelled and refunded', 'ann', { status: 'CANCELLED', paymentStatus: 'REFUNDED' }, []],
   ])('%s', async (_, as, changes, expected) => {
