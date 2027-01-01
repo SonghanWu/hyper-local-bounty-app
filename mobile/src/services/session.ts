@@ -38,6 +38,7 @@ export async function clearSession({ expired = false } = {}) {
     () => authApi.logout(),
     () => notificationService.forgetThisPhone(),
     () => (owner ? locationService.keepChoiceFor(owner) : locationService.forgetChoice()),
+    () => locationService.forgetShared(),
     () => (owner ? unfinishedGig.keepFor(owner) : unfinishedGig.forget()),
     () => unsentMessages.forget(),
     // Last: closed before this, the next login can tell whose the rest was

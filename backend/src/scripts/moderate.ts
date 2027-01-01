@@ -17,8 +17,8 @@ import { startForScript } from './start';
 const ACTIONS = ['remove-gig', 'suspend', 'unsuspend', 'delete-account'];
 
 async function main() {
-  const [action, target] = process.argv.slice(2);
-  if (!ACTIONS.includes(action) || !target || (action === 'remove-gig' && !isUUID(target))) {
+  const [action, target, ...more] = process.argv.slice(2);
+  if (more.length || !ACTIONS.includes(action) || !target || (action === 'remove-gig' && !isUUID(target))) {
     throw new Error('Usage: moderate remove-gig <orderId> | suspend|unsuspend|delete-account <userId|email>');
   }
   const app = await startForScript();

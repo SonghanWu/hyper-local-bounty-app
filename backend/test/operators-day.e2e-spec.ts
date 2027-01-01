@@ -80,7 +80,7 @@ function script(args: string[]): Promise<{ code: number | null; out: string }> {
 
 /** Runs what a team mail says to type. */
 async function doWhatTheMailSays(text: string, outcome: 'refund' | 'payout') {
-  const command = text.match(/node dist\/scripts\/resolve-dispute\.js (\S+) refund\|payout/);
+  const command = text.match(/node dist\/scripts\/resolve-dispute\.js (\S+) refund$/m);
   expect(command).not.toBeNull();
   return script([command![1], outcome]);
 }

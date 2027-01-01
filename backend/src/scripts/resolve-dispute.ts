@@ -13,8 +13,8 @@ import { OrdersService } from '../orders/orders.service';
 import { startForScript } from './start';
 
 async function main() {
-  const [orderId, outcome] = process.argv.slice(2);
-  if (!isUUID(orderId) || (outcome !== 'refund' && outcome !== 'payout')) {
+  const [orderId, outcome, ...more] = process.argv.slice(2);
+  if (more.length || !isUUID(orderId) || (outcome !== 'refund' && outcome !== 'payout')) {
     throw new Error('Usage: resolve-dispute <orderId> <refund|payout>');
   }
   const app = await startForScript();

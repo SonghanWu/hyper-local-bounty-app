@@ -148,7 +148,7 @@ export default function HomeScreen({ navigation }: Props) {
 
   /** Location was taken away in Settings. */
   const forgetPosition = () => {
-    locationService.forgetPosition();
+    locationService.forgetOwnPosition();
     setIsTracking(false);
   };
 

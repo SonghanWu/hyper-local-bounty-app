@@ -21,6 +21,8 @@ const RECENT_MS = 60 * 60 * 1000;
 
 /** Kept on the phone once this person has switched sharing off: '1', or their id while nobody is logged in. */
 const SWITCHED_OFF = 'location_sharing_off';
+/** This phone has told the server where it was. */
+const SHARED = 'location_shared';
 
 /** A phone that lies still reports no positions, but its owner is still there. */
 const STILL_HERE_MS = 10 * 60 * 1000;
@@ -61,9 +63,11 @@ class LocationService {
   private nextReport?: ReturnType<typeof setTimeout>;
   /** Switched off by hand: the server has to forget the last position too, as soon as it can be reached. */
   private readonly takeBack = async () => {
-    if (await websocketService.stopSharing()) websocketService.off('connect', this.takeBack);
+    if (!(await websocketService.stopSharing())) return;
+    websocketService.off('connect', this.takeBack);
+    await this.forgetShared().catch(() => undefined);
   };
-  /** The server forgets where a phone is when its connection drops. */
+  /** Anything that changed while there was no connection. */
   private readonly handleConnect = () => void this.report();
 
   /**
@@ -269,6 +273,11 @@ class LocationService {
     this.nextReport = setTimeout(() => this.report(), ms);
   }
 
+  private async tell({ latitude, longitude }: Pick<UserLocation, 'latitude' | 'longitude'>) {
+    await AsyncStorage.setItem(SHARED, '1').catch(() => undefined);
+    return websocketService.updateLocation(latitude, longitude);
+  }
+
   /** Tell the server where the phone is. */
   private async report() {
     clearTimeout(this.nextReport);
@@ -278,7 +287,7 @@ class LocationService {
     // Before the answer, or on a slow connection every step would be reported at once
     const before = this.lastUpdateTime;
     this.lastUpdateTime = now;
-    const success = await websocketService.updateLocation(latest.latitude, latest.longitude);
+    const success = await this.tell(latest);
     if (!success && this.lastUpdateTime === now) this.lastUpdateTime = before;
     // Switched off or on again meanwhile, or a newer position is waiting already
     if (!this.isTracking || this.watchSubscription !== watchSubscription || this.latest !== latest) return;
@@ -322,12 +331,24 @@ class LocationService {
     await this.takeBack();
   }
 
+  /**
+   * Location isn't allowed here. Only a phone that has said where it was takes
+   * that back: on a tablet that never did, the position is the other phone's.
+   */
+  async forgetOwnPosition() {
+    if (await AsyncStorage.getItem(SHARED).catch(() => '1')) await this.forgetPosition();
+  }
+
+  forgetShared() {
+    return AsyncStorage.removeItem(SHARED);
+  }
+
   /** Opening the app tells the server where to look for gigs for them, unless they have switched that off. */
   async reportOnce({ latitude, longitude }: UserLocation) {
     // Without a connection there is nobody to tell: reportLatest does once it is up
     if (!websocketService.getConnectionStatus() || (await this.isSwitchedOff())) return;
     websocketService.off('connect', this.takeBack);
-    await websocketService.updateLocation(latitude, longitude);
+    await this.tell({ latitude, longitude });
   }
 
   /** The same on a new connection. False if there is no exact position that still says where they are. */

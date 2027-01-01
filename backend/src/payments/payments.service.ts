@@ -61,6 +61,12 @@ export class HelperCannotBePaid extends BadRequestException {
 const CHARGEBACK_HOLD =
   "The requester's bank is reviewing this payment, so it is on hold. Contact team@pin-gig.com if you need help.";
 
+/** 'prevented' is refunded by a rule of ours, or blocked by the card network, and then nothing was taken. */
+const isBlocked = (dispute: any) =>
+  dispute.status === 'prevented' && dispute.payment_method_details?.card?.case_type === 'block';
+const bankHasIt = (dispute: any) =>
+  dispute.status === 'lost' || (dispute.status === 'prevented' && !isBlocked(dispute));
+
 /** Whether they may take paid gigs: money we can't send them would be stuck, even with payouts on. */
 const canBePaid = (status: { payoutsEnabled: boolean; transfersOff?: boolean }) =>
   status.payoutsEnabled && !status.transfersOff;
@@ -686,11 +692,12 @@ export class PaymentsService implements OnModuleInit {
       case 'charge.dispute.created':
         await this.reportIssue('chargeback_opened', event.data.object);
         // Some cannot be answered and open as already decided
-        if ((event.data.object as any).status === 'lost') await this.reportIssue('chargeback_lost', event.data.object);
+        if (bankHasIt(event.data.object)) await this.reportIssue('chargeback_lost', event.data.object);
+        if (isBlocked(event.data.object)) await this.reportIssue('chargeback_won', event.data.object);
         break;
       case 'charge.dispute.closed': {
-        // 'won', 'lost', or 'warning_closed' for an inquiry that went nowhere
-        const lost = (event.data.object as any).status === 'lost';
+        // 'won', 'lost', 'prevented', or 'warning_closed' for an inquiry that went nowhere
+        const lost = bankHasIt(event.data.object);
         await this.reportIssue(lost ? 'chargeback_lost' : 'chargeback_won', event.data.object);
         break;
       }
