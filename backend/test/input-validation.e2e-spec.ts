@@ -386,9 +386,9 @@ describe('Reports', () => {
   });
   it('a password whose only capital is Ü or Ñ has one', async () => {
     for (const password of ['Über2024x', 'Ñandú2024'])
-      expect((await h.http('POST', '/auth/register', { body: { email: email(), password, name: 'Eve' } })).status).toBe(201);
+      expect((await h.http('POST', '/auth/register', { body: { email: `${randomUUID()}@test.com`, password, name: 'Eve' } })).status).toBe(201);
     for (const password of ['über2024x', 'ÜBER2024X', 'Übermorgen'])
-      expect((await h.http('POST', '/auth/register', { body: { email: email(), password, name: 'Eve' } })).status).toBe(400);
+      expect((await h.http('POST', '/auth/register', { body: { email: `${randomUUID()}@test.com`, password, name: 'Eve' } })).status).toBe(400);
   });
 
   it('needs a subject, and not yourself', async () => {

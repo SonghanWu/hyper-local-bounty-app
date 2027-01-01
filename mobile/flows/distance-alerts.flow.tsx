@@ -217,10 +217,10 @@ test('a phone that lay unread: one warning, the newest on Android, and none once
   const unread = () => ben.news().filter((d) => d.title === TITLE).map((d) => d.message!.split(' away')[0]);
   await walk(ben, north(spot, 800), 360);
   await walk(ben, north(spot, 900), 360);
-  expect(unread()).toEqual([ben.device.os === 'android' ? 'You are 900m' : 'You are 800m']);
+  expect(unread()).toEqual([ben.device.os === 'android' ? 'You are 900 m' : 'You are 800 m']);
   await ben.answer(TITLE);
   await walk(ben, north(spot, 950), 360);
-  expect(unread()).toEqual(['You are 950m']);
+  expect(unread()).toEqual(['You are 950 m']);
 });
 
 test('a warning still waiting behind another alert goes when they are back, or the gig is theirs no more', async () => {
