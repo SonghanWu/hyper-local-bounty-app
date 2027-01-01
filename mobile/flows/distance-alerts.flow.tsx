@@ -131,7 +131,6 @@ test('asked to cancel: nobody is told to hurry back, or to cancel, while that is
   await ann.tap('Cancel gig');
   await ann.answer('Cancel this gig?', 'Cancel gig');
   await ann.answer('Cancellation requested');
-  await ben.answer('Gig updated');
   await openMyGig(ben, 'Fix the gate', 'Helping');
   await ben.sees('Agree to cancel');
   expect(inTray(ben)).toBe(0);

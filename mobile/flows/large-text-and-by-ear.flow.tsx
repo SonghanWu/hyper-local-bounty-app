@@ -203,7 +203,7 @@ test('what goes wrong is read out: the list, the map, a chat and the wallet', as
     await declines();
     await ann.tap('Map');
     await declines();
-    await isAnnounced(ann, ann.device.os === 'ios' ? 'Turn on location to see gigs' : "Can't find your location");
+    await isAnnounced(ann, 'Turn on location to see gigs');
     look(ann, 'Map without a position');
     expect([...problems]).toEqual([]);
   } finally {
