@@ -100,7 +100,7 @@ export interface DeviceState {
   /** Where pushes reach this phone. Null is a simulator, which gets none. */
   pushToken: string | null;
   /** What the lock screen shows. */
-  tray: string[];
+  tray: Array<string | { identifier: string; data: object }>;
   /** Who hears of a push that arrives while the app is open. */
   pushListeners: Set<(notification: object) => void>;
   /** Calling these is the phone losing its position for a moment. */
@@ -398,6 +398,14 @@ jest.mock('expo-notifications', () => {
       return { remove: () => void device.pushListeners.delete(listener) };
     },
     dismissAllNotificationsAsync: async () => void (device.tray.length = 0),
+    getPresentedNotificationsAsync: async () =>
+      device.tray.map((shown: any) => ({
+        request: typeof shown === 'string' ? { identifier: shown, content: {} } : { identifier: shown.identifier, content: { data: shown.data } },
+      })),
+    dismissNotificationAsync: async (identifier: string) => {
+      const at = device.tray.findIndex((shown: any) => (typeof shown === 'string' ? shown : shown.identifier) === identifier);
+      if (at >= 0) device.tray.splice(at, 1);
+    },
     addNotificationResponseReceivedListener: (onTap: (response: unknown) => void) => {
       device.tapNotification = (what: Tapped) => onTap((device.lastTap = tapOn(what)));
       return { remove: () => undefined };

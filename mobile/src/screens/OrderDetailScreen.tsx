@@ -15,6 +15,7 @@ import { followGig } from '../utils/followGig';
 import { showSafetyMenu } from '../utils/safety';
 import websocketService from '../services/websocket.service';
 import geofencingService from '../services/geofencing.service';
+import notificationService from '../services/notification.service';
 import { formatTimestamp } from '../utils/dateFormatter';
 import { formatMoney } from '../utils/format';
 import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
@@ -124,6 +125,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         setCurrentUserId(userId);
         setOrder(response.data.order);
         loadedId.current = orderId;
+        if (navigation.isFocused() && AppState.currentState !== 'background') notificationService.clearShownAbout(orderId, 'gig');
         // It may have been ended by the other person, or by the 48-hour timeout
         followGig(response.data.order, userId, askedAt);
         // Paid on this phone, and the server will hear of it any moment

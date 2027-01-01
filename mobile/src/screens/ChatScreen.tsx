@@ -21,6 +21,7 @@ import {
 import { uuid } from '../utils/uuid';
 import { useFocusEffect } from '@react-navigation/native';
 import { openChat } from '../services/open-chat';
+import notificationService from '../services/notification.service';
 import { ChatOutbox, Sending, watchSending } from '../services/chat-outbox';
 import { currentLogin } from '../services/login';
 import { isLoginExpired, inWords } from '../utils/showError';
@@ -241,7 +242,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       }
     };
     /** First who is here now, or an answer to a new helper's message would go out as if to the one before. */
-    const catchUp = () => findOther().then(loadHistory);
+    const clearNews = () => void (canBeHeard() && notificationService.clearShownAbout(orderId, 'chat'));
+    const catchUp = () => findOther().then(loadHistory).then(clearNews);
     lookAgain.current = () => void (myId && findOther());
     // The gig may be cancelled, or someone else take over, while this chat is open
     const handleOrderUpdate = (data: any) => {
@@ -274,6 +276,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         setUserId(currentUser.id);
         setUserName(currentUser.name);
         const history = await loadHistory();
+        clearNews();
 
         myId = currentUser.id;
         await findOther();

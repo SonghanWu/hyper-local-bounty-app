@@ -170,6 +170,20 @@ class NotificationService {
     await Notifications.dismissAllNotificationsAsync();
   }
 
+  /** They have seen it in the app: what the phone's list still says of it is no news. */
+  async clearShownAbout(orderId: string, what: 'chat' | 'gig'): Promise<void> {
+    try {
+      const shown = await Notifications.getPresentedNotificationsAsync();
+      const seen = shown.filter(({ request }) => {
+        const data = request.content.data;
+        return data?.orderId === orderId && (data.type === 'CHAT_MESSAGE') === (what === 'chat');
+      });
+      await Promise.all(seen.map(({ request }) => Notifications.dismissNotificationAsync(request.identifier)));
+    } catch (error) {
+      console.warn('Could not clear notifications:', error);
+    }
+  }
+
   /** Works without a login. Offline, it tries again until it gets through or someone logs in. */
   finishForgetting(): Promise<void> {
     return this.inTurn(() => this.tellForget());

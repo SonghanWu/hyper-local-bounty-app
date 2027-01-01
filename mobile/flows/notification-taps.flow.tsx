@@ -99,3 +99,37 @@ test('a block answered after tapping news about another gig leaves that gig open
   const near = await hal.call('get', `/orders/nearby?latitude=${location.latitude}&longitude=${location.longitude}&radius=2000`);
   expect(near.orders.map((gig: { title: string }) => gig.title)).toEqual(['Water the plants']);
 });
+
+test('news that was read in the app leaves the phone\'s list, and nothing else does', async () => {
+  const location = somewhere();
+  const ann = await newcomer(android('Ann'), location);
+  const ben = await newcomer(android('Ben'), location);
+  await postGig(ann, 'Clean the gutters');
+  await openNearbyGig(ben, 'Clean the gutters');
+  await accept(ben);
+  const { id } = (await ann.myGigs())[0];
+  const { tray } = ann.device;
+  const news = (identifier: string, type: string, orderId: string) => tray.push({ identifier, data: { type, orderId } });
+  const listed = () => tray.map((shown) => (shown as { identifier: string }).identifier).join();
+  await ann.goTo('background');
+  news('taken', 'ORDER_ACCEPTED', id);
+  news('hello', 'CHAT_MESSAGE', id);
+  news('are you there', 'CHAT_MESSAGE', id);
+  news('someone else', 'CHAT_MESSAGE', 'another gig');
+  await ann.goTo('active');
+  expect(listed()).toBe('taken,hello,are you there,someone else');
+
+  await openMyGig(ann, 'Clean the gutters');
+  await ann.until(() => listed() === 'hello,are you there,someone else', 'news about the gig to go');
+  await ann.tap('Chat with Ben');
+  await ann.until(() => listed() === 'someone else', 'news about the chat to go');
+
+  // While the chat is in front of the gig, only the chat has been seen
+  await ann.goTo('background');
+  news('one more', 'CHAT_MESSAGE', id);
+  news('done', 'WORK_DONE', id);
+  await ann.goTo('active');
+  await ann.until(() => listed() === 'someone else,done', 'the newest message to go');
+  await ann.rest();
+  expect(listed()).toBe('someone else,done');
+});

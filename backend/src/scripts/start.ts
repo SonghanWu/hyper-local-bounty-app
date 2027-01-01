@@ -2,6 +2,7 @@ import { NestFactory } from '@nestjs/core';
 import { NestExpressApplication } from '@nestjs/platform-express';
 import { AppModule } from '../app.module';
 import { configureApp } from '../app.setup';
+import { RedisService } from '../redis/redis.service';
 
 /** Redis is retried for ever, and whoever typed the command would wait as long. */
 const START_WAIT_MS = 30_000;
@@ -15,6 +16,7 @@ export async function startForScript() {
   const app = await NestFactory.create<NestExpressApplication>(AppModule, { logger: ['error', 'warn'] });
   configureApp(app);
   await app.init();
+  await app.get(RedisService).connected;
   clearTimeout(giveUp);
   return app;
 }

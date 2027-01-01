@@ -272,11 +272,18 @@ jobs:
           aws-region:            ${{ env.AWS_REGION }}
 
       # Deploys queue in the order their tests finish, which can be the wrong one.
-      # Running an old deploy again by hand still works, for going back.
+      # Running an old deploy again by hand still works, for going back. A commit that
+      # never got as far, e.g. because a test failed, has no image yet: that is no going back.
       - name: Stop if something newer is already live
         id: newer
-        if: github.run_attempt == 1
         run: |
+          if [ "$GITHUB_RUN_ATTEMPT" != 1 ]; then
+            FOUND=$(aws ecr describe-images --repository-name "$ECR_REPOSITORY" --image-ids "imageTag=$GITHUB_SHA" 2>&1 || true)
+            case "$FOUND" in
+              *ImageNotFoundException*) ;;
+              *) echo "Deployed before: going back to it on purpose."; exit 0 ;;
+            esac
+          fi
           LIVE_DEF=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" \
             --query 'services[0].taskDefinition' --output text || true)
           LIVE=$(aws ecs describe-task-definition --task-definition "$LIVE_DEF" \
