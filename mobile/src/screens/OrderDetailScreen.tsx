@@ -733,7 +733,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
           loading={isProcessing}
         />
       )}
-      {awaitingConfirmation && isRequester && (
+      {awaitingConfirmation && isRequester && (!isAnswerLate || !!order.chargebackAt) && (
         <Button
           kind="danger"
           label="Report a problem"
@@ -790,6 +790,11 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             <Text accessibilityRole="header" style={[type.title, !largeText && styles.fill]}>{order.title}</Text>
             <Coin amount={order.rewardAmount} size={76} />
           </View>
+          {canPay && helperEarns && payments && (
+            <Text style={[type.small, styles.fee]}>
+              You pay {formatMoney(order.rewardAmount)} now and it is held until the gig is done. The helper receives {helperEarns} after PinGig's {payments.platformFeePercentage}% fee.
+            </Text>
+          )}
           {isPaidOrder && !isRequester && order.status !== 'CANCELLED' && !order.stripeTransferReversalId && helperEarns && payments && (
             <Text style={[type.small, styles.fee]}>
               The helper receives {helperEarns} after PinGig's {payments.platformFeePercentage}% fee.

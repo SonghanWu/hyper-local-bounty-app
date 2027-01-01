@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import * as Location from 'expo-location';
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import websocketService from './websocket.service';
@@ -86,6 +87,12 @@ const toUserLocation = ({ coords, timestamp }: Location.LocationObject): UserLoc
   accuracy: coords.accuracy,
   timestamp,
 });
+
+/** How to turn on the phone's own location switch, which PinGig's page in Settings doesn't have. */
+export const turnOnLocation = () =>
+  Platform.OS === 'ios'
+    ? 'Turn on Location Services in Settings, under Privacy & Security.'
+    : "Turn on your phone's location.";
 
 class LocationService {
   private watchSubscription: { remove: () => void } | null = null;

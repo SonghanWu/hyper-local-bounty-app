@@ -5,7 +5,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useFocusEffect } from '@react-navigation/native';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import { TabNavigation } from '../navigation/types';
-import locationService, { UserLocation } from '../services/location.service';
+import locationService, { turnOnLocation, UserLocation } from '../services/location.service';
 import api from '../services/api';
 import { formatDistance } from '../utils/format';
 import { distanceBetween } from '../utils/distance';
@@ -83,6 +83,7 @@ export default function MapScreen({ navigation }: Props) {
   const [hasLoaded, setHasLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const [isDenied, setIsDenied] = useState(false);
+  const [isOff, setIsOff] = useState(false);
   /** The phone would show its question again. */
   const [canAsk, setCanAsk] = useState(false);
   const [isFetchingOrders, setIsFetchingOrders] = useState(false);
@@ -200,15 +201,21 @@ export default function MapScreen({ navigation }: Props) {
         asked.current = true;
         const hasPermission = await (isFirst || byHand ? locationService.requestPermissions() : locationService.isAllowed());
         const mayAsk = !hasPermission && (await locationService.canAskFirst());
+        const isOff = !hasPermission && !(await locationService.isSwitchedOnHere());
         if (!left) {
-          setIsDenied(!hasPermission);
+          // An iPhone with location off says refused, and PinGig's own settings can't change that
+          setIsOff(isOff);
+          setIsDenied(!hasPermission && !isOff);
           setCanAsk(mayAsk);
         }
         if (hasPermission) {
           await locationService.locate(show, isFirst || byHand);
           if (!left) follow();
         } else if (isFirst) {
-          Alert.alert('Turn on location', 'Enable location access to see nearby gigs on the map.');
+          Alert.alert(
+            'Turn on location',
+            isOff ? `${turnOnLocation()} Then the map shows gigs near you.` : 'Enable location access to see nearby gigs on the map.',
+          );
         }
         setIsLoadingLocation(false);
       };
@@ -260,7 +267,7 @@ export default function MapScreen({ navigation }: Props) {
   );
 
   const trouble = !currentLocation
-    ? isDenied
+    ? isDenied || isOff
       ? 'Turn on location to see gigs'
       : "Can't find your location"
     : failed

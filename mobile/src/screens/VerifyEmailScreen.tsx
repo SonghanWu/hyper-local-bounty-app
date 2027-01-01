@@ -144,7 +144,7 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
         <Text style={[type.body, styles.subtitle]}>
           {codeSent
             ? `We sent a 6-digit code to ${email}. Enter it to start posting and accepting gigs.`
-            : `We couldn't send a code to ${email} just now. Tap "Send a new code" to get one.`}
+            : `We couldn't send a code to ${email} just now. Enter the last one you got if it is less than 15 minutes old, or tap "Send a new code".`}
         </Text>
 
         <Field

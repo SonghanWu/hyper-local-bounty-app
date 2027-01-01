@@ -274,6 +274,8 @@ jest.mock('expo-location', () => {
     return position();
   };
   const locationPermission = () => {
+    // An iPhone with Location Services off answers "denied" to every app (CLLocationManager.authorizationStatus)
+    if (device.os === 'ios' && !device.locationOn) return { status: 'denied', granted: false, canAskAgain: false };
     const { locationAllowed: granted, locationAsked: asked } = device;
     return {
       status: granted ? 'granted' : asked === 'never' ? 'undetermined' : 'denied',
@@ -288,7 +290,7 @@ jest.mock('expo-location', () => {
       // (PermissionsService.kt delegateRequestToActivity has no shortcut). The app is
       // paused and resumed, and hears the answer after 'active'
       // (ReactActivityDelegate.onResume). Capped, so a loop can't hang a test
-      if (device.os === 'ios' || ++device.locationRequests <= 40) await askPermission(device, 'location');
+      if (device.os === 'ios' ? device.locationOn : ++device.locationRequests <= 40) await askPermission(device, 'location');
       return locationPermission();
     },
     getForegroundPermissionsAsync: async () => locationPermission(),
