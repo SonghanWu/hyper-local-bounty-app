@@ -1,4 +1,4 @@
-import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException } from '@nestjs/common';
+import { BadRequestException, ConflictException, ForbiddenException, Injectable, NotFoundException, UnauthorizedException } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { createHash, randomBytes } from 'crypto';
 import { DataSource, EntityManager, IsNull, MoreThan, Not, Repository } from 'typeorm';
@@ -149,11 +149,27 @@ export class AgentsService {
     const order = await this.orders.createOrder(
       agent.userId,
       { ...dto, description: dto.description + AGENT_NOTE },
-      { keyId: agent.id, name: agent.name, assertAllowed: (manager) => this.assertMayDraft(manager, agent.userId) },
+      { keyId: agent.id, name: agent.name, assertAllowed: async (manager) => {
+        // Locked, so that a revoke waits until the draft is saved
+        await this.assertStillAlive(manager, agent, true);
+        await this.assertMayDraft(manager, agent.userId);
+      } },
     );
     // An id that was used before, but not by this agent
     if (order.agentKeyId !== agent.id) throw new ConflictException('This id is already used. Pick another one.');
     return this.describe(order);
+  }
+
+  /** The key was looked at when the call came in, and may have ended since. */
+  private async assertStillAlive(manager: EntityManager, { id, userId }: AgentKey, lock = false): Promise<void> {
+    const key = await manager.findOne(AgentKey, {
+      where: { id, revokedAt: IsNull() },
+      ...(lock && { lock: { mode: 'pessimistic_read' as const } }),
+    });
+    const user = await manager.findOneBy(User, { id: userId });
+    if (!key || !user || !isAlive(Object.assign(key, { user }))) {
+      throw new UnauthorizedException('Unknown or revoked agent key');
+    }
   }
 
   /** Called with the owner's row locked, so several requests at once can't get past the limits. */
@@ -166,7 +182,7 @@ export class AgentsService {
     });
     if (waiting >= MAX_WAITING_DRAFTS) {
       throw new BadRequestException(
-        `${waiting} gigs already wait for the owner's approval. Ask the owner to look at them, or withdraw one.`,
+        `${waiting} gigs already wait for the owner's approval. Ask the owner to look at them, or withdraw one you drafted.`,
       );
     }
     const dayAgo = new Date(Date.now() - 24 * 60 * 60 * 1000);
@@ -236,6 +252,8 @@ export class AgentsService {
           `You sent ${MAX_UNANSWERED_MESSAGES} messages without an answer. The helper is busy: wait until they reply.`,
         );
       }
+      // Not locked: deleting the account would wait for the key while the message waits for the account
+      await this.assertStillAlive(manager, agent);
       await this.chatGateway.post(id, agent.userId, AGENT_PREFIX + message, messageId);
     }));
     return this.getGig(agent, id);
