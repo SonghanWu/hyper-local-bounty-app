@@ -236,6 +236,9 @@ test.each([
   await postGig(ann, 'Carry the piano');
   await openNearbyGig(ben, 'Carry the piano');
   expect(standsStill(ben, /^Accept for/)).toBe(small);
+  // On two lines a label is still in the middle, and doesn't push the icon beside it off the button
+  const label = ben.elements().find((n) => (n.type as unknown) === 'Text' && /^Accept for/.test(textIn(n)))!;
+  expect(StyleSheet.flatten(label.props.style)).toMatchObject({ textAlign: 'center', flexShrink: 1 });
   await accept(ben);
   await ben.tap('Mark as done');
   await ben.answer('Work finished?', 'Mark as done');
@@ -269,6 +272,26 @@ test.each([
     while (node && typeof node.type !== 'string');
     return node;
   };
+  await ben.goHome();
+  await ben.tap('Wallet');
+  const note = await ben.until(() => ben.reads(/^Sent to your bank/), 'for when it is sent').then(
+    () => ben.elements().find((n) => (n.type as unknown) === 'Text' && /^Sent to your bank/.test(textIn(n)))!,
+  );
+  // The button is right below it
+  expect(StyleSheet.flatten(note.props.style).marginBottom).toBe(18);
   const isBeside = box(text('Paid: Carry the piano')) !== box(text(/^−\$/));
   expect(isBeside).toBe(small);
+});
+
+test('with large text, a gig on the list still says in full how far it is and when it was posted', async () => {
+  const location = somewhere();
+  const ann = phoneFor('Ann');
+  const ben = phoneFor('Ben');
+  ben.device.fontScale = 2;
+  await newcomer(ann, location);
+  await newcomer(ben, location);
+  await postGig(ann, 'Carry the cello');
+  for (let i = 0; i < 20 && !ben.reads('Carry the cello'); i++) await ben.pullToRefresh();
+  const meta = ben.elements().find((n) => (n.type as unknown) === 'Text' && /away, posted/.test(textIn(n)))!;
+  expect(meta.props.numberOfLines).toBeUndefined();
 });
