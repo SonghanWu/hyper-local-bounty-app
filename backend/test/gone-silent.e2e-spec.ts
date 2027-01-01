@@ -335,12 +335,13 @@ describe('The network to the database is back', () => {
     await busy(await a.user('Ann'));
     const sweep = () => (a.orders as any).sweep() as Promise<void>;
     pgWay.silence();
-    void sweep();
+    const caught = sweep();
     await pause(500);
     pgWay.heal();
-    await pause(11_000);
-    void sweep(); // the timer's next round
-    await until(async () => (await savedOrder(order.id)).status === OrderStatus.COMPLETED, 8000);
+    // Its parts run one after the other, and each can meet one more dead connection (8 s). The next round is a minute later
+    expect(await within(55_000, caught)).not.toBe('no answer');
+    await within(8000, sweep());
+    expect((await savedOrder(order.id)).status).toBe(OrderStatus.COMPLETED);
   });
 
   it('a gig whose accept was caught half way can be taken by the next helper', async () => {
