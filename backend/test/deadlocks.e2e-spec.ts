@@ -73,7 +73,7 @@ it('the requester writes while the same gig is opened again', async () => {
   const saving = hold(h.db.manager, 'transaction');
   const writing = write(id, requester.id);
   await saving.there;
-  await h.set(id, { status: OrderStatus.CANCELLED, paymentStatus: OrderPaymentStatus.NOT_REQUIRED });
+  await h.set(id, { status: OrderStatus.CANCELLED, paymentStatus: OrderPaymentStatus.NOT_REQUIRED, isDemo: true });
   const lock = hold(h.get(UsersService), 'lockActiveUser');
   const reopening = outcome(h.orders.updateOrder(id, requester.id, { title: 'Again' }));
   await lock.there;

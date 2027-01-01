@@ -197,7 +197,7 @@ it('keeps every old row, loads it for each person, and hides what was hidden', a
 it('an old open or cancelled gig without a card payment is not taken or opened again', async () => {
   const taken = await h.http('POST', `/orders/${gigs.pending}/accept`, { as: as('ben') });
   expect([taken.status, taken.body.message]).toEqual([400, 'This gig has not been paid yet']);
-  const opened = await h.http('PATCH', `/orders/${gigs.cancelled}`, { as: as('ann'), body: { title: 'Again' } });
+  const opened = await h.http('PUT', `/orders/${gigs.cancelled}`, { as: as('ann'), body: { title: 'Again' } });
   expect([opened.status, opened.body.message]).toEqual([400, 'A cancelled gig cannot be opened again. Post a new gig instead.']);
 });
 
