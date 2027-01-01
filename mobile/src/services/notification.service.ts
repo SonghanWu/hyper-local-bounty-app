@@ -15,6 +15,7 @@ Notifications.setNotificationHandler({
   handleNotification: async ({ request }) => {
     const { type, orderId } = request.content.data ?? {};
     const show = type !== 'CHAT_MESSAGE' || orderId !== openChat.orderId;
+    if (!show) openChat.missed?.();
     return {
       shouldShowAlert: show, // Deprecated but kept for backward compatibility
       shouldShowBanner: show, // New way: show notification banner
