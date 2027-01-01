@@ -272,6 +272,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
         }
         data={loaded ? transactions : []}
         keyExtractor={(transaction) => transaction.id}
+        initialNumToRender={20}
         ListHeaderComponent={
           <>
             <Text accessibilityRole="header" style={[type.title, styles.title]}>Wallet</Text>
