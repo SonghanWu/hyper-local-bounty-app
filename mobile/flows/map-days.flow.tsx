@@ -14,12 +14,12 @@ jest.mock('react-native-maps', () => {
   const React = require('react');
   const { Pressable, View } = require('react-native');
   const { device } = require('./support/device-state');
-  const MapView = React.forwardRef(({ children, onPanDrag }: any, ref: any) => {
+  const MapView = React.forwardRef(({ children, onPanDrag, initialRegion }: any, ref: any) => {
     React.useImperativeHandle(ref, () => ({
       animateToRegion: (region: unknown) => (device.regions ??= []).push(region),
     }));
     return (
-      <View testID="map" onPanDrag={onPanDrag}>
+      <View testID="map" {...({ onPanDrag, initialRegion } as object)}>
         {children}
       </View>
     );
@@ -438,6 +438,29 @@ test('a map moved by hand is left where it is; "Show my location" goes to where 
   expect(regions()).toEqual([]);
   await ben.tap('Show my location');
   expect(regions().pop()!.latitude).toBeCloseTo(north(spot, 6000).latitude, 4);
+});
+
+test('choosing a distance shows all of it, and "Show my location" keeps it in view', async () => {
+  const spot = somewhere();
+  const ann = await person('Ann', spot);
+  await gigAt(ann, north(spot, 4000), 'Job at 4 km');
+  const ben = await person('Ben', spot);
+  type Region = Spot & { latitudeDelta: number; longitudeDelta: number };
+  const shown = () => ((ben.device as any).regions as Region[]).at(-1)!;
+  const sees = (region: Region, gig: Spot) => Math.abs(gig.latitude - region.latitude) < region.latitudeDelta / 2;
+  await openMap(ben, counted(0));
+  const first = ben.elements().find((n) => n.props.testID === 'map')!.props.initialRegion as Region;
+  expect(sees(first, north(spot, 1900))).toBe(true);
+
+  await ben.tap('5 km');
+  await ben.sees(counted(1, '5 km'));
+  expect(sees(shown(), north(spot, 4900))).toBe(true);
+  expect(shown().longitudeDelta).toBeGreaterThan(shown().latitudeDelta); // a degree is shorter that way
+  ben.elements().find((n) => n.props.testID === 'map')!.props.onPanDrag();
+  await ben.tap('Show my location');
+  expect(sees(shown(), north(spot, 4900))).toBe(true);
+  await ben.tap('500 m');
+  expect(sees(shown(), north(spot, 4000))).toBe(false);
 });
 
 test('a shorter distance with a far card open: the card goes, and longer brings the pin back', async () => {

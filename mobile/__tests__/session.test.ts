@@ -50,6 +50,12 @@ describe('A login the server no longer accepts', () => {
     expect(await token()).toBeNull();
     expect(expired).toHaveBeenCalledTimes(1);
   });
+  it('is reported too when the phone has no room left to take it away', async () => {
+    jest.spyOn(SecureStore, 'deleteItemAsync').mockRejectedValueOnce(new Error('Could not delete the value'));
+    refuseWith(401);
+    await api.get('/users/me').catch(() => {});
+    expect(expired).toHaveBeenCalledTimes(1);
+  });
   it.each([400, 403, 404, 429, 500, 502, 503])('is kept on %d', async (status) => {
     refuseWith(status);
     await api.get('/users/me').catch(() => {});

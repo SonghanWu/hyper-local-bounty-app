@@ -52,6 +52,12 @@ const SAME_SPOT_METERS = 5;
 /** The map follows a corrected location only when it is visibly off. */
 const RECENTER_METERS = 200;
 
+/** What the map shows: everything within this distance, and at least the streets around. */
+function around({ latitude, longitude }: { latitude: number; longitude: number }, meters: number) {
+  const latitudeDelta = Math.max((2 * meters) / 111_000, 0.02);
+  return { latitude, longitude, latitudeDelta, longitudeDelta: latitudeDelta / Math.cos((latitude * Math.PI) / 180) };
+}
+
 function groupBySpot(orders: NearbyOrder[]) {
   const groups: { spot: { latitude: number; longitude: number }; ids: string[] }[] = [];
   for (const { id, latitude, longitude } of orders) {
@@ -145,12 +151,7 @@ export default function MapScreen({ navigation }: Props) {
     const location = locationRef.current;
     if (location && mapRef.current) {
       mapRef.current.animateToRegion(
-        {
-          latitude: location.latitude,
-          longitude: location.longitude,
-          latitudeDelta: 0.02,
-          longitudeDelta: 0.02,
-        },
+        around(location, radiusRef.current),
         400,
       );
     }
@@ -317,14 +318,7 @@ export default function MapScreen({ navigation }: Props) {
   }
 
   // Accounts for testing the app see each other's gigs from anywhere
-  const initialRegion = currentLocation
-    ? {
-        latitude: currentLocation.latitude,
-        longitude: currentLocation.longitude,
-        latitudeDelta: 0.02,
-        longitudeDelta: 0.02,
-      }
-    : FALLBACK_REGION;
+  const initialRegion = currentLocation ? around(currentLocation, searchRadius) : FALLBACK_REGION;
 
   const selected = nearbyOrders.filter((order) => selectedIds.includes(order.id));
 
@@ -353,6 +347,7 @@ export default function MapScreen({ navigation }: Props) {
             onChange={(value) => {
               setSearchRadius(value);
               radiusRef.current = value;
+              recenter();
               fetchNearbyOrders();
             }}
           />

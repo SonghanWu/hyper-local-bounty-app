@@ -4,6 +4,7 @@ import * as SecureStore from 'expo-secure-store';
 import geofencingService from './geofencing.service';
 import { API_BASE_URL } from '../../config/api.config';
 import { isLoginExpired } from '../utils/showError';
+import { untilReadable } from '../utils/untilReadable';
 import api from './api';
 import { currentLogin } from './login';
 
@@ -45,7 +46,7 @@ class WebSocketService {
   async connect(): Promise<boolean> {
     const login = currentLogin();
     try {
-      const token = await SecureStore.getItemAsync('token');
+      const token = await untilReadable(() => SecureStore.getItemAsync('token'));
 
       if (!token) {
         console.error('❌ No auth token found');

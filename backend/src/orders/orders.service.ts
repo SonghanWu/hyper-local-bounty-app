@@ -748,9 +748,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return answer;
   }
 
-  /** Who wrote to the requester and then dropped out, latest first, so they can still be blocked. */
-  private findEarlierHelpers(order: Order): Promise<Array<{ id: string; name: string }>> {
-    return this.dataSource
+  /**
+   * Who helped before and dropped out, so they can still be blocked: those who wrote,
+   * latest first, as the chat goes on with the first; then those who never did.
+   */
+  private async findEarlierHelpers(order: Order): Promise<Array<{ id: string; name: string }>> {
+    const wrote: Array<{ id: string; name: string }> = await this.dataSource
       .getRepository(ChatMessage)
       .createQueryBuilder('m')
       .innerJoin('m.sender', 'u')
@@ -762,6 +765,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       .groupBy('u.id')
       .orderBy('MAX(m.createdAt)', 'DESC')
       .getRawMany();
+    const silent = order.pastHelperIds.filter((id) => id !== order.helperId && !wrote.some((user) => user.id === id));
+    if (!silent.length) return wrote;
+    const users = await this.dataSource.getRepository(User).find({ where: { id: In(silent), deletedAt: IsNull() }, select: ['id', 'name'] });
+    return [...wrote, ...users.map(({ id, name }) => ({ id, name }))];
   }
 
   async findOrdersByUser(userId: string): Promise<Order[]> {
@@ -1987,6 +1994,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
       if (wasCancelled) {
         order.status = OrderStatus.PENDING;
+        if (order.helperId) order.pastHelperIds = [...new Set([...order.pastHelperIds, order.helperId])];
         order.helperId = null;
         order.acceptedAt = null;
         order.cancelRequestedAt = null;
@@ -2159,6 +2167,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           // Those nearby were told of it once; after a while they no longer look for it
           if (Date.now() - new Date(order.acceptedAt).getTime() > ANNOUNCE_AGAIN_MS) reopened = order;
           order.status = OrderStatus.PENDING;
+          order.pastHelperIds = [...new Set([...order.pastHelperIds, order.helperId])];
           order.helperId = null;
           order.acceptedAt = null;
           order.cancelRequestedAt = null;
@@ -2523,7 +2532,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     await this.mailService.send(
       user.email,
       'News about your PinGig gig',
-      `Hi ${user.name},\n\n${message}\n\n${note}${user.suspendedAt ? 'Questions: team@pin-gig.com.' : 'Open the PinGig app and go to My gigs to see it.'}`,
+      `Hi ${user.name},\n\n${message}\n\n${note}${user.suspendedAt ? "While your account is suspended you can't answer in the app. Write to team@pin-gig.com instead." : 'Open the PinGig app and go to My gigs to see it.'}`,
     );
   }
 

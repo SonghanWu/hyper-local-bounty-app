@@ -3,7 +3,7 @@
  * The app makes them take turns, so no question, news or words get lost.
  */
 import { phoneFor, type Phone } from './support';
-import { accept, newcomer, openMyGig, openNearbyGig, postGig, somewhere } from './support/people';
+import { accept, fillInGig, newcomer, openMyGig, openNearbyGig, postGig, somewhere } from './support/people';
 import { setUpPayouts } from './support/seed';
 
 const android = (name: string) => phoneFor(name, undefined, 'android');
@@ -81,4 +81,25 @@ test('the next page of a question comes before the news, and back closes one dia
   await ben.back();
   await ben.answer('Gig updated');
   expect(ben.device.dialogs).toEqual([]);
+});
+
+test('Android clears the screens away while they are at their bank: they hear that the gig still has to be paid', async () => {
+  const ann = await newcomer(android('Ann'), somewhere());
+  ann.device.card = 'wait';
+  await fillInGig(ann, 'Wash the car');
+  await ann.until(() => ann.device.sheetsShown > 0, 'to see the payment sheet');
+
+  await ann.restartActivity();
+  expect((await ann.answer('Payment needed')).message).toContain('"Wash the car" is saved but hidden until you pay');
+  await ann.restartActivity();
+  await ann.sees('Gigs near you');
+  expect(ann.device.dialogs).toEqual([]); // told once
+
+  ann.device.card = 'pay';
+  await openMyGig(ann, 'Wash the car');
+  await ann.tap('Pay $20.00 to publish');
+  await ann.answer('Payment received');
+  await ann.restartActivity();
+  await ann.sees('Gigs near you');
+  expect(ann.device.dialogs).toEqual([]);
 });

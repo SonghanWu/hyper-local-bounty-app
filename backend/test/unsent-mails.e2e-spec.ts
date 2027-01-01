@@ -183,7 +183,7 @@ describe('A mail that waits for a retry', () => {
     await a.db.getRepository(User).update(ann.id, { suspendedAt: new Date() });
     mail = 'up';
     await sweep(b);
-    expect(to(ann)).toEqual([expect.objectContaining({ text: expect.stringContaining('Questions: team@pin-gig.com.') })]);
+    expect(to(ann)).toEqual([expect.objectContaining({ text: expect.stringContaining('Write to team@pin-gig.com instead.') })]);
   });
 
   it('waits in memory while the database cannot take it', async () => {

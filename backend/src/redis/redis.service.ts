@@ -11,9 +11,14 @@ export const redisOptions = (config: ConfigService): RedisClientOptions => ({
   } as RedisClientOptions['socket'],
 });
 
+/** Gigs, logins and payments work without Redis, so a server that starts during an outage must serve them. */
+const START_WAIT_MS = 5000;
+
 @Injectable()
 export class RedisService implements OnModuleInit, OnApplicationShutdown {
   private client: RedisClientType;
+  /** Retried until it is there. */
+  connected: Promise<unknown>;
 
   constructor(private configService: ConfigService) {}
 
@@ -25,10 +30,13 @@ export class RedisService implements OnModuleInit, OnApplicationShutdown {
     }) as RedisClientType;
 
     this.client.on('error', (err) => console.error('Redis Client Error', err));
-    await this.client.connect();
-    // Everyone's position used to be kept here as well, and nothing read it
-    await this.client.del('users:locations');
-    console.log('✅ Redis connected');
+    this.connected = this.client
+      .connect()
+      // Everyone's position used to be kept here as well, and nothing read it
+      .then(() => this.client.del('users:locations'))
+      .then(() => console.log('✅ Redis connected'));
+    const notYet = (error: Error) => console.error('Redis is not ready:', error.message);
+    await atMost(START_WAIT_MS, this.connected, notYet).catch(notYet);
   }
 
   // Not before: requests still being answered and last messages need it

@@ -66,6 +66,8 @@ interface Gig {
   status: 'PENDING' | 'ACCEPTED' | 'COMPLETED' | 'CANCELLED';
   pay: 'REQUIRES_PAYMENT' | 'PAID' | 'PAID_OUT' | 'REFUNDED' | 'CANCELLED';
   helper: string | null;
+  /** Who dropped out */
+  past?: string[];
   /** Hours on the model's clock. */
   done: number | null;
   asked: number | null;
@@ -165,6 +167,7 @@ const TAPS: Record<string, (m: Model, x: Gig, p: string, arg: string) => boolean
       return true;
     }
     if (x.status !== 'ACCEPTED' || x.ghostPaid) return false;
+    (x.past ??= []).push(x.helper!);
     Object.assign(x, { status: 'PENDING', helper: null, asked: null, declined: null, done: null });
     return true;
   },
@@ -1198,9 +1201,10 @@ class World {
         }
         if (!mine) spotOnly(o, x, 'its page');
         if (x.req === who) {
-          const wrote = [...new Set(m.chat.filter((c) => c.g === x.g && c.from !== x.req && c.from !== x.helper).map((c) => c.from))];
+          const wrote = m.chat.filter((c) => c.g === x.g).map((c) => c.from);
+          const earlier = [...new Set([...wrote, ...(x.past ?? [])])].filter((p) => p !== x.req && p !== x.helper);
           const listed = (o.earlierHelpers ?? []).map((u: any) => u.id);
-          if (JSON.stringify(listed.sort()) !== JSON.stringify(wrote.sort())) {
+          if (JSON.stringify(listed.sort()) !== JSON.stringify(earlier.sort())) {
             throw new Error(`${me}'s page of gig #${x.g} lists the wrong earlier helpers`);
           }
         }

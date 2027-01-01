@@ -94,7 +94,8 @@ async function dropExpiredSession(error: any) {
   const token = await SecureStore.getItemAsync('token');
   if (sent !== `Bearer ${token}` || token === expiredToken) return;
   expiredToken = token;
-  await SecureStore.deleteItemAsync('token');
+  // An Android phone with no room left can't; the handler tries again
+  await SecureStore.deleteItemAsync('token').catch(() => undefined);
   onSessionExpired?.();
 }
 

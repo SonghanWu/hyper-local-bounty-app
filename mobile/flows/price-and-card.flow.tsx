@@ -267,6 +267,8 @@ test('two cards declined, a bank check given up, the app killed after the next o
   ann.putAway();
   await ann.closeApp();
   await ann.openApp();
+  // Neither the server nor Stripe knows better yet
+  await ann.answer('Payment needed');
   await openMyGig(ann, 'Errand with a fussy bank');
   await ann.sees('Payment needed');
   await walletRows(ann, []);

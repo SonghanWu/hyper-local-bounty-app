@@ -12,6 +12,7 @@ import { fireEvent, render, type RenderResult } from '@testing-library/react-nat
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import App from '../../App';
 import api from '../../src/services/api';
+import { interruptedEdits } from '../../src/services/interrupted-edits';
 import locationService from '../../src/services/location.service';
 import geofencingService from '../../src/services/geofencing.service';
 import websocketService from '../../src/services/websocket.service';
@@ -85,6 +86,8 @@ export class Phone {
         (globalThis as any).showingOn = device;
         return realAlert.call(Alert, title, message, buttons, options);
       }
+      // An iPhone has no window to put it in (RCTAlertController.mm), and says nothing
+      if (AppState.currentState === 'background') return;
       device.dialogs.push({ title, message, buttons: buttons?.length ? buttons : [{ text: 'OK' }] });
     });
     jest.spyOn(Linking, 'openSettings').mockImplementation(async () => {
@@ -145,6 +148,7 @@ export class Phone {
   }
 
   async openApp() {
+    AppState.currentState = 'active';
     const { window, screen } = { window: Dimensions.get('window'), screen: Dimensions.get('screen') };
     Dimensions.set({ window: { ...window, fontScale: device.fontScale }, screen: { ...screen, fontScale: device.fontScale } });
     this.view = render(
@@ -163,6 +167,7 @@ export class Phone {
 
   /** Leave the app for a while ('background'), or come back to it ('active'). */
   async goTo(state: 'background' | 'active') {
+    AppState.currentState = state;
     this.appStateListeners.forEach((listener) => listener(state));
     await this.settle();
   }
@@ -183,6 +188,7 @@ export class Phone {
     geofencingService.stopAllMonitoring();
     forgetDrafts();
     dropDraftsAside();
+    interruptedEdits.clear();
     // Nothing that was still on its way or waiting for a next try goes on
     loginChanged();
     const pushes = notificationService as any;

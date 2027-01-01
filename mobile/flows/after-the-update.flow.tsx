@@ -84,6 +84,7 @@ const EVERY_KEY = [
   'push_token_logged_out',
   'location_sharing_off',
   'unfinished_gig',
+  'started_payment',
   'unsent_messages',
   'notifications_asked',
 ];

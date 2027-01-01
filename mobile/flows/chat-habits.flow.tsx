@@ -101,6 +101,25 @@ test('a new helper takes over while the requester is still in the chat', async (
   await ann.sees('On my way');
 });
 
+test.each(['ios', 'android'] as const)('%s: refused while they were in another app: they read why once they are back', async (os) => {
+  const location = somewhere();
+  const network = await Network.start();
+  try {
+    const ann = await newcomer(phoneFor('Ann', network, os), location);
+    const ben = await newcomer(phoneFor('Ben'), location);
+    await talking(ann, ben, 'Party help');
+    network.delayMs = 500;
+    await chat(ann, 'Bring cocaine');
+    await ann.goTo('background');
+    await ann.until(() => ann.typedIn('Type a message') === 'Bring cocaine', 'to get the words back');
+    await ann.goTo('active');
+    await ann.answer('Message not sent');
+    expect(ann.device.dialogs).toEqual([]);
+  } finally {
+    network.stop();
+  }
+});
+
 // Nobody can ever read it: the helper has no chat any more, and the next one starts empty
 test('writing after the helper dropped out is not passed off as sent', async () => {
   const [ann, ben] = await neighbours('Ann', 'Ben');
@@ -125,6 +144,58 @@ test('a link followed by punctuation is only the link', async () => {
   await ben.sees(/看一下/);
   // The underlined piece is a line of its own, and is what a tap opens
   expect(ben.lines().filter((line) => line.startsWith('https://'))).toEqual(['https://example.com/menu']);
+});
+
+test('a link without http is the whole address, not its first half', async () => {
+  const [ann, ben] = await neighbours('Ann', 'Ben');
+  await talking(ann, ben, 'Meet there');
+  const links = [
+    'maps.app.goo.gl/Ab3xYz',
+    'docs.google.com/document/d/1',
+    'bbc.co.uk/news',
+    'https://en.wikipedia.org/wiki/Mercury_(planet)',
+    'example.com',
+  ];
+  await chat(ann, `One ${links.join(' two ')} end`);
+  await ben.sees(/^ end$|end$/);
+  expect(ben.lines().filter((line) => links.includes(line))).toEqual(links);
+  await chat(ann, 'Mail jo.smith@mail.example.com (or example.org/a).');
+  await ben.sees(/Mail jo/);
+  expect(ben.lines()).toContain('example.org/a');
+  expect(ben.lines().some((line) => /^(jo|smith|mail)\b[\w.]*$/.test(line))).toBe(false);
+});
+
+test('a message that waits for the signal is on screen as being sent, once, and then as sent', async () => {
+  const location = somewhere();
+  const network = await Network.start();
+  try {
+    const ann = await newcomer(phoneFor('Ann', network), location);
+    const ben = await newcomer(phoneFor('Ben'), location);
+    await talking(ann, ben, 'Walk the dog');
+    await ann.isLive();
+    const shown = () => ann.lines().filter((line) => line === 'On my way').length;
+    network.cut();
+    await chat(ann, 'On my way');
+    await ann.sees('Sending…');
+    expect(shown()).toBe(1);
+    // Leaving the chat and coming back doesn't hide it
+    await ann.goBack();
+    await ann.tap(/^Chat with/);
+    network.restore();
+    await ben.sees('On my way');
+    await ann.doesNotSee('Sending…');
+    await ann.sees('On my way');
+    expect(shown()).toBe(1);
+
+    network.cut();
+    await chat(ann, 'Are you there?');
+    await ann.sees('Sending…');
+    await ann.answer('Message not sent');
+    await ann.doesNotSee('Sending…'); // it is back in the field
+    expect(ann.typedIn('Type a message')).toBe('Are you there?');
+  } finally {
+    network.stop();
+  }
 });
 
 test('messages typed while the signal blinks arrive in the order they were typed', async () => {

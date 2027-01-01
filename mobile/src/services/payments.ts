@@ -8,6 +8,7 @@ import {
 } from '@stripe/stripe-react-native';
 import api from './api';
 import { currentLogin, ifStillOn } from './login';
+import { startedPayment } from './started-payment';
 import { Elsewhere, leadBack } from '../utils/elsewhere';
 import { formSheet } from '../utils/formSheet';
 import { inWords, isLoginExpired, showError } from '../utils/showError';
@@ -123,6 +124,8 @@ async function waitUntilPaid(orderId: string): Promise<PayResult | null> {
 /** Show Stripe's PaymentSheet for an unpaid order. */
 export async function payForOrder(orderId: string, isStillThere: () => boolean, title: string): Promise<PayResult> {
   const login = currentLogin();
+  let sheetUp = false;
+  triedAgain.add(orderId);
   try {
     const { data } = await api.post(`/payments/orders/${orderId}/payment-sheet`);
     if (!data.publishableKey) throw new Error('Payments are not configured');
@@ -145,6 +148,8 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean, 
     await inFront();
     // They have gone on to something else: the gig keeps its Pay button
     if ((await formSheet.isInTheWay()) || !isStillThere()) return 'canceled';
+    await startedPayment.keep(orderId, title);
+    sheetUp = true;
     const { error } = await presentPaymentSheet();
     if (!error) {
       paidHere.add(orderId);
@@ -167,6 +172,40 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean, 
       Alert.alert(isPaidAlready ? 'Nothing to pay' : 'Payment failed', isStillThere() ? words : `About "${title}": ${words}`);
     }
     return 'failed';
+  } finally {
+    if (sheetUp && login === currentLogin()) await startedPayment.forget();
+  }
+}
+
+/** Gigs they went on to pay since this start, so there is nothing left to say about the time before. */
+const triedAgain = new Set<string>();
+
+/**
+ * A phone short of memory can close the app while they are over at their bank. The
+ * sheet is gone then, and so is whoever waited for it: tell them how it ended.
+ */
+export async function tellAboutStartedPayment(): Promise<void> {
+  const started = await startedPayment.read();
+  if (!started) return;
+  const login = currentLogin();
+  triedAgain.delete(started.id);
+  await waitUntilPaid(started.id);
+  const order = await api
+    .get(`/orders/${started.id}`)
+    .then(({ data }) => data.order)
+    .catch(() => null);
+  // Offline, so the next start asks again; or they logged out, or went on to pay it meanwhile
+  if (!order || login !== currentLogin() || triedAgain.has(started.id)) return;
+  // Another one may have been started while this one was looked up
+  if ((await startedPayment.read())?.id === started.id) await startedPayment.forget();
+  if (order.status !== 'PENDING') return;
+  if (order.paymentStatus !== 'REQUIRES_PAYMENT') {
+    Alert.alert('Gig posted', `Payment received for "${started.title}". Helpers nearby can see it now.`);
+  } else {
+    Alert.alert(
+      'Payment needed',
+      `"${started.title}" is saved but hidden until you pay. Open it from My gigs to finish paying.`,
+    );
   }
 }
 

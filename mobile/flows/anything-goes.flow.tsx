@@ -915,6 +915,7 @@ class Walk {
         reward: Number(o.rewardAmount),
         status: o.status,
         money: o.paymentStatus,
+        past: this.accounts.filter((a) => o.pastHelperIds.includes(a.id)).map((a) => a.name).sort(),
         helper: nameOf(o.helperId),
         done: !!o.doneAt,
         disputed: !!o.disputedAt,

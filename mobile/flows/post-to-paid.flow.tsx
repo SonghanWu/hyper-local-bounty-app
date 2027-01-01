@@ -179,6 +179,25 @@ test('approved at the bank with the app killed and Stripe not heard yet: pressin
   expect(taken).toEqual([]);
 });
 
+test('approved at the bank with the app killed, and Stripe hears during the next start: they are told it is paid', async () => {
+  const { ann, email } = await requester();
+  ann.device.card = 'wait';
+  await fillInGig(ann, 'Approved meanwhile');
+  await ann.until(() => ann.device.sheetsShown > 0, 'to see the payment sheet');
+  await ann.closeApp();
+  await ann.openApp();
+  await ann.sees('Gigs near you');
+  expect(ann.device.dialogs).toEqual([]);
+  const [gig] = gigsOf(email);
+  await stripeEvent('payment_intent.succeeded', {
+    id: gig.paymentIntentId,
+    latest_charge: `ch_${gig.id}`,
+    metadata: { orderId: gig.id },
+  });
+  expect((await ann.answer('Gig posted')).message).toContain('Payment received for "Approved meanwhile"');
+  expect(ann.device.dialogs).toEqual([]);
+});
+
 test.each([
   ['its answer comes after all', true],
   ['it never answers', false],

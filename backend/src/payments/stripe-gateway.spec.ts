@@ -103,6 +103,14 @@ describe('Requests sent to Stripe', () => {
     expect(calls[0].headers['stripe-account']).toBeUndefined();
   });
 
+  it('asks with another key for a new customer, since Stripe repeats its answer about the one that is gone', async () => {
+    const args = { amountCents: 2000, customerId: 'cus_2', orderId: 'o1', requesterId: 'u1' };
+    await gateway.createPaymentIntent({ ...args, isNewCustomer: true });
+    await gateway.createPaymentIntent({ ...args, insteadOf: 'pi_1' });
+    await gateway.createPaymentIntent({ ...args, insteadOf: 'pi_1', isNewCustomer: true });
+    expect(calls.map((c) => c.headers['idempotency-key'])).toEqual(['pi-o1-cus_2', 'pi-o1-pi_1', 'pi-o1-pi_1-cus_2']);
+  });
+
   it('reuses the transfer key on a retry and changes it for each reversal it makes up for', async () => {
     const args = { amountCents: 1700, destinationAccountId: 'acct_1', sourceChargeId: null, orderId: 'o1' };
     await gateway.createTransfer(args);

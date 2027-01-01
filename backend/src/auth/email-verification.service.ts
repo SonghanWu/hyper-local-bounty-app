@@ -171,7 +171,7 @@ export class EmailVerificationService {
     const expected = Buffer.from(user.emailVerificationCodeHash, 'hex');
     const actual = Buffer.from(this.hash(user.id, String(code ?? '').trim()), 'hex');
     if (expected.length !== actual.length || !timingSafeEqual(expected, actual)) {
-      throw new BadRequestException('Incorrect code');
+      throw new BadRequestException('That code is wrong. Check that it is from the newest email.');
     }
 
     await this.usersRepository.update(user.id, {

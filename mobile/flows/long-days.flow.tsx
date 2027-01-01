@@ -368,6 +368,7 @@ test('a bad afternoon: no code mail, no position, lost messages, killed while pa
   await paid;
   await ann.closeApp();
   await ann.openApp();
+  await ann.answer('Gig posted'); // nobody had told them yet
   await openMyGig(ann, 'Carry the sofa');
   await ann.sees('Open');
   const sofa = gigId('Carry the sofa', email);

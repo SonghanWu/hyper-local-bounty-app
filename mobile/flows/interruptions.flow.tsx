@@ -38,6 +38,7 @@ test('killed right after paying: the gig is paid when the app opens again', asyn
   await paid;
   await ann.closeApp();
   await ann.openApp();
+  await ann.answer('Gig posted');
   await openMyGig(ann, 'Paid and gone');
   await ann.sees('Open');
   expect(ann.device.sheetsShown).toBe(1);

@@ -49,6 +49,16 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
     dialogs: [title],
     again: undefined,
   });
+  /** While the bank looks at the payment the page says so instead of asking. */
+  const tooSoon = (say: string, g: Gig, button: string): Move => ({
+    who,
+    say: `${say} "${g.title}", too soon`,
+    gig: g,
+    after: () => undefined,
+    prepare: () => days.openGig(who, g),
+    commit: () => phone.tap(button),
+    ...refused('Payment on hold'),
+  });
 
   if (w.gigs.length < 8) {
     add(w.gigs.length < 3 ? 14 : 5, () => {
@@ -68,6 +78,7 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
             status: 'PENDING',
             money: card === 'pay' ? 'PAID' : 'REQUIRES_PAYMENT',
             helper: null,
+            past: [],
             done: false,
             disputed: false,
             asked: false,
@@ -231,24 +242,24 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
     }
     if (running && mine) {
       add(g.disputed ? 1 : g.done ? 5 : 2, () =>
-        onPage(
-          'confirms',
-          g,
-          "Confirm it's done",
-          ['Is the work done?', 'Complete'],
-          (x) => {
-            if (x.onHold) return;
-            x.status = 'COMPLETED';
-            x.money = 'PAID_OUT';
-          },
-          g.onHold
-            ? refused('Could not complete this gig')
-            : { watcher: told(g.helper), shows: () => phone.sees('Completed'), dialogs: ['Gig completed'] },
-        ),
+        g.onHold
+          ? tooSoon('confirms', g, "Confirm it's done")
+          : onPage(
+              'confirms',
+              g,
+              "Confirm it's done",
+              ['Is the work done?', 'Complete'],
+              (x) => {
+                x.status = 'COMPLETED';
+                x.money = 'PAID_OUT';
+              },
+              { watcher: told(g.helper), shows: () => phone.sees('Completed'), dialogs: ['Gig completed'] },
+            ),
       );
     }
     if (running && mine && g.done && !g.disputed) {
-      const late = days.age(g, 'done') >= 72;
+      // The clock stands still while the bank decides
+      const late = days.age(g, 'done') >= 72 && !g.onHold;
       add(14, () =>
         onPage(
           'reports a problem with',
@@ -271,14 +282,13 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
     }
     if (helping && cancelPending(g)) {
       add(5, () =>
-        onPage(
-          'agrees to cancel',
-          g,
-          'Agree to cancel',
-          ['Agree to cancel?', 'Agree'],
-          (x) => void (x.onHold || toRefund(x)),
-          g.onHold ? refused('Could not cancel this gig') : { watcher: told(g.by), shows: () => phone.sees('Cancelled'), dialogs: [] },
-        ),
+        g.onHold
+          ? tooSoon('agrees to cancel', g, 'Agree to cancel')
+          : onPage('agrees to cancel', g, 'Agree to cancel', ['Agree to cancel?', 'Agree'], (x) => void toRefund(x), {
+              watcher: told(g.by),
+              shows: () => phone.sees('Cancelled'),
+              dialogs: [],
+            }),
       );
       add(12, () =>
         onPage(
@@ -286,8 +296,8 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
           g,
           'Decline',
           ['Decline cancellation?', 'Decline'],
-          (x) => void (days.age(g, 'asked') >= 48 || (x.declined = true)),
-          days.age(g, 'asked') >= 48
+          (x) => void ((!g.onHold && days.age(g, 'asked') >= 48) || (x.declined = true)),
+          !g.onHold && days.age(g, 'asked') >= 48
             ? refused('Could not decline')
             : { watcher: told(g.by), shows: () => phone.sees('Cancellation declined'), dialogs: [] },
         ),
@@ -298,31 +308,29 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
       // Giving up refunds the requester, which a chargeback doesn't allow
       const stuck = !dropsOut && g.onHold;
       add(2, () =>
-        onPage(
+        stuck ? tooSoon('gives up', g, 'Cancel gig') : onPage(
           dropsOut ? 'drops out of' : 'gives up',
           g,
           'Cancel gig',
           [dropsOut ? 'Drop out of this gig?' : 'Cancel this gig?', dropsOut ? 'Drop out' : 'Cancel gig'],
           (x) => {
-            if (stuck) return;
             // While the bank looks at the payment nobody else may start on it
             if (!dropsOut) return toRefund(x);
             if (x.onHold) return void (x.status = 'CANCELLED');
             x.status = 'PENDING';
+            x.past = [...new Set([...x.past, who])].sort();
             x.helper = null;
             x.done = false;
             x.chat.forEach((m) => (m.mine = false));
           },
-          stuck
-            ? refused('Could not cancel this gig')
-            : {
-                watcher: told(g.by),
-                shows: async () => {
-                  await phone.sees(dropsOut ? 'You dropped out' : 'Gig cancelled');
-                  await days.quiet(who);
-                },
-                dialogs: [dropsOut ? 'You dropped out' : 'Gig cancelled'],
-              },
+          {
+            watcher: told(g.by),
+            shows: async () => {
+              await phone.sees(dropsOut ? 'You dropped out' : 'Gig cancelled');
+              await days.quiet(who);
+            },
+            dialogs: [dropsOut ? 'You dropped out' : 'Gig cancelled'],
+          },
         ),
       );
     }

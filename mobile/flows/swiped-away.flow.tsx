@@ -147,6 +147,7 @@ test.each(BOTH)('%s: killed with the payment sheet open, back a day later: pays 
   await ann.closeApp();
 
   await reopen(ann, 26);
+  expect((await ann.answer('Payment needed')).message).toContain('"Walk two dogs" is saved but hidden until you pay');
   await openMyGig(ann, 'Walk two dogs');
   await ann.sees('Pay $20.00 to publish');
   ann.device.card = 'pay';
@@ -176,6 +177,7 @@ test('paid, killed before the app or the server heard; Stripe reports it while t
   });
 
   await reopen(ann, 1);
+  expect((await ann.answer('Gig posted')).message).toContain('Payment received for "Mend a fence"');
   await openMyGig(ann, 'Mend a fence');
   await ann.sees('Open');
   expect(ann.hasButton(/^Pay /)).toBe(false);

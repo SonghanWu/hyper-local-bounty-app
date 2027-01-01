@@ -1,6 +1,9 @@
 import { Alert, AppState, Linking } from 'react-native';
 
 jest.mock('../src/services/api', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
+jest.mock('@react-native-async-storage/async-storage', () =>
+  require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
+);
 jest.mock('@stripe/stripe-react-native', () => ({
   initStripe: jest.fn(),
   initPaymentSheet: jest.fn(),

@@ -36,12 +36,12 @@ test('while the bank reviews the payment, nothing promises a refund or a payout'
   await ann.answer('Cancel this gig?', 'Cancel gig');
   await ann.answer('Cancellation requested');
   await ben.answer('Gig updated');
-  // The server refuses both of these, so neither question may promise them
-  expect(await question(ben, 'Agree to cancel', 'Agree to cancel?', 'Back')).toMatch(/can't be cancelled/);
+  // The server refuses both of these, so they are told instead of asked
+  expect(await question(ben, 'Agree to cancel', 'Payment on hold', 'OK')).toMatch(/can't be cancelled/);
   await ben.tap('Decline');
   await ben.answer('Decline cancellation?', 'Decline');
   await ann.answer('Gig updated');
-  expect(await question(ben, 'Cancel gig', 'Cancel this gig?', 'Keep it')).toMatch(/can't be cancelled/);
+  expect(await question(ben, 'Cancel gig', 'Payment on hold', 'OK')).toMatch(/can't be cancelled/);
 
   // Dropping out is still possible, and the page then says where the money is
   await ann.goBack();

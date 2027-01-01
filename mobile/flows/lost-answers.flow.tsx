@@ -67,6 +67,25 @@ test('sign up, answer lost: pressing Create account again gets them into their n
   expect(sue.reads(/^Email already registered/)).toBe(false);
 });
 
+test('sign up, answer lost, and the typing mistakes put right before trying again: the account has the new words', async () => {
+  const email = emailFor('Sam', 'example.com');
+  const digits = String(Date.now()).slice(-7);
+  const sam = await fresh('Sam', link);
+  await fillInAccount(sam, email);
+  await sam.type('Name', 'Smm');
+  await sam.type(/^Phone/, `212${digits}`);
+  link.next = 'lost';
+  await sam.tap('Create account');
+  await sam.sees(/Can't reach PinGig/);
+  await sam.type('Name', 'Sam');
+  await sam.type(/^Phone/, `646${digits}`);
+  await sam.tap('Create account');
+  await sam.sees('Check your email');
+  const [account] = database('SELECT name, phone FROM users WHERE email = $1', [email]);
+  expect(account.name).toBe('Sam');
+  expect(account.phone).toContain(`646${digits}`);
+});
+
 test('log in that takes 20 seconds, then a 502: nothing sticks and the next try works', async () => {
   const email = emailFor('Lou');
   const lou = await newcomer(phoneFor('Lou', server), somewhere(), email);

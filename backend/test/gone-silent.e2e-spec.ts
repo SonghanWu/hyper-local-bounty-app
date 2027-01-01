@@ -528,6 +528,17 @@ describe('A deploy while nothing answers', () => {
     expect(await within(27_000, gone)).not.toBe('no answer');
   });
 
+  it.each(['silence', 'failover'] as const)('a server that starts while Redis is away (%s) serves people, and has Redis once it is back', async (how) => {
+    const ann = await a.user('Ann');
+    redisWay[how]();
+    const { url } = await start();
+    const list = await phone('GET', '/orders/my-orders', { url, as: ann });
+    expect(list.status).toBe(200);
+    expect((await phone('GET', '/health/deep', { url })).status).toBe(503);
+    redisWay.cut();
+    await until(() => phone('GET', '/health/deep', { url }).then((r) => r.status === 200, () => false), 20_000);
+  });
+
   // The load balancer keeps its connections open for a minute
   it('SIGTERM during a request: it is answered, and the process leaves by itself soon after', async () => {
     const { server, port, gone } = await start();

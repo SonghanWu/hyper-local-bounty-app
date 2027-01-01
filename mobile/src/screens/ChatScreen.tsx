@@ -21,7 +21,8 @@ import {
 import { uuid } from '../utils/uuid';
 import { useFocusEffect } from '@react-navigation/native';
 import { openChat } from '../services/open-chat';
-import { ChatOutbox } from '../services/chat-outbox';
+import notificationService from '../services/notification.service';
+import { ChatOutbox, Sending, watchSending } from '../services/chat-outbox';
 import { currentLogin } from '../services/login';
 import { isLoginExpired, inWords } from '../utils/showError';
 import { Person, showSafetyMenu } from '../utils/safety';
@@ -37,7 +38,7 @@ const LONGEST_MESSAGE = 2000;
 const URL_MATCHER: LinkMatcher = {
   type: 'url',
   pattern:
-    /(?:https?:\/\/|www\.)[\w.~:/?#[\]@!$&'()*+,;=%-]*[\w~/#=&%+$-]|(?<![\w.@+-])[a-z0-9][a-z0-9-]*\.[a-z]{2,}(?![\w.%+-]*@)(?:\/(?:[\w.~:/?#[\]@!$&'()*+,;=%-]*[\w~/#=&%+$-])?)?/gi,
+    /(?:https?:\/\/|www\.)[\w.~:/?#[\]@!$&'()*+,;=%-]*[\w~/#=&%+$-](?:(?<=\([\w.~%-]+)\))?|(?<![\w.@+-])(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}(?![\w.%+-]*@)(?:\/(?:[\w.~:/?#[\]@!$&'()*+,;=%-]*[\w~/#=&%+$-](?:(?<=\([\w.~%-]+)\))?)?)?/gi,
   getLinkUrl: (text) => (/^https?:\/\//i.test(text) ? text : `http://${text}`),
 };
 
@@ -56,6 +57,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
   const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
   const [messages, setMessages] = useState<IMessage[]>([]);
+  const [sending, setSending] = useState<Sending[]>([]);
+  useEffect(() => watchSending(orderId, setSending), [orderId]);
   const [userId, setUserId] = useState<string>('');
   const [userName, setUserName] = useState<string>('');
   const outbox = useRef<ChatOutbox | null>(null);
@@ -239,7 +242,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       }
     };
     /** First who is here now, or an answer to a new helper's message would go out as if to the one before. */
-    const catchUp = () => findOther().then(loadHistory);
+    const clearNews = () => void (canBeHeard() && notificationService.clearShownAbout(orderId, 'chat'));
+    const catchUp = () => findOther().then(loadHistory).then(clearNews);
     lookAgain.current = () => void (myId && findOther());
     // The gig may be cancelled, or someone else take over, while this chat is open
     const handleOrderUpdate = (data: any) => {
@@ -272,6 +276,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         setUserId(currentUser.id);
         setUserName(currentUser.name);
         const history = await loadHistory();
+        clearNews();
 
         myId = currentUser.id;
         await findOther();
@@ -473,10 +478,16 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     );
   }
 
+  const onTheirWay = sending
+    .filter(({ id }) => !messages.some((message) => message._id === id))
+    .map(({ id, text, since }): IMessage => ({ _id: id, text, createdAt: new Date(since), user: { _id: userId }, pending: true }));
+
   return (
     <View style={[styles.screen, { paddingBottom: insets.bottom }]}>
       <GiftedChat
-        messages={messages}
+        messages={onTheirWay.length ? [...onTheirWay, ...messages] : messages}
+        // Old messages stay where they are being read when a new one comes in below
+        listProps={{ maintainVisibleContentPosition: { minIndexForVisible: 0, autoscrollToTopThreshold: 40 } }}
         onSend={(messages) => onSend(messages)}
         user={{
           _id: userId,
@@ -498,18 +509,19 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         isUsernameVisible
         renderAvatar={null}
         renderBubble={(props) => {
-          const { user, text, createdAt } = props.currentMessage;
+          const { user, text, createdAt, pending } = props.currentMessage;
           const who = user._id === userId ? 'You' : user.name;
           const time = new Date(createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
           return (
             <Bubble
               {...props}
+              renderTicks={() => (pending ? <Text style={styles.sending}>Sending…</Text> : null)}
               wrapperStyle={{ left: styles.theirs, right: styles.mine }}
               textStyle={{ left: styles.theirText, right: styles.myText }}
               // It would take "$150" and "1200 Main St" for phone numbers, and a tap would call them
               messageTextProps={{ matchers: [URL_MATCHER], phone: false }}
               // Read as one, with who said it: the side it is on can't be heard
-              touchableProps={{ accessibilityRole: 'text', accessibilityLabel: `${who}: ${text}, ${time}` }}
+              touchableProps={{ accessibilityRole: 'text', accessibilityLabel: `${who}: ${text}, ${pending ? 'sending' : time}` }}
             />
           );
         }}
@@ -540,7 +552,9 @@ const styles = StyleSheet.create({
   mine: { backgroundColor: colors.navy, borderRadius: radius.control, padding: 2 },
   theirText: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 22, color: colors.text },
   myText: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 22, color: colors.white },
-  input: { fontFamily: fonts.regular, fontSize: 16, color: colors.text },
+  sending: { fontFamily: fonts.regular, fontSize: 12, color: colors.white, paddingRight: 8 },
+  // Without an end it would push the words being typed, and Send, under the keyboard
+  input: { fontFamily: fonts.regular, fontSize: 16, color: colors.text, maxHeight: 130 },
   over: { ...type.small, padding: 16, textAlign: 'center' },
   send: { justifyContent: 'center', paddingHorizontal: 8, paddingVertical: 4 },
   sendButton: {

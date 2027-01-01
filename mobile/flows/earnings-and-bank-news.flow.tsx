@@ -245,8 +245,7 @@ test('a cancellation request, then the bank steps in: the helper cannot give the
   await ann.answer('Gig updated');
   await ben.sees('Payment on hold');
   await ben.tap('Agree to cancel');
-  await ben.answer('Agree to cancel?', 'Agree');
-  expect((await ben.answer('Could not cancel this gig')).message).toMatch(/bank is reviewing/);
+  expect((await ben.answer('Payment on hold')).message).toMatch(/can't be cancelled until it decides/);
   await ben.sees('Payment on hold');
   await wallet(ann, 'Paid: Frozen while cancelling');
   expect(ann.reads(/^Refunded/)).toBe(false);

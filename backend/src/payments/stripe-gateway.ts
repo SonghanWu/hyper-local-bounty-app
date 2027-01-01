@@ -16,6 +16,8 @@ export interface PaymentGateway {
     requesterId: string;
     /** One that was canceled, which can't be paid any more. */
     insteadOf?: string;
+    /** Asked before for a customer that Stripe no longer has: the answer to that is kept under the usual key. */
+    isNewCustomer?: boolean;
   }): Promise<{ id: string; clientSecret: string }>;
   getPaymentIntent(paymentIntentId: string): Promise<{
     id: string;
@@ -100,7 +102,7 @@ export class StripeGateway implements PaymentGateway {
     return key.secret!;
   }
 
-  async createPaymentIntent({ amountCents, customerId, orderId, requesterId, insteadOf = undefined }) {
+  async createPaymentIntent({ amountCents, customerId, orderId, requesterId, insteadOf = undefined, isNewCustomer = false }) {
     const pi = await this.stripe.paymentIntents.create(
       {
         amount: amountCents,
@@ -111,7 +113,7 @@ export class StripeGateway implements PaymentGateway {
         metadata: { orderId, requesterId },
         description: `PinGig task ${orderId}`,
       },
-      { idempotencyKey: insteadOf ? `pi-${orderId}-${insteadOf}` : `pi-${orderId}` },
+      { idempotencyKey: ['pi', orderId, insteadOf, isNewCustomer && customerId].filter(Boolean).join('-') },
     );
     return { id: pi.id, clientSecret: pi.client_secret! };
   }
@@ -278,6 +280,13 @@ export class StripeGateway implements PaymentGateway {
 const refused = (message: string, code: string) =>
   Object.assign(new Error(message), { type: 'StripeInvalidRequestError', code });
 
+function assertCustomer(gone: Set<string>, id: string) {
+  if (!gone.has(id)) return;
+  throw Object.assign(new Error(`No such customer: '${id}'`), {
+    type: 'StripeInvalidRequestError', code: 'resource_missing', param: 'customer', statusCode: 400,
+  });
+}
+
 /** In-memory gateway for local runs and CI. Never used in production. */
 export class FakeStripeGateway implements PaymentGateway {
   readonly paymentIntents = new Map<string, { amount: number; status: string; orderId: string }>();
@@ -311,10 +320,14 @@ export class FakeStripeGateway implements PaymentGateway {
   async createCustomer() {
     return `cus_fake_${randomUUID()}`;
   }
-  async createEphemeralKey() {
+  /** For tests: deleted in the dashboard, or from the time before live payments. */
+  readonly goneCustomers = new Set<string>();
+  async createEphemeralKey(customerId: string) {
+    assertCustomer(this.goneCustomers, customerId);
     return `ek_fake_${randomUUID()}`;
   }
-  async createPaymentIntent({ amountCents, orderId, insteadOf = undefined }) {
+  async createPaymentIntent({ amountCents, orderId, customerId, insteadOf = undefined }) {
+    assertCustomer(this.goneCustomers, customerId);
     const id = this.once(`pi-${orderId}${insteadOf ?? ''}`, () => `pi_fake_${randomUUID()}`);
     if (!this.paymentIntents.has(id)) {
       this.paymentIntents.set(id, { amount: amountCents, status: 'requires_payment_method', orderId });

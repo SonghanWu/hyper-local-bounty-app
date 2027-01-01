@@ -138,8 +138,7 @@ test('a chargeback holds the money until the bank decides', async () => {
   await ann.sees('Payment on hold');
   await ben.sees('Payment on hold');
   await ann.tap("Confirm it's done");
-  await ann.answer('Is the work done?', 'Complete');
-  await ann.answer('Could not complete this gig');
+  await ann.answer('Payment on hold');
 
   await stripeEvent('charge.dispute.closed', { ...charge, status: 'won' });
   expect((await ann.answer('Gig updated')).message).toMatch(/72 hours/);

@@ -134,4 +134,53 @@ describe('Like the real Stripe', () => {
     await h.webhook('payment_intent.succeeded', { id: paymentIntentId, latest_charge: 'ch_new', metadata: { orderId: id } });
     expect((await h.order(id)).paymentStatus).toBe('PAID');
   });
+
+  // "No such customer": deleted in the dashboard, or made with the test key before payments were live
+  describe('a customer that Stripe no longer has', () => {
+    const posted = async (requester: any) =>
+      (await h.orders.createOrder(requester.id, { title: 'Carry boxes', rewardAmount: 20, latitude: 40.8, longitude: -73.9 })).id;
+    const sheet = (id: string, as: any) => h.http('POST', `/payments/orders/${id}/payment-sheet`, { as });
+    const pay = async (id: string) => {
+      const { paymentIntentId } = await h.order(id);
+      await h.webhook('payment_intent.succeeded', { id: paymentIntentId, latest_charge: 'ch_new', metadata: { orderId: id } });
+      expect((await h.order(id)).paymentStatus).toBe('PAID');
+    };
+
+    it('gets a new one, once, and can pay for a new gig', async () => {
+      const requester = await h.user('Rita', false);
+      const old = (await sheet(await posted(requester), requester)).body.customerId;
+      h.stripe.goneCustomers.add(old);
+      const id = await posted(requester);
+      const taps = await Promise.all([sheet(id, requester), sheet(id, requester)]);
+      expect(taps.map((r) => r.status)).toEqual([200, 200]);
+      expect(taps[0].body.customerId).not.toBe(old);
+      expect(taps[1].body.customerId).toBe(taps[0].body.customerId);
+      expect(taps[1].body.paymentIntentClientSecret).toBe(taps[0].body.paymentIntentClientSecret);
+      await pay(id);
+    });
+
+    it('can pay for a gig whose payment was begun before, and the old payment is canceled', async () => {
+      const requester = await h.user('Rita', false);
+      const id = await posted(requester);
+      const before = (await sheet(id, requester)).body;
+      const { paymentIntentId } = await h.order(id);
+      h.stripe.goneCustomers.add(before.customerId);
+      const after = await sheet(id, requester);
+      expect(after.status).toBe(200);
+      expect(after.body.paymentIntentClientSecret).not.toBe(before.paymentIntentClientSecret);
+      expect(h.stripe.paymentIntents.get(paymentIntentId).status).toBe('canceled');
+      await pay(id);
+    });
+
+    it('is not charged again when that older payment went through meanwhile', async () => {
+      const requester = await h.user('Rita', false);
+      const id = await posted(requester);
+      const before = (await sheet(id, requester)).body;
+      const { paymentIntentId } = await h.order(id);
+      h.stripe.goneCustomers.add(before.customerId);
+      h.stripe.paymentIntents.get(paymentIntentId).status = 'succeeded';
+      expect((await sheet(id, requester)).status).toBe(400);
+      expect((await h.order(id))).toMatchObject({ paymentStatus: 'PAID', paymentIntentId });
+    });
+  });
 });

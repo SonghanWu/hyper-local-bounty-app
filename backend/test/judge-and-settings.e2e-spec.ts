@@ -1,4 +1,6 @@
-import { readFileSync } from "fs";
+import { execFileSync } from "child_process";
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "fs";
+import { tmpdir } from "os";
 import { join } from "path";
 import { BedrockDisputeJudge, DisputeJudge } from "../src/orders/dispute-judge";
 import { OrderPaymentStatus, OrderStatus } from "../src/orders/order.entity";
@@ -145,5 +147,59 @@ describe("Deploying", () => {
 
   it("two merges in a row cannot deploy at the same time or out of order", () => {
     expect(workflow).toMatch(/^\s*concurrency:/m);
+  });
+
+  describe("an older commit whose turn comes late", () => {
+    /** Runs the step as the runner does, with git and AWS answering as told. */
+    const isSkipped = (attempt: number, image: "found" | "missing" | "denied", contained = true) => {
+      const step = workflow.slice(workflow.indexOf("id: newer"));
+      const [, script] = step.match(/run: \|\n((?: {10}.*\n|\n)+)/)!;
+      const dir = mkdtempSync(join(tmpdir(), "deploy-"));
+      const command = (name: string, body: string) =>
+        writeFileSync(join(dir, name), `#!/bin/bash\n${body}\n`, { mode: 0o755 });
+      const images = {
+        found: "echo '{}'",
+        missing: "echo 'An error occurred (ImageNotFoundException) when calling DescribeImages' >&2; exit 254",
+        denied: "echo 'An error occurred (AccessDeniedException) when calling DescribeImages' >&2; exit 254",
+      };
+      command(
+        "aws",
+        `case "$2" in describe-images) ${images[image]} ;; describe-services) echo def:9 ;; *) echo registry/app:newer ;; esac`,
+      );
+      command("git", contained ? "exit 0" : "exit 1");
+      const output = join(dir, "output");
+      writeFileSync(output, "");
+      try {
+        execFileSync("bash", ["-e", "-c", script], {
+          env: {
+            PATH: `${dir}:${process.env.PATH}`,
+            GITHUB_OUTPUT: output,
+            GITHUB_SHA: "older",
+            GITHUB_RUN_ATTEMPT: String(attempt),
+            ECR_REPOSITORY: "app",
+            ECS_CLUSTER: "c",
+            ECS_SERVICE: "s",
+          },
+        });
+        return readFileSync(output, "utf8").includes("live=yes");
+      } finally {
+        rmSync(dir, { recursive: true });
+      }
+    };
+
+    it("is not put over the newer one, also when only its failed test was run again", () => {
+      expect(isSkipped(1, "missing")).toBe(true);
+      expect(isSkipped(2, "missing")).toBe(true);
+    });
+
+    it("is deployed when it is not in what is live", () => {
+      expect(isSkipped(1, "missing", false)).toBe(false);
+      expect(isSkipped(2, "missing", false)).toBe(false);
+    });
+
+    it("is deployed again when somebody goes back to it on purpose", () => {
+      expect(isSkipped(2, "found")).toBe(false);
+      expect(isSkipped(2, "denied")).toBe(false);
+    });
   });
 });

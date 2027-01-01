@@ -40,6 +40,13 @@ it('does not connect without a login', async () => {
   expect(io).not.toHaveBeenCalled();
 });
 
+it('connects although the login could not be read at first', async () => {
+  token.mockRejectedValueOnce(new Error('User interaction is not allowed'));
+  websocketService.connect();
+  await new Promise((resolve) => setTimeout(resolve, 400));
+  expect(io).toHaveBeenCalledTimes(1);
+});
+
 it('reports a failed first attempt, keeps trying, and tells listeners when it works', async () => {
   const onConnect = jest.fn();
   websocketService.on('connect', onConnect);
