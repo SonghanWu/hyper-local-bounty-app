@@ -11,7 +11,7 @@ import { useReload } from '../utils/useReload';
 import { followMyGigs } from '../utils/followGig';
 import { isConfirming } from '../services/payments';
 import geofencingService from '../services/geofencing.service';
-import { Button, Choices, GigRow, Loading, Message, useAnnounce } from '../components/ui';
+import { Button, Choices, GigRow, Loading, Message, useAnnounce, useLargeText } from '../components/ui';
 import { colors, type } from '../theme';
 
 interface Props {
@@ -54,6 +54,7 @@ export default function MyOrdersScreen({ navigation }: Props) {
   const [failed, setFailed] = useState<string | null>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
+  const largeText = useLargeText();
   const [activeTab, setActiveTab] = useState<TabType>('posted');
 
   // An answer that took longer must not replace a newer one
@@ -165,31 +166,35 @@ export default function MyOrdersScreen({ navigation }: Props) {
   const stale = failed && !!myOrders?.length && "Couldn't refresh. This may be out of date.";
   useAnnounce(stale);
 
+  const header = (
+    <View style={styles.header}>
+      <Text accessibilityRole="header" style={type.title}>My gigs</Text>
+      <Choices
+        options={[
+          { value: 'posted', label: `Posted (${posted.length})` },
+          { value: 'helping', label: `Helping (${helping.length})` },
+        ]}
+        value={activeTab}
+        onChange={setActiveTab}
+      />
+      {waitingThere > 0 && (
+        <Button
+          kind="link"
+          label={`${waitingThere} ${waitingThere === 1 ? 'gig needs' : 'gigs need'} your answer under ${otherTab === 'posted' ? 'Posted' : 'Helping'}`}
+          onPress={() => setActiveTab(otherTab)}
+        />
+      )}
+      {!!stale && (
+        <Text style={type.small} accessibilityLiveRegion="polite">
+          {stale}
+        </Text>
+      )}
+    </View>
+  );
+
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
-      <View style={styles.header}>
-        <Text accessibilityRole="header" style={type.title}>My gigs</Text>
-        <Choices
-          options={[
-            { value: 'posted', label: `Posted (${posted.length})` },
-            { value: 'helping', label: `Helping (${helping.length})` },
-          ]}
-          value={activeTab}
-          onChange={setActiveTab}
-        />
-        {waitingThere > 0 && (
-          <Button
-            kind="link"
-            label={`${waitingThere} ${waitingThere === 1 ? 'gig needs' : 'gigs need'} your answer under ${otherTab === 'posted' ? 'Posted' : 'Helping'}`}
-            onPress={() => setActiveTab(otherTab)}
-          />
-        )}
-        {!!stale && (
-          <Text style={type.small} accessibilityLiveRegion="polite">
-            {stale}
-          </Text>
-        )}
-      </View>
+      {!largeText && header}
       <FlatList
         // Each side starts at its top, where what was just posted or taken is
         key={activeTab}
@@ -208,6 +213,8 @@ export default function MyOrdersScreen({ navigation }: Props) {
             colors={[colors.navy]}
           />
         }
+        // With large text it would leave the gigs no room
+        ListHeaderComponent={largeText ? <View style={styles.headerInList}>{header}</View> : null}
         ListEmptyComponent={emptyState()}
         renderItem={({ item }) => (
           <GigRow
@@ -227,6 +234,7 @@ export default function MyOrdersScreen({ navigation }: Props) {
 const styles = StyleSheet.create({
   screen: { flex: 1, backgroundColor: colors.paper },
   header: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16, gap: 14 },
+  headerInList: { backgroundColor: colors.paper, borderBottomWidth: 1, borderBottomColor: colors.line },
   list: { flex: 1, backgroundColor: colors.white, borderTopWidth: 1, borderTopColor: colors.line },
   listContent: { flexGrow: 1 },
 });
