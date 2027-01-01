@@ -188,9 +188,17 @@ it('keeps every old row, loads it for each person, and hides what was hidden', a
   expect((await get('/users/me', 'ann')).body.user).toMatchObject({ emailVerified: true, notificationRadius: 2000 });
   expect((await get('/users/me', 'ben')).body.user).toMatchObject({ notificationRadius: 500, expoPushToken: 'ExponentPushToken[old-ben]' });
   // Old blocks and old demo gigs still hide what they should
-  expect(await nearby('ben')).toEqual(['pending']);
+  // No card is behind its reward, so nobody is offered work for it
+  expect(await nearby('ben')).toEqual([]);
   expect(await nearby('cat')).toEqual([]);
   expect(await nearby('rev2')).toEqual(['demo']);
+});
+
+it('an old open or cancelled gig without a card payment is not taken or opened again', async () => {
+  const taken = await h.http('POST', `/orders/${gigs.pending}/accept`, { as: as('ben') });
+  expect([taken.status, taken.body.message]).toEqual([400, 'This gig has not been paid yet']);
+  const opened = await h.http('PATCH', `/orders/${gigs.cancelled}`, { as: as('ann'), body: { title: 'Again' } });
+  expect([opened.status, opened.body.message]).toEqual([400, 'A cancelled gig cannot be opened again. Post a new gig instead.']);
 });
 
 it('old accepted gigs can still be finished and pay the helper', async () => {

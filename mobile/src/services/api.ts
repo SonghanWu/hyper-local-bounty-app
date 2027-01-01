@@ -1,4 +1,4 @@
-import axios, { AxiosError } from 'axios';
+import axios, { AxiosError, AxiosResponse } from 'axios';
 import * as SecureStore from 'expo-secure-store';
 import { AuthResponse, RegisterRequest, LoginRequest, User } from '../types/user.types';
 import { API_BASE_URL } from '../../config/api.config';
@@ -99,14 +99,19 @@ async function dropExpiredSession(error: any) {
   onSessionExpired?.();
 }
 
+/** A public Wi-Fi's own login page answers instead of our server. */
+function ours(response: AxiosResponse) {
+  if (typeof response.data === 'string') {
+    throw new AxiosError('Not an answer from PinGig', AxiosError.ERR_BAD_RESPONSE, response.config, response.request);
+  }
+  return response;
+}
+
 // Add response interceptor for debugging
 api.interceptors.response.use(
   async (response) => {
     await stillAsked(response.config);
-    // A public Wi-Fi's own login page answers instead of our server
-    if (typeof response.data === 'string') {
-      throw new AxiosError('Not an answer from PinGig', AxiosError.ERR_BAD_RESPONSE, response.config, response.request);
-    }
+    ours(response);
     console.log(`[API Response] ${response.status} ${response.config.url}`);
     return response;
   },
@@ -131,6 +136,7 @@ api.interceptors.response.use(
 
 /** Asks without the reactions above, when a 401 is an answer and not the end of the login. */
 const quietly = axios.create({ baseURL: API_URL, timeout: 15000 });
+quietly.interceptors.response.use(ours);
 
 export const authApi = {
   register: async (data: RegisterRequest): Promise<AuthResponse> => {

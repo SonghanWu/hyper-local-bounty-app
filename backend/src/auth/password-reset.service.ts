@@ -7,6 +7,7 @@ import * as bcrypt from 'bcrypt';
 import { User } from '../users/user.entity';
 import { UsersService } from '../users/users.service';
 import { RateLimitService } from '../redis/rate-limit.service';
+import { loginName } from './dto/register.dto';
 import { MailService } from '../mail/mail.service';
 import { demoGroupOf } from '../orders/review-demo';
 
@@ -114,7 +115,8 @@ export class PasswordResetService {
 
   private async isUsualPlace(user: User, ip: string): Promise<boolean> {
     return (
-      (await this.rateLimit.isKnown(user.email, ip)) || (!!user.phone && (await this.rateLimit.isKnown(user.phone, ip)))
+      (await this.rateLimit.isKnown(user.email, ip)) ||
+      (!!user.phone && (await this.rateLimit.isKnown(loginName(user.phone), ip)))
     );
   }
 
@@ -167,6 +169,6 @@ export class PasswordResetService {
     this.usersService.sessionsEnded.next(user.id);
     this.mailService.passwordChanged(user);
     // Trying until told to stop is why many come here
-    await this.rateLimit.forgetLoginFailures([user.email, ...(user.phone ? [user.phone] : [])], ip);
+    await this.rateLimit.forgetLoginFailures([user.email, ...(user.phone ? [loginName(user.phone)] : [])], ip);
   }
 }

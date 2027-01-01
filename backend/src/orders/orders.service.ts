@@ -642,7 +642,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       )
       .where('order.status = :status', { status: OrderStatus.PENDING })
       .andWhere('order.paymentStatus IN (:...visiblePaymentStatuses)', {
-        visiblePaymentStatuses: [OrderPaymentStatus.NOT_REQUIRED, OrderPaymentStatus.PAID],
+        visiblePaymentStatuses:
+          this.paymentsService.enabled && !viewerGroup
+            ? [OrderPaymentStatus.PAID]
+            : [OrderPaymentStatus.NOT_REQUIRED, OrderPaymentStatus.PAID],
       })
       .andWhere('order.requesterId != :userId', { userId })
       .andWhere('order.isDemo = :viewerIsDemo', { viewerIsDemo: viewerGroup !== null })
@@ -853,7 +856,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         // No money moves for demo orders, so no payout account is needed.
       } else if (order.paymentStatus === OrderPaymentStatus.PAID) {
         await this.paymentsService.assertCanReceivePayouts(helperId, manager);
-      } else if (order.paymentStatus !== OrderPaymentStatus.NOT_REQUIRED) {
+      } else if (order.paymentStatus !== OrderPaymentStatus.NOT_REQUIRED || this.paymentsService.enabled) {
+        // Also one from before cards: nobody's card would pay the helper
         throw new BadRequestException('This gig has not been paid yet');
       }
 
@@ -1952,6 +1956,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
       // Deleting and suspending don't see a cancelled gig, so they must not run while it opens again
       if (wasCancelled) await this.usersService.lockActiveUser(manager, userId);
+
+      // One from before cards has nothing behind its reward
+      if (wasCancelled && !order.isDemo && this.paymentsService.enabled) {
+        throw new BadRequestException('A cancelled gig cannot be opened again. Post a new gig instead.');
+      }
 
       // Cancelled on another phone while the form was open. Older apps don't say
       if (wasCancelled && updateOrderDto.reopens === false && order.paymentStatus === OrderPaymentStatus.NOT_REQUIRED) {

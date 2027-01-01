@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import {
   Image,
   KeyboardAvoidingView,
@@ -41,6 +41,13 @@ export default function LoginScreen({ navigation }: Props) {
 
   /** The keyboard's "go" gets past the busy button, and each extra try counts against them. */
   const trying = useRef(false);
+
+  // Back from "Forgot password?": what was wrong before says nothing about the new one
+  useEffect(() => {
+    if (!focused || !error) return;
+    setError(null);
+    setPassword('');
+  }, [focused]);
 
   const handleLogin = async () => {
     if (trying.current) return;

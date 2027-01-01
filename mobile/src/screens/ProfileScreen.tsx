@@ -21,7 +21,7 @@ import { isMixed } from '../utils/password';
 import { openLink, PRIVACY_URL, SUPPORT_URL, TERMS_URL } from '../utils/links';
 import { formatDistance } from '../utils/format';
 import { StampRow } from '../components/Stamps';
-import { Button, Choices, Field, Loading } from '../components/ui';
+import { Button, Choices, Field, Loading, Message } from '../components/ui';
 import { colors, type } from '../theme';
 import { isAnswerLost, showError, inWords, isLoginExpired } from '../utils/showError';
 import { useReload } from '../utils/useReload';
@@ -36,6 +36,7 @@ interface BlockedPerson {
 export default function ProfileScreen({ navigation }: { navigation: TabNavigation }) {
   const [isDeleting, setIsDeleting] = useState(false);
   const [isLoading, setIsLoading] = useState(true);
+  const [failed, setFailed] = useState<string | null>(null);
   const [isSaving, setIsSaving] = useState(false);
   const [name, setName] = useState('');
   const [email, setEmail] = useState('');
@@ -101,6 +102,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
         saved.current = now;
         unsure.current = { name: false, notificationRadius: false };
         isLoaded.current = true;
+        setFailed(null);
         // Whatever is being changed here stays
         setName((name) => (name === before.name ? now.name : name));
         setEmail(user.email ?? '');
@@ -110,6 +112,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
       }
     } catch (error: any) {
       console.error('Failed to load profile:', error);
+      if (!isLoaded.current) setFailed(inWords(error));
       if (!isLoaded.current && !quietly) showError("Couldn't load your profile", error);
     }
     setIsLoading(false);
@@ -266,6 +269,20 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
     );
   }
 
+  // Not an empty form: saving it would make no sense. Logging out below still does
+  const retry = failed !== null && (
+    <Message icon="cloud-offline-outline" title="Couldn't load your profile" problem body={failed}>
+      <Button
+        label="Try again"
+        onPress={() => {
+          setIsLoading(true);
+          loadUserProfile(true);
+          loadBlocked();
+        }}
+      />
+    </Message>
+  );
+
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
       <KeyboardAvoidingView
@@ -277,66 +294,68 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
 
           <StampRow />
 
-          <View style={styles.section}>
-            <Field
-              label="Name"
-              maxLength={50}
-              value={name}
-              onChangeText={setName}
-              autoComplete="name"
-              textContentType="name"
-            />
-            <Field label="Email" value={email} editable={false} hint="Email can't be changed." />
-
-            <Text style={type.strong}>Tell me about new gigs within</Text>
-            <Text style={[type.small, styles.radiusHint]}>
-              We send a notification when someone posts that close to you, if alerts for new gigs are on under Nearby.
-            </Text>
-            <Choices
-              options={RADII.map((value) => ({ value, label: formatDistance(value) }))}
-              value={notificationRadius}
-              onChange={setNotificationRadius}
-            />
-
-            {changingPassword ? (
-              <View style={styles.password}>
-                <Field
-                  label="Current password"
-                  value={currentPassword}
-                  onChangeText={setCurrentPassword}
-                  secret
-                  autoComplete="current-password"
-                  textContentType="password"
-                />
-                <Field
-                  label="New password"
-                  hint="At least 8 characters, with an uppercase letter, a lowercase letter and a number."
-                  value={newPassword}
-                  onChangeText={setNewPassword}
-                  secret
-                  autoComplete="new-password"
-                  textContentType="newPassword"
-                />
-                <Field
-                  label="Confirm new password"
-                  value={confirmPassword}
-                  onChangeText={setConfirmPassword}
-                  secret
-                  autoComplete="new-password"
-                  textContentType="newPassword"
-                />
-              </View>
-            ) : (
-              <Button
-                kind="link"
-                icon="key-outline"
-                label="Change password"
-                style={styles.passwordToggle}
-                onPress={() => setChangingPassword(true)}
+          {retry || (
+            <View style={styles.section}>
+              <Field
+                label="Name"
+                maxLength={50}
+                value={name}
+                onChangeText={setName}
+                autoComplete="name"
+                textContentType="name"
               />
-            )}
-            <Button label="Save changes" onPress={handleSave} loading={isSaving} />
-          </View>
+              <Field label="Email" value={email} editable={false} hint="Email can't be changed." />
+
+              <Text style={type.strong}>Tell me about new gigs within</Text>
+              <Text style={[type.small, styles.radiusHint]}>
+                We send a notification when someone posts that close to you, if alerts for new gigs are on under Nearby.
+              </Text>
+              <Choices
+                options={RADII.map((value) => ({ value, label: formatDistance(value) }))}
+                value={notificationRadius}
+                onChange={setNotificationRadius}
+              />
+
+              {changingPassword ? (
+                <View style={styles.password}>
+                  <Field
+                    label="Current password"
+                    value={currentPassword}
+                    onChangeText={setCurrentPassword}
+                    secret
+                    autoComplete="current-password"
+                    textContentType="password"
+                  />
+                  <Field
+                    label="New password"
+                    hint="At least 8 characters, with an uppercase letter, a lowercase letter and a number."
+                    value={newPassword}
+                    onChangeText={setNewPassword}
+                    secret
+                    autoComplete="new-password"
+                    textContentType="newPassword"
+                  />
+                  <Field
+                    label="Confirm new password"
+                    value={confirmPassword}
+                    onChangeText={setConfirmPassword}
+                    secret
+                    autoComplete="new-password"
+                    textContentType="newPassword"
+                  />
+                </View>
+              ) : (
+                <Button
+                  kind="link"
+                  icon="key-outline"
+                  label="Change password"
+                  style={styles.passwordToggle}
+                  onPress={() => setChangingPassword(true)}
+                />
+              )}
+              <Button label="Save changes" onPress={handleSave} loading={isSaving} />
+            </View>
+          )}
 
           {blocked.length > 0 && (
             <View style={styles.blocked}>

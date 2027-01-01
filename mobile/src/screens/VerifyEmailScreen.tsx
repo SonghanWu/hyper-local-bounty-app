@@ -92,6 +92,7 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
       setCodeSent(true);
       // The complaint was about the code before this one
       setError(null);
+      setCode('');
       Alert.alert('Code sent', `We sent a new code to ${email}.`);
     } catch (error: any) {
       showError('Could not resend', error);

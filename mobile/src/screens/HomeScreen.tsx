@@ -490,7 +490,15 @@ export default function HomeScreen({ navigation }: Props) {
     if (loadError) {
       return (
         <Message icon="cloud-offline-outline" title="Couldn't load gigs" problem body={loadError}>
-          <Button label="Try again" onPress={() => loadGigs(currentLocation, searchRadius)} />
+          <Button
+            label="Try again"
+            onPress={() => {
+              // Back to "Looking for gigs", or a slow answer makes the button look dead
+              setGigs(null);
+              setLoadError(null);
+              loadGigs(currentLocation, searchRadius);
+            }}
+          />
         </Message>
       );
     }
