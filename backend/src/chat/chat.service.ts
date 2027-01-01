@@ -179,8 +179,8 @@ export class ChatService {
       .orderBy('m.createdAt', 'DESC')
       .limit(MAX_HISTORY);
     if (userId !== order.requesterId) {
-      // A helper who took over must not read what was said to the previous one
-      query.andWhere('m.createdAt >= o.acceptedAt');
+      // A helper who took over must not read what was said to the previous one, also if they did since we looked
+      query.andWhere(order.chatSince ? 'm.createdAt >= o.acceptedAt' : 'o.helperId = :userId', { userId });
     }
     return (await query.getMany()).reverse();
   }
@@ -211,7 +211,7 @@ export class ChatService {
   async getReaders({ orderId, senderId, createdAt }: ChatMessage): Promise<string[]> {
     const order = await this.ordersRepository.findOneByOrFail({ id: orderId });
     if (senderId !== order.requesterId && senderId !== order.helperId) return [];
-    const isForHelper = order.helperId && order.acceptedAt && createdAt >= order.acceptedAt;
+    const isForHelper = order.helperId && order.acceptedAt && (!order.chatSince || createdAt >= order.chatSince);
     return isForHelper ? [order.requesterId, order.helperId] : [order.requesterId];
   }
 

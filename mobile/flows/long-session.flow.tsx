@@ -168,6 +168,11 @@ test('eight gigs in a row, every ending, then the phone changes hands: nothing i
   await ben.goHome();
   await openNearbyGig(ben, 'Two');
   await accept(ben);
+  // What the two said before is still there, e.g. the door code
+  await ben.tap('Chat with Ann');
+  await ben.sees('About Two');
+  await ben.sees('Yes, Two');
+  await ben.goBack();
   await openMyGig(ann, 'Two');
   await markDone(ann, ben);
   await confirm(ann, ben);

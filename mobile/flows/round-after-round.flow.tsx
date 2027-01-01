@@ -103,8 +103,9 @@ test('taken and dropped three times before it gets done: one payment, one gig, n
   }
   await openNearbyGig(ben, 'Assemble a shelf');
   await takeAndTalk(ann, ben, 'Last try');
-  // The helper starts from when they last accepted
-  expect(rows(ben, /^(Try \d|Last try)[?!]$/).sort()).toEqual(['Last try!', 'Last try?']);
+  // It was Ben every time, so what the two said before is still there
+  const all = ['Last try', 'Try 1', 'Try 2', 'Try 3'].flatMap((words) => [`${words}!`, `${words}?`]);
+  expect(rows(ben, /^(Try \d|Last try)[?!]$/).sort()).toEqual(all);
   await ann.goBack();
   await ben.goBack();
   await finish(ann, ben);

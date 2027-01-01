@@ -150,6 +150,16 @@ export class Order {
   @Column('varchar', { array: true, default: () => "'{}'" })
   pastHelperIds: string[];
 
+  /**
+   * From when on the chat is between the requester and who helps now: a new
+   * helper must not read what was said to the one before. Null for all of it,
+   * as when the same one dropped out and came back.
+   */
+  get chatSince(): Date | null {
+    const isBack = !!this.helperId && this.pastHelperIds?.length > 0 && this.pastHelperIds.every((id) => id === this.helperId);
+    return isBack ? null : this.acceptedAt;
+  }
+
   // The bank gave the requester the money back after a chargeback.
   @Column({ type: 'timestamp', nullable: true })
   bankReturnedAt: Date | null;
