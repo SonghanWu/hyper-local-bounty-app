@@ -176,6 +176,12 @@ it('while Expo has trouble the receipts wait, but not longer than Expo keeps the
   expect(await waiting()).toBe(0);
 });
 
+it('a Redis that takes the question and never answers does not keep the next run from starting', async () => {
+  const silent = { zRemRangeByScore: async () => 0, zRangeByScore: () => new Promise(() => undefined) };
+  const client = jest.spyOn(h.get(RedisService), 'getClient').mockReturnValue(silent as any);
+  await expect(read(16)).rejects.toThrow('Redis does not answer').finally(() => client.mockRestore());
+}, 15_000);
+
 it('a receipt that Expo does not have yet is asked for again, and holds up no other', async () => {
   const [ann, ben] = [await person('Ann'), await person('Ben')];
   await h.get(PushReceiptsService).expect([{ to: ann.token }], [{ status: 'ok', id: 'late' }]);

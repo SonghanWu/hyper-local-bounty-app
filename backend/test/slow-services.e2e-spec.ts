@@ -154,6 +154,29 @@ describe('Stripe never answers', () => {
     ).toBe('ok');
   });
 
+  it('a helper can still say no to cancelling while many payments wait', async () => {
+    const asked = await h.acceptedOrder(ann, ben);
+    await post(ann, `/orders/${asked.id}/cancel`);
+    const gigs = [];
+    for (let i = 0; i < 8; i++) gigs.push(await h.acceptedOrder(ann, ben));
+    const hanging = stripeHangs('createTransfer');
+    waiting.push(...gigs.map((gig) => post(ann, `/orders/${gig.id}/complete`).catch(() => undefined)));
+    for (let i = 0; i < 100 && hanging.mock.calls.length < 4; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(await quick(post(ben, `/orders/${asked.id}/cancel-request/decline`))).toBe('ok');
+  });
+
+  it('news from the bank about many gigs at once leaves the app usable', async () => {
+    const gigs = [];
+    for (let i = 0; i < 12; i++) gigs.push(await h.completedOrder(ann, ben));
+    const slow = jest.spyOn(h.stripe, 'reverseTransfer').mockImplementation(hang);
+    undo.push(() => slow.mockRestore());
+    waiting.push(...gigs.map(({ id, paymentIntentId }) =>
+      h.webhook('charge.dispute.created', { id: `dp_${id}`, payment_intent: paymentIntentId }).catch(() => undefined)));
+    for (let i = 0; i < 100 && !slow.mock.calls.length; i++) await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 500));
+    expect(await quick(h.http('GET', '/orders/nearby?latitude=40.8&longitude=-73.9', { as: await h.user('Cat') }))).toBe('ok');
+  });
+
   it('a newcomer whose payout setup is being checked doesn’t keep the gig from others', async () => {
     const newcomer = await h.user('New', false, { stripeAccountId: `acct_new_${ann.id}`, stripePayoutsEnabled: false });
     const gig = await h.paidOrder(ann);

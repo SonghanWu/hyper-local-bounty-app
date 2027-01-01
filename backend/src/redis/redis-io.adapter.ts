@@ -3,6 +3,7 @@ import { ConfigService } from '@nestjs/config';
 import { IoAdapter } from '@nestjs/platform-socket.io';
 import { createAdapter } from '@socket.io/redis-adapter';
 import { createClient } from 'redis';
+import { atMost } from '../common/at-most';
 import { redisOptions } from './redis.service';
 
 /**
@@ -45,6 +46,7 @@ export class RedisIoAdapter extends IoAdapter {
   }
 
   async dispose() {
-    await Promise.all([this.publisher, this.subscriber].map((client) => client.quit().catch(() => undefined)));
+    // A dead connection never gives the answer this waits for
+    await atMost(2000, Promise.all([this.publisher, this.subscriber].map((client) => client.quit().catch(() => undefined))));
   }
 }

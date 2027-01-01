@@ -1712,7 +1712,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
       await manager.save(Order, order);
     };
-    await surely(this.dataSource, async (manager) => {
+    // Stripe is asked meanwhile
+    await this.moneySurely(async (manager) => {
       await apply(manager);
       // Also where apply returned early after it had something to tell
       for (const update of updates) await this.holdUpdateMail(manager, update);
@@ -2317,7 +2318,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /** The helper's answer to a pending cancellation request. */
   async answerCancelRequest(orderId: string, helperId: string, answer: CancelAnswer): Promise<Order> {
     let notify: OrderUpdate | null = null;
-    await this.moneySurely(async (manager) => {
+    const save = async (manager: EntityManager) => {
       const order = await this.lockOrder(manager, orderId);
       if (order.helperId !== helperId) {
         throw new BadRequestException('Only the helper can answer a cancellation request');
@@ -2355,7 +2356,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         },
       };
       await this.holdUpdateMail(manager, notify);
-    });
+    };
+    // A no moves no money, so it need not wait behind those that wait for Stripe
+    await (answer === CancelAnswer.APPROVE ? this.moneySurely(save) : surely(this.dataSource, save));
     this.notifyOrderUpdate(notify);
     return this.findOrderById(orderId);
   }
