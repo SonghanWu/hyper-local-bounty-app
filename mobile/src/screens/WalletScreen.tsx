@@ -222,9 +222,9 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
 
     // If current user is the sender
     if (transaction.fromUserId === currentUserId) {
-      // Try to extract total amount from description
+      // Try to extract total amount from description, not from a gig's title in it
       // Format: "Transfer: $10.00 (Platform fee: $1.00, Net: $9.00)"
-      const match = transaction.description?.match(/Transfer: \$(\d+\.?\d*)/);
+      const match = transaction.description?.match(/^Transfer: \$(\d+\.?\d*)/);
       if (match && match[1]) {
         return parseFloat(match[1]);
       }
