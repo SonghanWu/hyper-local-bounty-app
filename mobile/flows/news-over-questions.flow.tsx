@@ -147,9 +147,9 @@ test('"Is the work done?" is up while the helper drops out and another takes the
 
   if (ann.device.os === 'ios') await ann.answer('Is the work done?', 'Complete');
   else {
-    await ann.answerWithNews('Gig updated', 'Is the work done?', 'Complete');
-    // The second piece of news waits behind the first
-    await ann.answer('Gig updated');
+    // Only the newest waits: who helps now
+    const { message } = await ann.answerWithNews('Gig updated', 'Is the work done?', 'Complete');
+    expect(message).toMatch(/Cat accepted/);
   }
   expect((await ann.answer('Could not complete this gig')).message).toMatch(/someone else/i);
   expect(row(id)).toMatchObject({ status: 'ACCEPTED', paymentStatus: 'PAID' });

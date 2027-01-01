@@ -287,8 +287,9 @@ test('a verdict for the helper completes the gig and leaves the open chat writab
   await ann.answer('Report a problem?', 'Report problem');
   await ann.tap('Chat with Ben');
   await ann.answer('Gig updated');
-  await ben.answer(/Gig updated/);
-  await ben.answer(/Gig updated/);
+  // The report, then the verdict, which on Android takes the place of the report if that is still unread
+  await ben.until(() => ben.news().some((n) => n.message?.includes('paid')), 'the verdict');
+  ben.putAway();
 
   await chat(ann, 'I disagree');
   await ben.sees('I disagree');
