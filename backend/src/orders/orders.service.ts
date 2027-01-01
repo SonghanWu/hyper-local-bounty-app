@@ -1596,6 +1596,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
               if (!theirAccount && error.code !== 'balance_insufficient') throw error;
               // Stripe gives up after a few days, so the sweep takes it from here
               if (theirAccount) cannotRepay = error;
+              // They wait for it, and it is not their doing. They hear again once it is there
+              else tell(order.helperId, 'COMPLETED', `The bank decided for us: PinGig will return your payment for "${order.title}" to your balance as soon as it can.`);
               await this.claimNotice(manager, `repay ${order.id}`);
               mail = `The chargeback was closed in our favor, but ${theirAccount ? "the helper's Stripe account can't be sent money" : `PinGig's Stripe balance is too low to send the money`}, so they are not paid again yet. PinGig keeps trying and pays them as soon as it can: don't pay them by hand.`;
               break;
