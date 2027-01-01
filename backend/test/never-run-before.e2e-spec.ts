@@ -182,10 +182,15 @@ describe('Mail that is down for a while', () => {
     const queue = () => h.db.getRepository(UnsentMail).countBy({ userId: ben.id });
     h.mails.length = 0;
     // One hiccup, once the gig and its news are saved
-    jest.spyOn(h.get(UsersService), 'findById').mockRejectedValueOnce(hiccup());
+    const looked = jest.spyOn(h.get(UsersService), 'findById').mockRejectedValueOnce(hiccup());
     await h.orders.cancelOrder(order.id, ann.id);
-    await until(async () => (await queue()) === 1);
-    await (h.orders as any).retryMails();
+    await until(async () => looked.mock.calls.length > 0);
+    expect(await queue()).toBe(1);
+    // The first try may still hold it
+    await until(async () => {
+      await (h.orders as any).retryMails();
+      return (await queue()) === 0;
+    });
     expect(h.mails.filter((m) => m.to === ben.email && m.text.includes('48 hours'))).toHaveLength(1);
   });
 
