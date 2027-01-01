@@ -88,6 +88,7 @@ services. It also fails if the backend logged an error that no screen showed.
 | `stamps` | The small rewards for finished gigs: earned by both people, shown on the gig and in the profile, and kept without signal |
 | `kept-on-the-phone` | What stays in storage and the Keychain: left by an older version, cut off, missing, restored onto a new phone, unreadable at startup, a full disk, the app killed midway, a login that expired weeks ago |
 | `login-unreadable` | Android: a saved login that can never be decrypted does not stop signing in. |
+| `quiet-messages` | Messages nothing else reads: alerts switched on with location off (Android), no signal when sending a code or a report. |
 
 `support/phone.tsx` only does what a person can: tapping something hidden,
 disabled or behind a dialog fails. When a step fails, it prints what was on screen.
