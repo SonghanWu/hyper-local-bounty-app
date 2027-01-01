@@ -117,6 +117,30 @@ it('two testers go through a whole gig, chat included, and no money moves', asyn
   expect(h.transfersFor(done)).toHaveLength(0);
 });
 
+it('what is said about the money of a practice gig says that none moves, in the app, by push and by mail', async () => {
+  const said: string[] = [];
+  const spies = [jest.spyOn((h.orders as any).locationGateway, 'sendOrderAcceptedNotification').mockImplementation((_: any, { message }: any) => void said.push(message)), jest.spyOn((h.orders as any).notificationsService, 'sendToUser').mockImplementation(async (...args: any[]) => void said.push(args[2]))];
+  const before = h.mails.length;
+  const taken = async () => {
+    const { order } = (await post(testerA, NYC, 'Paid dog walk')).body;
+    expect((await h.http('POST', `/orders/${order.id}/accept`, { as: testerB })).status).toBe(201);
+    return order.id;
+  };
+  const done = await taken();
+  await h.http('POST', `/orders/${done}/mark-done`, { as: testerB });
+  await h.http('POST', `/orders/${done}/complete`, { as: testerA });
+  const off = await taken();
+  await h.http('POST', `/orders/${off}/cancel`, { as: testerA });
+  await h.http('POST', `/orders/${off}/cancel-request/accept`, { as: testerB });
+  expect((await h.order(off)).status).toBe('CANCELLED');
+  await new Promise((r) => setTimeout(r, 500));
+  spies.forEach((spy) => spy.mockRestore());
+  const mailed = h.mails.slice(before).filter((m) => m.subject.startsWith('News')).map((m) => m.text);
+  const aboutMoney = (text: string) => /paid|refund|reward/i.test(text.replace(/".*"/g, ''));
+  expect(said.filter(aboutMoney).length).toBeGreaterThanOrEqual(4);
+  expect([...said, ...mailed].filter((text) => aboutMoney(text) !== text.includes('practice gig'))).toEqual([]);
+});
+
 it('nobody can lock the others out of a shared tester account', async () => {
   const pw = await h.http('PATCH', '/users/me', {
     as: testerA,

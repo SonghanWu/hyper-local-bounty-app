@@ -87,6 +87,15 @@ describe('Demo and real accounts', () => {
     expect(pushedTo).not.toContain(`ExponentPushToken[${demo.id}]`);
   });
 
+  it('a new demo gig is pushed to demo accounts nearby, and to nobody else', async () => {
+    const [poster, near, real] = [await tester('Ta'), await tester('Tb'), await h.user('Real')];
+    await phone(near);
+    await phone(real);
+    await h.http('POST', '/orders', { as: poster, body: { title: 'Demo', rewardAmount: 15, ...WHERE } });
+    await pause();
+    expect(pushedTo).toEqual([`ExponentPushToken[${near.id}]`]);
+  });
+
   it('a real person can’t get into a demo gig’s chat', async () => {
     const [a, b, real] = [await tester('Ta'), await tester('Tb'), await h.user('Real')];
     const posted = await h.http('POST', '/orders', { as: a, body: { title: 'Demo', rewardAmount: 15, ...WHERE } });

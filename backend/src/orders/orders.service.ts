@@ -142,6 +142,19 @@ interface OrderUpdate {
 /** A gig that was taken for longer than this is announced again when its helper leaves. */
 const ANNOUNCE_AGAIN_MS = 10 * 60 * 1000;
 
+const PRACTICE = 'This is a practice gig, so no real money moves.';
+
+/** Not by its title. */
+const speaksOfMoney = ({ payload }: OrderUpdate) => /\b(paid|pays?|payment|refund(ed|s)?|reward)\b/i.test(payload.message.replace(/".*"/s, ''));
+
+/** Said by the app's own questions as well (OrderDetailScreen). */
+function sayItIsPractice(update: OrderUpdate): void {
+  if (!speaksOfMoney(update) || update.payload.message.endsWith(PRACTICE)) return;
+  const add = (text: string) => `${text}${/[.!?]$/.test(text) ? '' : '.'} ${PRACTICE}`;
+  update.payload.message = add(update.payload.message);
+  if (update.push) update.push = add(update.push);
+}
+
 @Injectable()
 export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(OrdersService.name);
@@ -483,6 +496,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       publicSpot(order),
       order.requesterId, // Don't notify the requester
       droppedBy,
+      demoGroupOfOrder(order),
     );
   }
 
@@ -502,10 +516,14 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       // Demo account: no payment, no escrow, and no push to real users
       // nearby. Only other demo accounts of the same group can see it.
       if (this.paymentsService.enabled) this.paymentsService.assertRewardAllowed(createOrderDto.rewardAmount);
-      return this.dataSource.transaction(async (manager) => {
+      let isNew = true;
+      const posted = await this.dataSource.transaction(async (manager) => {
         await this.usersService.lockActiveUser(manager, userId);
         const earlier = await this.findEarlierTry(manager, userId, createOrderDto.id);
-        if (earlier) return earlier;
+        if (earlier) {
+          isNew = false;
+          return earlier;
+        }
         return manager.save(
           Order,
           manager.create(Order, {
@@ -519,6 +537,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           }),
         );
       });
+      if (isNew) void beforeLeaving(this.notifyNearbyHelpers(posted));
+      return posted;
     }
 
     if (this.paymentsService.enabled) {
@@ -2308,7 +2328,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     });
 
     this.notifyOrderUpdate(notify);
-    if (reopened && !reopened.isDemo) {
+    if (reopened) {
       // Also so that scripts/moderate waits for it before it exits
       beforeLeaving(this.notifyNearbyHelpers(reopened, userId)).catch((error) =>
         this.logger.error(`Could not announce order ${orderId} again: ${error.message}`),
@@ -2636,6 +2656,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
    */
   private async notifyOrderUpdate(update: OrderUpdate | null): Promise<void> {
     if (!update) return;
+    if (speaksOfMoney(update)) {
+      const isDemo = await this.ordersRepository.existsBy({ id: update.payload.orderId, isDemo: true }).catch(() => false);
+      if (isDemo) sayItIsPractice(update);
+    }
     this.locationGateway.sendOrderAcceptedNotification(update.to, update.payload);
     const push = this.notificationsService
       .sendToUser(update.to, 'Gig update', update.push ?? update.payload.message, {
@@ -2648,8 +2672,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
   /** Call it after the last change to the gig: the state saved here drops the mail once it is old news. */
   private async holdUpdateMail(manager: EntityManager, update: OrderUpdate): Promise<void> {
-    const { to: userId, payload: { orderId, message } } = update;
-    const state = this.stateFrom(await manager.findOneByOrFail(Order, { id: orderId }));
+    const { to: userId, payload: { orderId } } = update;
+    const order = await manager.findOneByOrFail(Order, { id: orderId });
+    if (order.isDemo) sayItIsPractice(update);
+    const { message } = update.payload;
+    const state = this.stateFrom(order);
     update.mail = await this.holdMail(manager, { userId, orderId, state, message });
   }
 
