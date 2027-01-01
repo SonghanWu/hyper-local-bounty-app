@@ -1913,6 +1913,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         order.doneAt = null;
         order.disputedAt = null;
         order.aiReviewedAt = null;
+        order.aiRuling = null;
         order.aiClaimedAt = null;
       }
       if (updateOrderDto.title !== undefined) {
