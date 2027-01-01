@@ -103,6 +103,8 @@ export interface DeviceState {
   tray: string[];
   /** Who hears of a push that arrives while the app is open. */
   pushListeners: Set<(notification: object) => void>;
+  /** Calling these is the phone losing its position for a moment. */
+  watchFailures: Set<() => void>;
   /** The text size in the phone's settings. Android's largest is 2, the iPhone's 3.57. */
   fontScale: number;
   /** Google's or Apple's push service can't be reached. */
@@ -165,6 +167,7 @@ jest.mock('./device-state', () => ({
     notificationsAllowed: true,
     pushToken: null,
     fontScale: 1,
+    watchFailures: new Set(),
     tray: [],
     pushListeners: new Set(),
     pushServiceDown: false,
@@ -301,6 +304,7 @@ jest.mock('expo-location', () => {
     watchPositionAsync: async (
       options: { mayShowUserSettingsDialog?: boolean },
       onLocation: (p: unknown) => void,
+      onError?: (reason: string) => void,
     ) => {
       // No watch without permission (LocationModule.kt watchPositionImplAsync, EXPermissionsMethodsDelegate on iOS)
       if (!device.locationAllowed) throw new Error('Location permission is not granted');
@@ -308,7 +312,14 @@ jest.mock('expo-location', () => {
       if (device.watchStartsAfter) await new Promise((resolve) => setTimeout(resolve, device.watchStartsAfter));
       if (device.locationOn && device.gpsMs !== Infinity) onLocation(position());
       device.watchers.add(onLocation);
-      return { remove: () => void device.watchers.delete(onLocation) };
+      // One error ends the watch, and only who asked hears of it (LocationsStreamer.swift)
+      const fail = () => {
+        device.watchers.delete(onLocation);
+        device.watchFailures.delete(fail);
+        onError?.('The operation couldn’t be completed. (kCLErrorDomain error 0.)');
+      };
+      device.watchFailures.add(fail);
+      return { remove: () => void (device.watchers.delete(onLocation), device.watchFailures.delete(fail)) };
     },
   };
 });

@@ -29,4 +29,39 @@ describe('A chargeback after a partial refund', () => {
     const { mail } = await lostAfterRefund(500, 1000);
     expect(mail).toContain('still holds the other $5.00');
   });
+
+  describe('once the helper was paid', () => {
+    const disputed = async (refunded: number, amount: number) => {
+      const [requester, helper] = [await h.user('Rita'), await h.user('Hal')];
+      const order = await h.completedOrder(requester, helper, 20);
+      const payment_intent = (await h.order(order.id)).paymentIntentId;
+      await h.webhook('charge.refunded', { payment_intent, refunded: false, amount_refunded: refunded });
+      const dispute = { id: `dp_${order.id}`, payment_intent, amount };
+      await h.webhook('charge.dispute.created', { ...dispute, status: 'needs_response' });
+      const balance = () => h.stripe.getAvailableBalanceCents(helper.stripeAccountId);
+      const close = (status: string) => h.webhook('charge.dispute.closed', { ...dispute, status });
+      const mail = (about: string) => h.teamMails(about).find((m) => m.text.includes(order.id)).text;
+      return { balance, close, mail };
+    };
+
+    it('a chargeback over all that is left takes their share back, like one over the whole', async () => {
+      const { balance, close, mail } = await disputed(100, 1900);
+      expect(await balance()).toBe(0);
+      await close('lost');
+      expect(await balance()).toBe(0);
+      expect(mail('chargeback lost')).toContain("The helper's share had been taken back");
+    });
+
+    it('and gives it back if the bank decides for us', async () => {
+      const { balance, close } = await disputed(100, 1900);
+      await close('won');
+      expect(await balance()).toBe(1700);
+    });
+
+    it('over less than that, they keep it', async () => {
+      const { balance, mail } = await disputed(100, 1000);
+      expect(await balance()).toBe(1700);
+      expect(mail('chargeback opened')).toContain('The helper keeps their payment');
+    });
+  });
 });

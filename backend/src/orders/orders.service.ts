@@ -1287,6 +1287,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       const restCents = toCents(order.rewardAmount) - (disputedCents ?? toCents(order.rewardAmount));
       /** Rare: the bank wants only a part of the payment back. */
       const partOf = restCents > 0 ? `${dollars(disputedCents)} of the ${dollars(toCents(order.rewardAmount))}` : null;
+      /** With what a refund in Stripe returned before, which the bank can't ask for again. */
+      const isAllThatIsLeft = restCents <= (order.refundedCents ?? 0);
       const tell = (to: string | null, status: string, message: string) => {
         if (to) updates.push({ to, payload: { orderId: order.id, title: order.title, status, message } });
       };
@@ -1380,7 +1382,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           }
           if (held) {
             mail = 'The bank opened a chargeback. The reward is frozen. Answer it in the Stripe dashboard before its deadline.';
-          } else if (partOf && order.paymentStatus === OrderPaymentStatus.PAID_OUT) {
+          } else if (partOf && !isAllThatIsLeft && order.paymentStatus === OrderPaymentStatus.PAID_OUT) {
             mail = `The bank opened a chargeback over ${partOf} after the order was completed. The helper keeps their payment. Answer it in the Stripe dashboard before its deadline.`;
           } else if (
             order.paymentStatus === OrderPaymentStatus.PAID_OUT &&
@@ -1535,7 +1537,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
               ? kept > 0
                 ? `The chargeback was lost, so the requester has ${partOf} back and the order is cancelled. PinGig still holds the other ${dollars(kept)}: refund it in the Stripe dashboard${order.helperId ? ', or decide whether to pay the helper for work already done' : ''}.`
                 : `The chargeback over ${partOf} was lost and the order is cancelled. Nothing of the reward is left to refund: the rest was refunded before.${order.helperId ? ' Decide whether to pay the helper for work already done.' : ''}`
-              : `The chargeback over ${partOf} was lost after the helper was paid. PinGig bears the loss.`;
+              : order.stripeTransferReversalId
+                ? mail
+                : `The chargeback over ${partOf} was lost after the helper was paid. PinGig bears the loss.`;
           }
           if (ours) {
             close(
