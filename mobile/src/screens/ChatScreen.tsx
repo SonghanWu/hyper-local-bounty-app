@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { AccessibilityInfo, Alert, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Alert, AppState, Pressable, Share, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useHeaderHeight } from '@react-navigation/elements';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -25,6 +25,7 @@ import notificationService from '../services/notification.service';
 import { ChatOutbox, Sending, watchSending } from '../services/chat-outbox';
 import { currentLogin } from '../services/login';
 import { isLoginExpired, inWords } from '../utils/showError';
+import { openLink } from '../utils/links';
 import { Person, showSafetyMenu } from '../utils/safety';
 import { Button, Loading, Message, useAnnounce } from '../components/ui';
 import { colors, fonts, radius, type } from '../theme';
@@ -32,7 +33,6 @@ import { colors, fonts, radius, type } from '../theme';
 const CATCH_UP_AGAIN_MS = 1500;
 const CHATTING_RECONNECT_MS = 2000;
 /** The server refuses longer ones. */
-const LONGEST_MESSAGE = 2000;
 
 /** Unlike the library's own, leaves out what follows a link: "see x.com/menu，thanks" */
 const URL_MATCHER: LinkMatcher = {
@@ -41,6 +41,15 @@ const URL_MATCHER: LinkMatcher = {
     /(?:https?:\/\/|www\.)[\w.~:/?#[\]@!$&'()*+,;=%-]*[\w~/#=&%+$-](?:(?<=\([\w.~%-]+)\))?|(?<![\w.@+-])(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}(?![\w.%+-]*@)(?:\/(?:[\w.~:/?#[\]@!$&'()*+,;=%-]*[\w~/#=&%+$-](?:(?<=\([\w.~%-]+)\))?)?)?/gi,
   getLinkUrl: (text) => (/^https?:\/\//i.test(text) ? text : `http://${text}`),
 };
+
+/** What can be tapped in a message, for who can't reach a part of it with a screen reader. */
+const linksIn = (text: string) => [
+  ...[...text.matchAll(URL_MATCHER.pattern as RegExp)].map(([link]) => ({ link, url: URL_MATCHER.getLinkUrl!(link) })),
+  ...[...text.matchAll(/[\w.%+-]+@[\w-]+(?:\.[\w-]+)+/g)].map(([link]) => ({ link, url: `mailto:${link}` })),
+];
+
+/** The phone's own sheet has Copy on it. */
+const copyOrShare = (text: string) => void Share.share({ message: text }).catch(() => undefined);
 
 interface ChatScreenProps {
   route: {
@@ -355,13 +364,13 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
           // The server hung up, most likely because this login has ended, which
           // any request finds out. Otherwise connect again: it isn't automatic here.
           if (reason !== 'io server disconnect') return;
-          setTimeout(() => {
-            if (closed) return;
-            api
-              .get('/users/me')
-              .then(() => !closed && chatSocket?.connect())
-              .catch((error) => !closed && !isLoginExpired(error) && chatSocket?.connect());
-          }, COME_BACK_MS);
+          api
+            .get('/users/me')
+            .then(() => false)
+            .catch(isLoginExpired)
+            .then((ended) => {
+              if (!ended) setTimeout(() => !closed && chatSocket?.connect(), COME_BACK_MS);
+            });
         });
         chatSocket.on('connect_error', (error) => {
           console.error('Chat connection error:', error.message);
@@ -506,9 +515,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         textInputProps={{
           placeholder: 'Type a message',
           placeholderTextColor: colors.muted,
-          // Unsent messages that came back together can be longer. iOS refuses to shorten such a
-          // field, and Android hides the rest, so then only sending is refused
-          maxLength: draft.length > LONGEST_MESSAGE ? undefined : LONGEST_MESSAGE,
+          // No maxLength: it would cut the end off a long paste without a word. Sending says what is too long
           onChangeText: keepDraft,
           style: styles.input,
         }}
@@ -527,9 +534,19 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
               wrapperStyle={{ left: styles.theirs, right: styles.mine }}
               textStyle={{ left: styles.theirText, right: styles.myText }}
               // It would take "$150" and "1200 Main St" for phone numbers, and a tap would call them
-              messageTextProps={{ matchers: [URL_MATCHER], phone: false }}
+              messageTextProps={{ matchers: [URL_MATCHER], phone: false, onPress: (_message, url) => openLink(url) }}
+              onLongPressMessage={() => copyOrShare(text)}
               // Read as one, with who said it: the side it is on can't be heard
-              touchableProps={{ accessibilityRole: 'text', accessibilityLabel: `${who}: ${text}, ${pending ? 'sending' : time}` }}
+              touchableProps={{
+                accessibilityRole: 'text',
+                accessibilityLabel: `${who}: ${text}, ${pending ? 'sending' : time}`,
+                accessibilityActions: [
+                  ...linksIn(text).map(({ link, url }) => ({ name: url, label: `Open ${link}` })),
+                  { name: 'copy', label: 'Copy or share' },
+                ],
+                onAccessibilityAction: ({ nativeEvent: { actionName } }) =>
+                  actionName === 'copy' ? copyOrShare(text) : openLink(actionName),
+              }}
             />
           );
         }}

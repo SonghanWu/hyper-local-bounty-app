@@ -86,6 +86,8 @@ export interface DeviceState {
   /** Android's alerts that haven't reported how they ended. */
   unreported: Dialog[];
   openedLinks: string[];
+  /** Handed to the phone's own share sheet, where Copy is too. */
+  shared: string[];
   /** No app on the phone can open a link, e.g. the browser is switched off. */
   noBrowser: boolean;
   /** Payment sheets shown so far. */
@@ -159,6 +161,7 @@ jest.mock('./device-state', () => ({
     dialogs: [],
     unreported: [],
     openedLinks: [],
+    shared: [],
     noBrowser: false,
     sheetsShown: 0,
     payerKnown: false,

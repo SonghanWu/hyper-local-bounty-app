@@ -159,7 +159,10 @@ describe('Which phone', () => {
     await h.http('POST', '/users/push-token', { as: eve, body: { expoPushToken: phone(ann) } });
     const hers = await h.acceptedOrder(ann, ben);
     // Fay logged out without a connection, and the app reports it later
+    await h.db.getRepository(User).update(fay.id, { lastLatitude: 40.8, lastLongitude: -73.9, lastLocationUpdatedAt: new Date() });
     await h.http('POST', '/auth/forget-phone', { body: { expoPushToken: phone(fay) } });
+    // She may have switched alerts off while there was no connection
+    expect(await h.db.getRepository(User).findOneBy({ id: fay.id })).toMatchObject({ lastLatitude: null, lastLongitude: null });
     await h.acceptedOrder(fay, ben);
     const eves = await h.acceptedOrder(eve, ben);
     await arrived(1);

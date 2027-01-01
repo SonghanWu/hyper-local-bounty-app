@@ -6,6 +6,7 @@ import { Dimensions,
   DeviceEventEmitter,
   Linking,
   type AppStateStatus,
+  Share,
 } from 'react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { fireEvent, render, type RenderResult } from '@testing-library/react-native';
@@ -110,6 +111,10 @@ export class Phone {
       }
       device.openedLinks.push(url);
       return true;
+    });
+    jest.spyOn(Share, 'share').mockImplementation(async (content) => {
+      device.shared.push((content as { message: string }).message);
+      return { action: 'sharedAction' } as any;
     });
     jest.spyOn(AppState, 'addEventListener').mockImplementation((type, listener) => {
       if (type === 'change') this.appStateListeners.add(listener as any);
@@ -346,6 +351,22 @@ export class Phone {
     if (target) fireEvent.press(target);
     await this.settle();
     this.checkForCrash(`after tapping ${label}`);
+  }
+
+  /** What a screen reader offers for a message, by its first words. */
+  offers(about: string): string[] {
+    return this.spoken(about).props.accessibilityActions.map(({ label }: { label: string }) => label);
+  }
+
+  async choose(about: string, offer: string) {
+    const { props } = this.spoken(about);
+    const { name } = props.accessibilityActions.find(({ label }: { label: string }) => label === offer);
+    fireEvent(this.spoken(about), 'accessibilityAction', { nativeEvent: { actionName: name } });
+    await this.settle();
+  }
+
+  private spoken(about: string) {
+    return this.nodes().find(({ props }) => props.accessibilityActions && props.accessibilityLabel?.startsWith(about))!;
   }
 
   /** Do nothing for a moment. */
