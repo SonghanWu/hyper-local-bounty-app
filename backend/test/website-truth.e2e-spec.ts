@@ -1,12 +1,15 @@
 /** The numbers and stamps on the front page are the ones the server works with. */
 import { readFileSync } from 'fs';
 import { join } from 'path';
+import { POSITION_COUNTS_MS } from '../src/notifications/notifications.service';
+import { AI_DISPUTE_DELAY_MS, CANCEL_RESPONSE_MS, DONE_RESPONSE_MS } from '../src/orders/orders.service';
 import { stampsFor } from '../src/users/stamps';
 import { Harness } from './harness';
 
 jest.setTimeout(30000);
 
-const page = readFileSync(join(__dirname, '../../website/index.html'), 'utf8');
+const read = (name: string) => readFileSync(join(__dirname, `../../website/${name}.html`), 'utf8');
+const page = read('index');
 
 let h: Harness;
 beforeAll(async () => {
@@ -26,4 +29,18 @@ it('says the fee, the smallest and largest reward and the smallest payout', asyn
 it('names each stamp and says how it is earned', () => {
   const shown = [...page.matchAll(/stamp-[a-z-]+\.png"[^>]*><strong>([^<]+)<\/strong><span>([^<]+)<\/span>/g)];
   expect(shown.map(([, name, how]) => [name, `${how}.`])).toEqual(stampsFor([], 'me').map((s) => [s.name, s.how]));
+});
+
+it('gives everybody the hours that the server gives them', () => {
+  const hours = (ms: number) => `${ms / 3_600_000} hours`;
+  const [done, cancel, review] = [DONE_RESPONSE_MS, CANCEL_RESPONSE_MS, AI_DISPUTE_DELAY_MS].map(hours);
+  expect(page).toContain(`paid after ${done}`);
+  expect(page).toContain(`settled it after ${review}, an AI model`);
+  expect(read('terms')).toContain(`the requester has ${done} to confirm`);
+  expect(read('terms')).toContain(`still open after ${review}, an AI model`);
+  expect(read('terms')).toContain(`not respond within ${cancel}, the gig is cancelled`);
+  expect(read('support')).toContain(`don't respond within ${cancel}, the gig is cancelled`);
+  expect(read('support')).toContain(`automatically ${done} after the helper marks it done`);
+  expect(read('privacy')).toContain(`settled it after ${review}, the gig details`);
+  expect(read('privacy')).toContain(`for ${hours(POSITION_COUNTS_MS)} after that we use it`);
 });
