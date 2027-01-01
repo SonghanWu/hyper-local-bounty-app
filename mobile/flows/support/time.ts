@@ -41,7 +41,7 @@ afterEach(() => {
 /** Set when something happened to a gig, as if it had been then. */
 export function happenedAt(
   orderId: string,
-  column: 'createdAt' | 'acceptedAt' | 'doneAt' | 'completedAt' | 'cancelRequestedAt',
+  column: 'createdAt' | 'acceptedAt' | 'doneAt' | 'completedAt' | 'cancelRequestedAt' | 'disputedAt',
   when: Date,
 ) {
   const script = `

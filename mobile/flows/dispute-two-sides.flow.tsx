@@ -1,4 +1,5 @@
 import type { Phone } from './support';
+import { happenedAt } from './support/time';
 import { accept, chat, neighbours, openMyGig, openNearbyGig, postGig } from './support/people';
 
 async function startGig(requester: Phone, helper: Phone, title: string) {
@@ -132,4 +133,11 @@ test('a problem reported after one blocked the other: both are asked to email, n
   await ann.doesNotSee('Blocked people');
   await openMyGig(ann, 'Oil the hinges');
   await ann.sees(/Explain what happened in the chat by /);
+
+  // It waits for the team by now. A time that is over helps nobody
+  const [{ id }] = await ann.myGigs();
+  happenedAt(id, 'disputedAt', new Date(Date.now() - 30 * 3_600_000));
+  await ann.goBack();
+  await openMyGig(ann, 'Oil the hinges');
+  await ann.sees(/Explain what happened in the chat\. PinGig reviews both sides and decides/);
 });

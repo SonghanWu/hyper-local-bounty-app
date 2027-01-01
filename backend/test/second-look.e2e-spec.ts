@@ -120,6 +120,23 @@ it('while the bank reviews the payment, a problem can be reported after 72 hours
   expect((await h.order(order.id)).disputedAt).toBeTruthy();
 });
 
+it('while the bank reviews the payment, no message counts hours that do not run', async () => {
+  const [one, two] = [await h.acceptedOrder(ann, ben), await h.acceptedOrder(ann, ben)];
+  for (const { id, paymentIntentId } of [one, two]) {
+    await h.webhook('charge.dispute.created', { id: `dp_${id}`, payment_intent: paymentIntentId });
+  }
+  await settle();
+  h.mails.length = 0;
+  await h.orders.markDone(one.id, ben.id);
+  await h.orders.cancelOrder(two.id, ann.id);
+  await settle();
+  expect([mailed(ann), mailed(ben)]).toEqual([
+    [expect.stringContaining('until your bank has decided')],
+    [expect.stringContaining('once their bank has decided')],
+  ]);
+  expect([...mailed(ann), ...mailed(ben)].join()).not.toMatch(/\d+ hours/);
+});
+
 it('a helper whose owner is suspended during a bank review is not told to finish and be paid', async () => {
   const order = await h.acceptedOrder(ann, ben);
   await h.webhook('charge.dispute.created', { id: `dp_${order.id}`, payment_intent: order.paymentIntentId });

@@ -1028,7 +1028,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           orderId: order.id,
           title: order.title,
           status: 'DONE',
-          message: `Your helper finished "${order.title}". Confirm it or report a problem within 72 hours, or the helper is paid automatically.`,
+          // No clock runs while the bank decides
+          message: order.chargebackAt
+            ? `Your helper finished "${order.title}". Nobody is paid until your bank has decided about the payment. If something is wrong with the work, report a problem.`
+            : `Your helper finished "${order.title}". Confirm it or report a problem within 72 hours, or the helper is paid automatically.`,
         },
       };
       await this.holdUpdateMail(manager, notify);
@@ -2087,7 +2090,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             orderId: order.id,
             title: order.title,
             status: 'CANCEL_REQUESTED',
-            message: `The requester wants to cancel "${order.title}". If you don't respond within 48 hours, it will be cancelled and refunded.`,
+            message: order.chargebackAt
+              ? `The requester wants to cancel "${order.title}". This is settled once their bank has decided about the payment.`
+              : `The requester wants to cancel "${order.title}". If you don't respond within 48 hours, it will be cancelled and refunded.`,
           },
         };
         await this.holdUpdateMail(manager, notify);
