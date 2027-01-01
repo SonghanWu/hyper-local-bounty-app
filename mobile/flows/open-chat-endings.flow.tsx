@@ -216,8 +216,10 @@ test('three gigs in both directions end three ways, with trips through the tabs 
   while (ben.device.dialogs.length) await ben.answer('Gig updated');
   await ben.goHome();
   await ben.tap('My gigs');
-  await ben.tap(/^Helping \(/);
+  // The list opens on what Ben posted. His answer is due under the other tab
+  await ben.tap('1 gig needs your answer under Helping');
   await ben.sees('The requester wants to cancel: please answer');
+  expect(ben.reads(/your answer under/)).toBe(false);
   await ben.tap('Shovel snow');
   await ben.tap('Decline');
   await ben.answer('Decline cancellation?', 'Decline');

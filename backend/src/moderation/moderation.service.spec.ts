@@ -16,6 +16,10 @@ describe('Content filter', () => {
     expect(() => service.assertClean('Fine title', text)).toThrow('community guidelines');
   });
 
+  it('says which word it is, so an honest person can put it another way', () => {
+    expect(() => service.assertClean('Pick up my Xanax prescription')).toThrow(`don't allow "xanax"`);
+  });
+
   it.each([
     'Teach me a new method', // contains "meth"
     'Find my stolen bike',

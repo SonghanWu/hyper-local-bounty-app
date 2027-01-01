@@ -36,6 +36,31 @@ const ZH_TERMS = [
   '假证', '办证', '代考', '替考', '枪手', '洗钱', '赌博', '博彩',
 ];
 
+/**
+ * Words that are fine alone ("weed killer", "a water pistol") and refused only
+ * where someone trades in them, or asks for what is never honest.
+ */
+const TRADE = '(?:buy|buying|sell|selling|vendo|compro)\\s+(?:(?:me|my|you|your|a|an|any|some|cheap|real|legal)\\s+)*';
+const DRUGS = '(?:weed|marijuana|cannabis|edibles|shrooms|magic\\s+mushrooms|ketamine|percocets?|vyvanse|ritalin|thc\\s+(?:vapes?|carts?|pens?)|marihuana)';
+const ARMS = '(?:handguns?|pistols?|rifles?|firearms?|ar-?15s?|switchblades?|ammo|ammunition|armas\\s+de\\s+fuego)';
+const NOT_THE_DRUG = '(?![\\s-]*(?:killer|whacker|wacker|eater|barrier|control|puller|trimmer|remover|spray|bags?\\b))';
+const NOT_A_TOY = '(?![^.!?\\n]{0,40}\\b(?:nerf|airsoft|paintball|water|toy|bb|squeegee|grip|squats?)\\b)';
+const TRADE_REGEX = new RegExp(
+  [
+    `\\b${TRADE}${DRUGS}\\b${NOT_THE_DRUG}`,
+    `\\b${DRUGS}\\s+for\\s+sale\\b`,
+    `\\b${TRADE}${ARMS}\\b${NOT_A_TOY}`,
+    `(?<!\\b(?:water|squirt|toy|nerf|airsoft|bb|paintball|nail|cap)[\\s-]+)\\b${ARMS}\\s+for\\s+sale\\b${NOT_A_TOY}`,
+    `\\bfake\\s+(?:(?:student|school|college|state|columbia)\\s+ids?\\b|i\\.\\s?d\\.|driver'?s?\\s+licen[sc]es?\\b|diplomas?\\b)`,
+    `\\b(?:take|sit|write|do)\\s+(?:my|the|this|an?)\\s+(?:\\w+\\s+)?(?:exam|midterm|final|quiz|test)\\s+for\\s+me\\b`,
+    `\\bhaz\\s+mi\\s+examen\\b|\\bcocaína\\b|\\bidentificaci[oó]n\\s+falsa\\b`,
+    `\\bblow\\s+jobs?\\b|\\bhand\\s+jobs?\\b|\\bsugar\\s+(?:baby|babies)\\s+(?:wanted|needed)\\b|\\bmassage\\b[^.!?\\n]{0,20}\\bhappy\\s+ending\\b`,
+  ].join('|'),
+  'i',
+);
+const ZH_TRADE_REGEX =
+  /[买卖售]手枪(?![钻模玩])|[买卖售]子弹(?![头杯裤短笔])|管制刀具|(?<![放请病休产事婚寒暑])假(?:身份证|学历|文凭|驾照)|飞叶子|替我(?:去)?考试(?![中院])|(?:出租|收购)银行卡/;
+
 /** Everyday phrases that contain a blocked term: "a big hassle", "get documents", "spotless". */
 const HARMLESS_PHRASES = [
   /大麻[烦袋绳花将雀]|办证明|(?<=[a-z\d])\s*k\s*粉|k\s*粉丝|办证(?=件|大厅|中心|窗口|处)|枪手队/,
@@ -43,20 +68,28 @@ const HARMLESS_PHRASES = [
   /(?<=[消病])毒品|(?<=[放请病休产事婚寒暑])假证明|(?<=交)代考|现代考|古代考|时代考验|代考古|(?<=[支救])援交/,
   /(?<=[颜肤气脸角景特])色情|色情(?=人节|侣|歌|绪)|性服务(?=[员生器])|小姐服务(?=[很真也挺]|非常|态度|周到)|(?<![一二两三四五几每这整\d])个性服务|(?<=一次|弹|稳定)性服务|(?<=[水胶喷钉焊])枪(?:手|支架)/,
   // Nail gun staples, labour cost, wallet
+  /大麻[辣圆球酱]|办证[券书据]|代考[勤察]|替考(?:拉|研的)|枪花|[买卖]枪[型式虾]|枪支(?=持)|(?<=订书|机)枪手|毒品种|(?<=中)毒品尝|炸药(?=鸡|奖)|砍人[价参]|有色情节(?!目)|(?<=出)色情(?=商)|女性服务(?=中心)|(?<=[男惰])性服务|小姐服务(?=器)|k粉色|毒品(?=政策)|赌博(?=对|成瘾|危害)/,
   /[买卖]枪钉|砍人工|洗钱[包币]/,
   /\b(?:en|du|le|un|de)\s+retard\b/,
   /\bspic[\s-]+(?:and|&|n)[\s-]+span\b|\bford\s+escorts?\b/,
   /\btake\s+my\s+test\s+(?:kit|sample|tube|strip|result)s?\b/,
+  /\btake\s+my\s+(?:exam|test)\s+(?:stress|anxiety|notes?|papers?|books?|materials?)\b(?!\s+for\s+me)/,
   /\b(?:while|when|before|after|so)\s+i\s+(?:can\s+)?take\s+my\s+(?:test|exam)\b/,
   // Taking someone somewhere
   /\bescort\s+(?:my|our|his|her|their|an?|the)\s+(?:(?:elderly|old|older|younger|little|blind|disabled)\s+)?(?:mom|mum|dad|mother|father|grandma|grandpa|grandmother|grandfather|parents?|son|daughter|kids?|child|children|aunt|uncle|wife|husband|partner|sister|brother|niece|nephew|cousin|friends?|neighbou?rs?|roommate|family|guests?|visitors?|patient|dog)\b/,
   /\bescort\s+(?:me|us|him|her|them)\s+(?:to|from|home|back|through|across|while|when)\b/,
+  /\b(?:walking|safety|security|police|campus)\s+escorts?\b/,
+  // Handed out free by campus health
+  /\bfentanyl\s+(?:test(?:ing)?\s+)strips?\b/,
+  // Coursework
+  /\b(?:essays?|papers?|thesis|dissertation|article|lecture|seminar)\s+(?:on|about)\s+(?:[\w']+\s+){0,4}(?:cocaine|heroin|fentanyl|counterfeit|prostitution|sex\s+work|porn|meth|ecstasy|lsd|mdma)\b/,
+  /\b(?:if|whether)\s+(?:[\w']+\s+){1,5}counterfeit\b/,
   // A colour
-  /\bnude[\s-]+(?:colou?r(?:ed)?|shade|beige|heels|pumps|lipstick|tights|sandals|shoes|nail\s+polish)\b/,
+  /\bnude[\s-]+(?:pink|lip|gloss|bra|pantyhose|stockings|foundation|blush|eyeshadow|dress|slip|bodysuit|colou?r(?:ed)?|shade|beige|heels|pumps|lipstick|tights|sandals|shoes|nail\s+polish)\b/,
   // Tools, not weapons
-  /\b(?:glue|nail|staple|spray|paint|massage|heat|caulk(?:ing)?|grease|water|nerf|price|label|tape|soldering)[\s-]+gun\s+for\s+sale\b/,
+  /\b(?:glue|nail|staple|squirt|spray|paint|massage|heat|caulk(?:ing)?|grease|water|nerf|price|label|tape|soldering)[\s-]+gun\s+for\s+sale\b/,
   /\bcounterfeit[\s-]+(?:bill\s+|money\s+)?(?:detector|detection)\b/,
-  /\bchinks?\s+in\s+(?:the|my|our|a)\s+(?:wall|fence|door|window|floor|curtain|brickwork)s?\b/,
+  /\bchinks?\s+in\s+(?:the|my|our|a)\s+(?:wall|fence|door|window|floor|curtain|brickwork)s?\b|\bchinks?\s+of\s+light\b/,
 ];
 const HARMLESS = new RegExp(HARMLESS_PHRASES.map((r) => r.source).join('|'), 'gi');
 
@@ -81,7 +114,11 @@ export class ModerationService {
     const normalized = text.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(HARMLESS, ' … ');
     const en = normalized.match(EN_REGEX);
     if (en) return en[0].toLowerCase();
+    const trade = normalized.replace(/[’‘]/g, "'").match(TRADE_REGEX);
+    if (trade) return trade[0].toLowerCase();
     const compact = normalized.replace(/\s+/g, '');
+    const zhTrade = compact.match(ZH_TRADE_REGEX);
+    if (zhTrade) return zhTrade[0];
     for (const term of ZH_TERMS) {
       if (compact.toLowerCase().includes(term.toLowerCase())) return term;
     }
@@ -95,9 +132,11 @@ export class ModerationService {
   /** Throws 400 if any of the given texts contains blocked content. */
   assertClean(...texts: Array<string | null | undefined>): void {
     for (const text of texts) {
-      if (this.findViolation(text)) {
+      const found = this.findViolation(text);
+      if (found) {
+        // An honest person has to know which word to change
         throw new BadRequestException(
-          'This content violates the PinGig community guidelines. Please edit it and try again.',
+          `The PinGig community guidelines don't allow "${found}". Please edit it and try again.`,
         );
       }
     }
