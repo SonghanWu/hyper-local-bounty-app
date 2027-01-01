@@ -140,7 +140,10 @@ test('the map recovers: refused then allowed, switched off midway, and hurried t
   await declines();
   await hal.tap('Map');
   await declines();
-  await hal.sees("Can't find your location");
+  if (hal.device.os === 'ios') {
+    await hal.answer('Turn on location');
+    await hal.sees('Turn on location to see gigs');
+  } else await hal.sees("Can't find your location");
   hal.device.locationOn = true;
   await hal.tap('Try again');
   await hal.sees(/^1 gig within/);

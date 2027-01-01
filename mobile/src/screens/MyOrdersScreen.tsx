@@ -180,6 +180,7 @@ export default function MyOrdersScreen({ navigation }: Props) {
           <GigRow
             gig={{ ...item, description: undefined }}
             meta={describe(item)}
+            isToDo={!!toDo(item)}
             showStatus
             confirming={isConfirming(item.id)}
             onPress={() => navigation.navigate('OrderDetail', { orderId: item.id })}

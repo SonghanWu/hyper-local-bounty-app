@@ -2,7 +2,7 @@
  * One gig from sign-up to report, and the screens for when something fails,
  * read by ear and measured for large text and small fingers on every page.
  */
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, StyleSheet } from 'react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { phoneFor, ServerTrouble, type Phone } from './support';
 import { accept, chat, newcomer, openMyGig, openNearbyGig, postGig, somewhere } from './support/people';
@@ -203,7 +203,7 @@ test('what goes wrong is read out: the list, the map, a chat and the wallet', as
     await declines();
     await ann.tap('Map');
     await declines();
-    await isAnnounced(ann, "Can't find your location");
+    await isAnnounced(ann, ann.device.os === 'ios' ? 'Turn on location to see gigs' : "Can't find your location");
     look(ann, 'Map without a position');
     expect([...problems]).toEqual([]);
   } finally {
@@ -239,8 +239,19 @@ test.each([
   await accept(ben);
   await ben.tap('Mark as done');
   await ben.answer('Work finished?', 'Mark as done');
+  await ann.tap('My gigs');
+  // Its end says what to do
+  const asked = await ann.until(() => ann.elements().some((n) => (n.type as unknown) === 'Text' && /please check$/.test(textIn(n))), 'the gig to ask for an answer').then(
+    () => ann.elements().find((n) => (n.type as unknown) === 'Text' && /please check$/.test(textIn(n)))!,
+  );
+  expect(asked.props.numberOfLines).toBeUndefined();
   await openMyGig(ann, 'Carry the piano');
   await ann.sees('Is the work done?');
+  const title = ann.elements().find((n) => (n.type as unknown) === 'Text' && n.props.accessibilityRole === 'header' && textIn(n) === 'Carry the piano')!;
+  let row = title.parent;
+  while (row && typeof row.type !== 'string') row = row.parent;
+  // The coin beside it would leave room for a few letters a line
+  expect(StyleSheet.flatten(row!.props.style).flexDirection === 'row').toBe(small);
   for (const button of ["Confirm it's done", 'Report a problem', 'Chat with Ben']) expect(standsStill(ann, button)).toBe(small);
   await ann.tap("Confirm it's done");
   await ann.answer('Is the work done?', 'Complete');

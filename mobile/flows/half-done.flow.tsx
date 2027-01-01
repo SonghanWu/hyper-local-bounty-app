@@ -199,7 +199,7 @@ test('sign-up typed, the terms read in the browser, a taken address: everything 
 test('a mistyped address noticed on the code screen: delete the account, sign up again with the same phone number', async () => {
   const wrong = emailFor('Ann', 'exmaple.com');
   const right = wrong.replace('exmaple', 'example');
-  const number = `+1555${String(Date.now()).slice(-7)}`;
+  const number = `+15555${String(Date.now()).slice(-6)}`;
   const ann = await blank();
   await fillSignUp(ann, wrong, number);
   await ann.tap('Create account');

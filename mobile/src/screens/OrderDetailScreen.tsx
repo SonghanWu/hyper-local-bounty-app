@@ -733,7 +733,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
           loading={isProcessing}
         />
       )}
-      {awaitingConfirmation && isRequester && (
+      {awaitingConfirmation && isRequester && (!isAnswerLate || !!order.chargebackAt) && (
         <Button
           kind="danger"
           label="Report a problem"
@@ -786,10 +786,15 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
               </Pressable>
             )}
           </View>
-          <View style={styles.titleRow}>
-            <Text accessibilityRole="header" style={[type.title, styles.fill]}>{order.title}</Text>
+          <View style={largeText ? styles.titleStack : styles.titleRow}>
+            <Text accessibilityRole="header" style={[type.title, !largeText && styles.fill]}>{order.title}</Text>
             <Coin amount={order.rewardAmount} size={76} />
           </View>
+          {canPay && helperEarns && payments && (
+            <Text style={[type.small, styles.fee]}>
+              You pay {formatMoney(order.rewardAmount)} now and it is held until the gig is done. The helper receives {helperEarns} after PinGig's {payments.platformFeePercentage}% fee.
+            </Text>
+          )}
           {isPaidOrder && !isRequester && order.status !== 'CANCELLED' && !order.stripeTransferReversalId && helperEarns && payments && (
             <Text style={[type.small, styles.fee]}>
               The helper receives {helperEarns} after PinGig's {payments.platformFeePercentage}% fee.
@@ -931,6 +936,8 @@ const styles = StyleSheet.create({
   statusRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   more: { width: 44, height: 44, alignItems: 'flex-end', justifyContent: 'center' },
   titleRow: { flexDirection: 'row', alignItems: 'center', gap: 16 },
+  // Beside the coin, large words would break after every few letters
+  titleStack: { alignItems: 'flex-start', gap: 12 },
   fee: { marginTop: 12 },
   notice: {
     marginHorizontal: 20,

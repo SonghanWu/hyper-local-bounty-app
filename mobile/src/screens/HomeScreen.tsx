@@ -5,7 +5,7 @@ import { useFocusEffect } from '@react-navigation/native';
 import { me } from '../services/me';
 import { TabNavigation } from '../navigation/types';
 import websocketService from '../services/websocket.service';
-import locationService, { UserLocation } from '../services/location.service';
+import locationService, { turnOnLocation, UserLocation } from '../services/location.service';
 import notificationService from '../services/notification.service';
 import geofencingService from '../services/geofencing.service';
 import api from '../services/api';
@@ -149,6 +149,7 @@ export default function HomeScreen({ navigation }: Props) {
     if (starting.current) return;
     if (await locationService.isAllowed()) return void locate(false);
     setLocationDenied(true);
+    setLocationOff(!(await locationService.isSwitchedOnHere()));
     forgetPosition();
   };
 
@@ -171,6 +172,8 @@ export default function HomeScreen({ navigation }: Props) {
     const hasPermission = await locationService.requestPermissions();
     setLocationDenied(!hasPermission);
     if (!hasPermission) {
+      // An iPhone with location off says refused, and PinGig's own settings can't change that
+      setLocationOff(!(await locationService.isSwitchedOnHere()));
       forgetPosition();
       return null;
     }
@@ -182,7 +185,7 @@ export default function HomeScreen({ navigation }: Props) {
       );
       if (!location.approximate || location.current) locationService.reportOnce(location);
     }, mayAsk);
-    if (!found) setLocationOff(!(await locationService.isSwitchedOnHere()));
+    setLocationOff(!found && !(await locationService.isSwitchedOnHere()));
     return found;
   };
 
@@ -245,7 +248,7 @@ export default function HomeScreen({ navigation }: Props) {
     if (await locationService.isSwitchedOnHere()) {
       Alert.alert('Location not available', 'Check location access in Settings.');
     } else {
-      Alert.alert('Location is off', "Turn on your phone's location, then try again.");
+      Alert.alert('Location is off', `${turnOnLocation()} Then try again.`);
     }
   };
 
@@ -330,10 +333,10 @@ export default function HomeScreen({ navigation }: Props) {
     }
     if (!location) {
       setIsPosting(false);
-      if (!(await locationService.isAllowed())) {
+      if (!(await locationService.isSwitchedOnHere())) {
+        Alert.alert('Location is off', `${turnOnLocation()} Then try again, so helpers can find your gig.`);
+      } else if (!(await locationService.isAllowed())) {
         Alert.alert('Location needed', 'Allow location access in Settings, so helpers can find your gig.');
-      } else if (!(await locationService.isSwitchedOnHere())) {
-        Alert.alert('Location is off', "Turn on your phone's location, then try again, so helpers can find your gig.");
       } else {
         Alert.alert(
           currentLocation ? "Can't find your exact location" : "Can't find your location",
@@ -473,9 +476,13 @@ export default function HomeScreen({ navigation }: Props) {
           icon="location-outline"
           title="Turn on location"
           problem
-          body="PinGig needs your location to show gigs near you and to place the ones you post."
+          body={
+            locationOff
+              ? `Your phone's location is off. ${turnOnLocation()}`
+              : 'PinGig needs your location to show gigs near you and to place the ones you post.'
+          }
         >
-          {locationDenied && <Button label="Open Settings" onPress={() => Linking.openSettings()} />}
+          {locationDenied && !locationOff && <Button label="Open Settings" onPress={() => Linking.openSettings()} />}
           <Button kind="secondary" label="Try again" onPress={handleRetryLocation} />
         </Message>
       );
@@ -551,7 +558,9 @@ export default function HomeScreen({ navigation }: Props) {
                 <View style={styles.settingText}>
                   <Text style={type.strong}>Alerts for new gigs</Text>
                   <Text style={type.small}>Near where you last opened PinGig, for 24 hours</Text>
-                  {wantsAlerts && locationDenied ? (
+                  {wantsAlerts && locationOff ? (
+                    <Text style={type.small}>PinGig can't see where you are. {turnOnLocation()}</Text>
+                  ) : wantsAlerts && locationDenied ? (
                     <Pressable accessibilityRole="link" style={styles.settingsLink} onPress={() => Linking.openSettings()}>
                       <Text style={[type.small, styles.link]}>PinGig can't see where you are. Allow location in Settings.</Text>
                     </Pressable>

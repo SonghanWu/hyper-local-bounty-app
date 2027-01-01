@@ -195,6 +195,7 @@ test('iPhone: a map that never found them, and "Allow once" has run out: the but
   ann.device.locationOn = false;
   await newcomer(ann, somewhere());
   await ann.tap('Map');
+  await ann.answer('Turn on location');
   await ann.sees('Try again');
   await ann.goTo('background');
   Object.assign(ann.device, { locationOn: true, locationAllowed: false, locationAsked: 'never' });

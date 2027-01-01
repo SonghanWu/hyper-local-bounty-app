@@ -7,7 +7,7 @@ import { Bubble, GiftedChat, IMessage, LinkMatcher, Send } from 'react-native-gi
 import { io, Socket } from 'socket.io-client';
 import { API_BASE_URL } from '../../config/api.config';
 import api, { authApi } from '../services/api';
-import websocketService, { RECONNECT_MS, socketAuth } from '../services/websocket.service';
+import websocketService, { COME_BACK_MS, RECONNECT_MS, socketAuth } from '../services/websocket.service';
 import {
   chatDrafts,
   chattingWith,
@@ -173,6 +173,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
   // Who is talking, then the messages so far, then the live connection
   useEffect(() => {
     let chatSocket: Socket | null = null;
+    let stayBehind: (() => void) | undefined;
     let closed = false;
     let retry: ReturnType<typeof setTimeout>;
     const login = currentLogin();
@@ -288,7 +289,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
           transports: ['websocket', 'polling'],
           tryAllTransports: true,
         });
-        // It shares its connection with websocketService, whose pauses between
+        stayBehind = websocketService.bringAlong(chatSocket);
+        // It can share its connection with websocketService, whose pauses between
         // tries are too long for someone who is waiting to talk
         chatSocket.io.reconnectionDelayMax(CHATTING_RECONNECT_MS);
         outbox.current = new ChatOutbox(chatSocket, orderId);
@@ -353,10 +355,13 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
           // The server hung up, most likely because this login has ended, which
           // any request finds out. Otherwise connect again: it isn't automatic here.
           if (reason !== 'io server disconnect') return;
-          api
-            .get('/users/me')
-            .then(() => !closed && chatSocket?.connect())
-            .catch((error) => !closed && !isLoginExpired(error) && chatSocket?.connect());
+          setTimeout(() => {
+            if (closed) return;
+            api
+              .get('/users/me')
+              .then(() => !closed && chatSocket?.connect())
+              .catch((error) => !closed && !isLoginExpired(error) && chatSocket?.connect());
+          }, COME_BACK_MS);
         });
         chatSocket.on('connect_error', (error) => {
           console.error('Chat connection error:', error.message);
@@ -383,6 +388,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       appState.remove();
       // Messages on their way still get there, and still report a failure
       const leave = () => {
+        stayBehind?.();
         chatSocket?.io.reconnectionDelayMax(RECONNECT_MS);
         chatSocket?.disconnect();
         leaveWhenSent.current = null;

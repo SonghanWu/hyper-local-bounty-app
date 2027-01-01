@@ -334,6 +334,7 @@ test('a whole day: drafted, fixed, paid, taken, asked, answered, done, confirmed
   await ann.savedChanges();
   await ann.sees('Ask the bakery for rye');
   await ann.sees('Pay $17.45 to publish');
+  await ann.sees("You pay $17.45 now and it is held until the gig is done. The helper receives $14.83 after PinGig's 15% fee.");
   await pay(ann);
 
   await openNearbyGig(ben, 'Ask the bakery for rye');

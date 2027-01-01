@@ -318,7 +318,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
             ) : (
               <View style={styles.card}>
                 <Text style={styles.cardLabel}>Your balance</Text>
-                <Text style={styles.balance}>${Number(balance).toFixed(2)}</Text>
+                <Text style={styles.balance} numberOfLines={1} adjustsFontSizeToFit>${Number(balance).toFixed(2)}</Text>
                 <Text style={styles.cardLabel}>Virtual currency</Text>
               </View>
             )}
@@ -359,7 +359,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
                         />
                       </View>
                       <View style={styles.rowText}>
-                        <Text style={type.strong} numberOfLines={2}>
+                        <Text style={type.strong} numberOfLines={3}>
                           {transaction.description || 'Payment'}
                         </Text>
                         <Text style={type.small}>

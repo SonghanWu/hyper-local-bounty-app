@@ -50,9 +50,23 @@ test("the phone's location switched off: posting says that, not that access is r
   await eve.openApp();
   if (eve.device.os === 'android') await eve.answer('Turn on device location?', 'No thanks');
   await eve.sees('Turn on location');
+  // PinGig's own page in Settings has nothing to turn on then
+  expect(eve.hasButton('Open Settings')).toBe(false);
+  await eve.sees(/Your phone's location is off/);
+  if (eve.device.os === 'ios') {
+    await eve.tap('Map');
+    expect((await eve.answer('Turn on location')).message).toMatch(/Location Services in Settings, under Privacy & Security/);
+    await eve.sees('Turn on location to see gigs');
+    expect(eve.hasButton('Open Settings')).toBe(false);
+    await eve.tap('Nearby');
+  }
   await fillInAndContinue(eve);
   if (eve.device.os === 'android') await eve.answer('Turn on device location?', 'No thanks');
   expect((await eve.answer('Location is off')).message).not.toMatch(/Allow location access/);
+  eve.device.locationOn = true;
+  await eve.leaveAndReturn();
+  await eve.tap('Close');
+  await eve.sees(/^No gigs within/);
 });
 
 test('Android: location switched off as the map opens, then on again: the map follows without reopening', async () => {

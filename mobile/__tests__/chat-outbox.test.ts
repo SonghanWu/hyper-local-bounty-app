@@ -10,6 +10,7 @@ function fakeSocket(connected: boolean) {
   const sent: { id: string; message: string; answer: (response: object) => void }[] = [];
   return {
     sent,
+    io: { disconnect: jest.fn(), open: jest.fn() },
     connected,
     on: (event: string, listener: () => void) => void (listeners[event] = listener),
     emit: (_: string, { id, message }: any, answer: any) => void sent.push({ id, message, answer }),
@@ -71,4 +72,7 @@ it('says so when no answer came, and passes on a refusal', async () => {
   expect(await refused).toEqual({ status: 'refused', reason: 'You cannot message this user' });
   jest.advanceTimersByTime(10000);
   expect(await lost).toEqual({ status: 'unknown' });
+  // The next try gets a new line
+  expect(socket.io.disconnect).toHaveBeenCalledTimes(1);
+  expect(socket.io.open).toHaveBeenCalledTimes(1);
 });

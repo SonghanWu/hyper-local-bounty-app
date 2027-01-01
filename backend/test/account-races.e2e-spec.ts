@@ -23,7 +23,8 @@ describe('Accounts', () => {
   });
 
   it('the same sign-up sent again with corrections keeps those, but never takes a number of someone else', async () => {
-    const digits = String(stamp).slice(-7);
+    // No American number has a 0 or 1 after the area code
+    const digits = `5${String(stamp).slice(-6)}`;
     const form = { email: `again_${stamp}@example.org`, password: 'Passw0rdNew', name: 'Cara' };
     const register = (changes: object) => h.http('POST', '/auth/register', { body: { ...form, ...changes } });
     await register({ email: `other_${stamp}@example.org`, phone: `+1646${digits}` });

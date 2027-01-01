@@ -11,7 +11,8 @@ import { currentLogin } from './login';
 const BACKEND_URL = API_BASE_URL; // Backend server URL
 /** An answer that takes longer is lost: the connection probably dropped. */
 const ANSWER_TIMEOUT_MS = 5000;
-const COME_BACK_MS = 2000;
+/** Before coming back after the server hung up, so a server in trouble isn't flooded. */
+export const COME_BACK_MS = 2000;
 /** The longest pause between two tries to reconnect. */
 export const RECONNECT_MS = 5000;
 /** After this long in the background a connection may be dead without the phone knowing. */
@@ -20,6 +21,12 @@ const STALE_AFTER_MS = 30_000;
 export interface LocationUpdate {
   latitude: number;
   longitude: number;
+}
+
+/** Now, not after the pause between tries, and not when the phone notices that the line is dead. */
+export function startAgain({ io: manager }: Socket) {
+  manager['disconnect']();
+  manager.open();
 }
 
 type Listener = (data: any) => void;
@@ -37,6 +44,13 @@ class WebSocketService {
   private readonly listeners = new Map<string, Set<Listener>>();
   private appState: NativeEventSubscription | null = null;
   private leftAt: number | null = null;
+  private readonly alongside = new Set<Socket>();
+
+  /** Another socket that has to come back with the app. Socket.IO often gives it a connection of its own. */
+  bringAlong(socket: Socket): () => void {
+    this.alongside.add(socket);
+    return () => this.alongside.delete(socket);
+  }
 
   /**
    * Connect with the saved login. Resolves false if the first attempt fails;
@@ -107,11 +121,13 @@ class WebSocketService {
     if (state !== 'active') return;
     const longAway = this.leftAt !== null && Date.now() - this.leftAt > STALE_AFTER_MS;
     this.leftAt = null;
-    // Not active: the server hung up, which comeBack() looks into
-    if (!this.socket?.active || (this.socket.connected && !longAway)) return;
-    // Now, not after the pause between tries. The chat shares this connection and comes back with it
-    this.socket.io['disconnect']();
-    this.socket.io.open();
+    const restarted = new Set<unknown>();
+    for (const socket of [this.socket, ...this.alongside]) {
+      // Not active: the server hung up, which comeBack() and the chat look into
+      if (!socket?.active || (socket.connected && !longAway) || restarted.has(socket.io)) continue;
+      restarted.add(socket.io);
+      startAgain(socket);
+    }
   }
 
   /** The server hung up: this login has ended, which any request finds out, or it had trouble checking it. */

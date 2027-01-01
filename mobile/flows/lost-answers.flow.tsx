@@ -69,7 +69,7 @@ test('sign up, answer lost: pressing Create account again gets them into their n
 
 test('sign up, answer lost, and the typing mistakes put right before trying again: the account has the new words', async () => {
   const email = emailFor('Sam', 'example.com');
-  const digits = String(Date.now()).slice(-7);
+  const digits = `5${String(Date.now()).slice(-6)}`;
   const sam = await fresh('Sam', link);
   await fillInAccount(sam, email);
   await sam.type('Name', 'Smm');
