@@ -70,8 +70,11 @@ test('the form closed while the phone is still finding itself: nothing is posted
 
 test('location taken away in Settings: "Share my location" is off on coming back', async () => {
   const ann = await newcomer(phoneFor('Ann'));
-  const isSharing = () =>
-    ann.elements().find((n) => n.props.accessibilityLabel === 'Share my location' && n.props.onChange)?.props.value;
+  // Android's switch calls its value `on`
+  const isSharing = () => {
+    const props = ann.elements().find((n) => n.props.accessibilityLabel === 'Share my location' && n.props.onChange)?.props;
+    return props?.value ?? props?.on;
+  };
   await ann.toggle('Share my location');
   await until(ann, () => isSharing() === true, 'the switch to go on');
   await ann.goTo('background');

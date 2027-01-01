@@ -227,9 +227,12 @@ test("an earlier helper's second phone, left in the chat, can't reach or change 
   await tablet.goBack();
   await tablet.tap('Mark as done');
   await tablet.answer('Work finished?', 'Mark as done');
-  // Both at once: why it failed, and that the gig is gone
-  await tablet.answer('No longer available');
-  expect((await tablet.answer('Could not mark this gig as done')).message).toBe('Only the helper can mark this gig as done');
+  // Both at once: why it failed, and that the gig is gone. An iPhone puts the newest
+  // on top, Android shows them in the order they came
+  const why = async () =>
+    expect((await tablet.answer('Could not mark this gig as done')).message).toBe('Only the helper can mark this gig as done');
+  const gone = () => tablet.answer('No longer available');
+  for (const next of process.env.FLOW_OS === 'android' ? [why, gone] : [gone, why]) await next();
   await tablet.doesNotSee('Requester');
 
   await ann.goBack();

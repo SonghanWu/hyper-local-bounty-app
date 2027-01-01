@@ -140,13 +140,29 @@ export class SafetyService {
     if (!target) {
       throw new NotFoundException('User not found');
     }
-    await this.blocksRepository
-      .createQueryBuilder()
-      .insert()
-      .into(UserBlock)
-      .values({ blockerId, blockedId })
-      .orIgnore()
-      .execute();
+    await this.dataSource.transaction(async (manager) => {
+      await this.lockPair(manager, blockerId, blockedId, 'pg_advisory_xact_lock');
+      await manager
+        .createQueryBuilder()
+        .insert()
+        .into(UserBlock)
+        .values({ blockerId, blockedId })
+        .orIgnore()
+        .execute();
+    });
+  }
+
+  /**
+   * No block between these two gets in until the transaction ends, so what it
+   * found about one still holds when it is saved. Take it before any user row.
+   */
+  async holdBlocks(manager: EntityManager, a: string, b: string): Promise<void> {
+    await this.lockPair(manager, a, b, 'pg_advisory_xact_lock_shared');
+  }
+
+  private async lockPair(manager: EntityManager, a: string, b: string, lock: string): Promise<void> {
+    const pair = [a, b].map((id) => id.toLowerCase()).sort().join();
+    await manager.query(`SELECT ${lock}(hashtext('block'), hashtext($1))`, [pair]);
   }
 
   async unblockUser(blockerId: string, blockedId: string): Promise<void> {

@@ -109,7 +109,7 @@ describe('Mails about the next payday name its day', () => {
       doNotFake: ['setTimeout', 'clearTimeout', 'setInterval', 'clearInterval', 'setImmediate', 'clearImmediate', 'nextTick', 'queueMicrotask', 'hrtime', 'performance'],
     });
     try {
-      await (a.orders as any).tellOfReturnedPayout(who, '$40.00', `po_${Date.now()}`);
+      await (a.orders as any).handlePayoutReturned(who.stripeAccountId, { id: `po_${who.id}`, amount: 4000 });
     } finally {
       jest.useRealTimers();
     }

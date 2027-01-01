@@ -79,24 +79,25 @@ export class PushReceiptsService {
   /** For example after the key for Google or Apple ran out: nobody gets any push then, and nothing else shows it. */
   private async tellTeam(reason: string, message: string): Promise<void> {
     this.logger.error(`PUSH_NOT_DELIVERED ${reason}: ${message}`);
-    const key = `push ${reason}`;
-    const claimed = await this.usersRepository.query(
-      `INSERT INTO team_notices (key) VALUES ($1)
-       ON CONFLICT (key) DO UPDATE SET "createdAt" = now() WHERE team_notices."createdAt" < now() - interval '1 day'
-       RETURNING key`,
-      [key],
-    );
-    if (!claimed.length) return;
     try {
-      await this.mailService.send(
-        process.env.SUPPORT_EMAIL ?? 'team@pin-gig.com',
-        `[PinGig] Notifications do not reach phones: ${reason}`,
-        `Apple or Google refused notifications that PinGig sent.\n\nReason: ${reason}\n${message}\n\n` +
-          'What it means: https://docs.expo.dev/push-notifications/sending-notifications/#individual-errors\n\n' +
-          'You get this mail at most once a day for each reason.',
-      );
+      // Claimed only once the mail left: a server that dies or a mail that fails leaves it to the next one
+      await this.usersRepository.manager.transaction(async (manager) => {
+        const claimed = await manager.query(
+          `INSERT INTO team_notices (key) VALUES ($1)
+           ON CONFLICT (key) DO UPDATE SET "createdAt" = now() WHERE team_notices."createdAt" < now() - interval '1 day'
+           RETURNING key`,
+          [`push ${reason}`],
+        );
+        if (!claimed.length) return;
+        await this.mailService.send(
+          process.env.SUPPORT_EMAIL ?? 'team@pin-gig.com',
+          `[PinGig] Notifications do not reach phones: ${reason}`,
+          `Apple or Google refused notifications that PinGig sent.\n\nReason: ${reason}\n${message}\n\n` +
+            'What it means: https://docs.expo.dev/push-notifications/sending-notifications/#individual-errors\n\n' +
+            'You get this mail at most once a day for each reason.',
+        );
+      });
     } catch (error) {
-      await this.usersRepository.query('DELETE FROM team_notices WHERE key = $1', [key]);
       this.logger.error(`Could not mail the team about pushes: ${error.message}`);
     }
   }

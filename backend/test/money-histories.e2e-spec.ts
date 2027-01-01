@@ -66,6 +66,8 @@ beforeAll(async () => {
   await stripe.start();
   h = await Harness.start();
   other = await secondServer(h);
+  // Paydays and sweeps are for everybody, and other files leave hundreds of helpers whose accounts this Stripe doesn't know
+  await h.db.query('TRUNCATE users CASCADE');
   for (const server of [h, other]) {
     const gateway = new StripeGateway('sk_unit_test', SECRET, CONNECT);
     (gateway as any).stripe = new Stripe('sk_unit_test', {

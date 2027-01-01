@@ -283,6 +283,8 @@ test('report, answer lost: sending it again does not file it twice', async () =>
   const report = async () => {
     await ann.tap('Report or block');
     await ann.answer('Options', 'Report');
+    // Android shows the reasons two at a time
+    if (ann.device.os === 'android') for (let page = 0; page < 2; page++) await ann.answer('Why are you reporting this?', 'More…');
     await ann.answer('Why are you reporting this?', 'Spam');
   };
   link.next = 'lost';

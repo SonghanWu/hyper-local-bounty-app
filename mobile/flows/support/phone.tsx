@@ -456,7 +456,8 @@ export class Phone {
       this.nodes().find((n) => n.props.accessibilityLabel === label && n.props.onChange);
     await this.until(() => !this.isCovered() && !!find(), `to switch ${label}`);
     const { props } = find()!;
-    props.onChange({ nativeEvent: { value: !props.value } });
+    // Android's switch calls it `on`
+    props.onChange({ nativeEvent: { value: !(props.value ?? props.on) } });
     await this.settle();
   }
 
@@ -592,6 +593,10 @@ export class Phone {
   /** Live news only pops up with this; without it the screen catches up quietly. */
   async isLive() {
     await this.until(() => websocketService.getConnectionStatus(), 'for the live connection');
+  }
+
+  async isCutOff() {
+    await this.until(() => !websocketService.getConnectionStatus(), 'to lose the live connection');
   }
 
   async until(done: () => boolean, what: string) {

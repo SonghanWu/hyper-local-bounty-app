@@ -451,21 +451,21 @@ describe('The right person, once', () => {
     expect(pushesTo(other)).toEqual([]);
   });
 
-  it('a returned payout that Expo turned down while mail was down is told when Stripe sends it again', async () => {
+  it('a returned payout that Expo turned down while mail was down is mailed later', async () => {
     const helper = await person('Ben');
     const { stripeAccountId } = await users().findOneByOrFail({ id: helper.id });
     const event = { type: 'payout.failed', account: stripeAccountId, data: { object: { id: `po_${helper.id}`, amount: 4250 } } };
     const send = () => h.http('POST', '/payments/webhook', { body: event });
     answer = (m) => tickets(m, () => ticketError('MessageRateExceeded'));
     const mail = jest.spyOn(h.get(MailService), 'send').mockRejectedValueOnce(new Error('mail is down'));
-    expect((await send()).status).toBe(409);
+    expect((await send()).status).toBeLessThan(300);
     expect(delivered).toEqual([]);
 
-    answer = (m) => tickets(m);
+    await (h.orders as any).retryMails();
+    expect(mail.mock.calls.filter(([to]) => to === helper.email)).toHaveLength(2);
+    // Stripe repeats its events: told once
     expect((await send()).status).toBeLessThan(300);
-    await must(() => delivered.length > 0);
-    expect(delivered.map((p) => p.data.type)).toEqual(['PAYOUT_RETURNED']);
-    expect(mail.mock.calls.length).toBeGreaterThan(1);
+    expect(mail.mock.calls.filter(([to]) => to === helper.email)).toHaveLength(2);
   });
 
   it('a dispute settled twice at the same moment tells each person once and pays once', async () => {

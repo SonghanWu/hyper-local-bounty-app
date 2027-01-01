@@ -72,9 +72,7 @@ test('a cancellation arrives behind "Work finished?": the answer is explained, n
   await ben.tap('Mark as done');
   await ben.dialogSays('Work finished?');
   await ann.call('post', `/orders/${id}/cancel`);
-  await ben.sees('Gig updated');
-  await ben.answer('Gig updated');
-  await ben.answer('Work finished?', 'Mark as done');
+  await ben.answerWithNews('Gig updated', 'Work finished?', 'Mark as done');
   expect((await ben.answer('Could not mark this gig as done')).message).toMatch(/cancellation request/);
   await ben.sees('Cancellation requested');
   expect(ben.hasButton('Agree to cancel')).toBe(true);

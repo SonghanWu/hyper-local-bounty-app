@@ -2,7 +2,7 @@
  * Things a real phone does that the stand-ins used to leave out. Each comes from
  * the source of the library in node_modules; see support/device.tsx.
  */
-import { phoneFor, type Phone } from './support';
+import { Network, phoneFor, type Phone } from './support';
 import { fillInGig, newcomer } from './support/people';
 
 const android = (name: string) => phoneFor(name, undefined, 'android');
@@ -38,6 +38,51 @@ test('Android with location switched off: it asks when they look for gigs, and "
   await ann.answer('Turn on device location?', 'No thanks');
   await restAWhile(ann);
   expect(asked()).toEqual([]);
+});
+
+test('Android with location switched off: a signal that comes and goes is no reason to ask again', async () => {
+  const network = await Network.start();
+  try {
+    const ann = await newcomer(phoneFor('Ann', network, 'android'));
+    await ann.closeApp();
+    ann.device.locationOn = false;
+    await ann.openApp();
+    await ann.answer('Turn on device location?', 'No thanks');
+    for (let i = 0; i < 2; i++) {
+      await ann.isLive();
+      network.cut();
+      await ann.isCutOff();
+      network.restore();
+    }
+    await ann.isLive();
+    await restAWhile(ann);
+    expect(ann.device.dialogs.map((dialog) => dialog.title)).toEqual([]);
+  } finally {
+    network.stop();
+  }
+});
+
+test('Android with location refused: a signal that comes and goes does not ask for it again', async () => {
+  const network = await Network.start();
+  try {
+    const ann = await newcomer(phoneFor('Ann', network, 'android'));
+    await ann.closeApp();
+    ann.device.locationAllowed = false;
+    await ann.openApp();
+    await restAWhile(ann);
+    ann.device.locationRequests = 0;
+    for (let i = 0; i < 2; i++) {
+      await ann.isLive();
+      network.cut();
+      await ann.isCutOff();
+      network.restore();
+    }
+    await ann.isLive();
+    await restAWhile(ann);
+    expect(ann.device.locationRequests).toBe(0);
+  } finally {
+    network.stop();
+  }
 });
 
 test('iPhone: a payment that comes back by pingig://stripe-redirect finishes', async () => {

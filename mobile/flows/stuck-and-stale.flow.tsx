@@ -134,8 +134,12 @@ test('the map recovers: refused then allowed, switched off midway, and hurried t
   await hal.leaveAndReturn();
   await hal.sees(/^1 gig within/);
   await hal.closeApp();
+  // Android asks to switch it on, once by each screen that needs it; an iPhone only says it can't find them
+  const declines = () => hal.device.os === 'android' && hal.answer('Turn on device location?', 'No thanks');
   await hal.openApp();
+  await declines();
   await hal.tap('Map');
+  await declines();
   await hal.sees("Can't find your location");
   hal.device.locationOn = true;
   await hal.tap('Try again');

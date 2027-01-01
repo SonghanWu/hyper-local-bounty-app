@@ -814,6 +814,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         throw new BadRequestException('This gig was just changed. Read it again before you accept.');
       }
 
+      await this.safetyService.holdBlocks(manager, order.requesterId, helperId);
       if (await this.safetyService.isBlockedEitherWay(order.requesterId, helperId, manager)) {
         throw new BadRequestException('You cannot accept this gig');
       }
@@ -1639,23 +1640,36 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
    * until somebody was told.
    */
   private async handlePayoutReturned(stripeAccountId: string, payout: { id: string; amount: number }): Promise<void> {
-    await this.dataSource.transaction(async (manager) => {
+    const news = await this.dataSource.transaction(async (manager) => {
       // The same event can reach two servers at once
       await manager.query(`SELECT pg_advisory_xact_lock(hashtext('payout-returned'), hashtext($1))`, [payout.id]);
       const helper = await this.usersService.findByStripeAccount(stripeAccountId);
-      if (!helper || (await this.usersService.knowsReturnedPayout(helper.id, payout.id))) return;
+      if (!helper || (await this.usersService.knowsReturnedPayout(helper.id, payout.id))) return null;
       this.logger.warn(`PAYOUT_RETURNED helper=${helper.id} cents=${payout.amount}`);
       const amount = `$${(payout.amount / 100).toFixed(2)}`;
+      const next = paydayAfter(new Date().toISOString().slice(0, 7));
+      const message =
+        `Your bank returned your payout of ${amount}. The money is safe in your Stripe balance. ` +
+        `Open Wallet and check your bank details; we pay it out again on ${next}.`;
+      let mail: number | null = null;
       if (helper.deletedAt) {
         await this.tellTeam(
           "A deleted helper's payout was returned",
-          `The bank returned a payout of ${amount} to a helper who has deleted their account. The money is in their Stripe balance and is paid out again on the 1st of next month, which fails again if the bank account is closed.\n\nStripe account: ${stripeAccountId}\nPayout: ${payout.id}`,
+          `The bank returned a payout of ${amount} to a helper who has deleted their account. The money is in their Stripe balance and is paid out again on ${next}, which fails again if the bank account is closed.\n\nStripe account: ${stripeAccountId}\nPayout: ${payout.id}`,
         );
       } else {
-        await this.tellOfReturnedPayout(helper, amount, payout.id);
+        mail = await this.holdPayoutMail(manager, helper, message, PAYOUT_RETURNED);
+        // A push can't be kept for later, so without an email it has to get through now
+        if (!mail) await this.pushReturnedPayout(helper, message);
       }
-      await this.usersService.noteReturnedPayout(helper.id, payout.id);
+      await this.usersService.noteReturnedPayout(helper.id, payout.id, manager);
+      return mail ? { helper, message, mail } : null;
     });
+    if (!news) return;
+    const push = this.notificationsService
+      .sendToUser(news.helper.id, 'Payout returned', news.message, { type: 'PAYOUT_RETURNED' })
+      .catch((error) => this.logger.error(`Payout push failed: ${error.message}`));
+    await atMost(NEWS_WAIT_MS, Promise.all([push, this.sendHeld(news.mail)]));
   }
 
   /** Money on its way to the bank. The wallet only shows what was earned. */
@@ -1783,39 +1797,17 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       .catch((error) => this.logger.error(`Mail ${id} is left to the sweep: ${error.message}`));
   }
 
-  private async tellOfReturnedPayout(helper: User, amount: string, payoutId: string): Promise<void> {
-    const message =
-      `Your bank returned your payout of ${amount}. The money is safe in your Stripe balance. ` +
-      `Open Wallet and check your bank details; we pay it out again on ${paydayAfter(new Date().toISOString().slice(0, 7))}.`;
-    let told = false;
-    let gaveUp = false;
-    let mailFailed = false;
-    const heard = async () => {
-      told = true;
-      // Slower than Stripe waits, so its next try must find that they know
-      if (gaveUp) await this.usersService.noteReturnedPayout(helper.id, payoutId);
-    };
+  /** Fails the webhook if it doesn't get through, so Stripe sends it again. */
+  private async pushReturnedPayout(helper: User, message: string): Promise<void> {
     const push = this.notificationsService
       .sendToUser(helper.id, 'Payout returned', message, { type: 'PAYOUT_RETURNED' })
-      .then((sent) => (sent !== false ? heard() : undefined))
-      .catch((error) => this.logger.error(`Payout push failed: ${error.message}`));
-    const mail =
-      helper.email &&
-      this.mailPayout(helper, message, PAYOUT_RETURNED)
-        .then(heard)
-        .catch((error) => {
-          mailFailed = true;
-          this.logger.error(`Payout email failed: ${error.message}`);
-        });
-    // Only if the push got through: otherwise Stripe's next try mails it
-    const both = Promise.all([push, mail]).then(async () => {
-      if (told && mailFailed) {
-        await this.mailService.keepForLater({ userId: helper.id, orderId: null, state: PAYOUT_RETURNED, message, since: new Date() });
-      }
-    });
-    await atMost(RETURNED_PAYOUT_WAIT_MS, both);
-    gaveUp = !told;
-    // Fails the webhook, so Stripe sends it again
+      .then((sent) => sent !== false)
+      .catch((error) => {
+        this.logger.error(`Payout push failed: ${error.message}`);
+        return false;
+      });
+    let told = false;
+    await atMost(RETURNED_PAYOUT_WAIT_MS, push.then((sent) => (told = sent)));
     if (!told) throw new ConflictException('The helper could not be told yet');
   }
 
@@ -1852,6 +1844,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       if (order.removedAt) {
         throw new BadRequestException("PinGig took this gig down, so it can't be opened again. Questions: team@pin-gig.com.");
       }
+
+      // Deleting and suspending don't see a cancelled gig, so they must not run while it opens again
+      if (wasCancelled) await this.usersService.lockActiveUser(manager, userId);
 
       // Cancelled on another phone while the form was open. Older apps don't say
       if (wasCancelled && updateOrderDto.reopens === false && order.paymentStatus === OrderPaymentStatus.NOT_REQUIRED) {

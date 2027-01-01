@@ -57,6 +57,11 @@ test('a report or a block that fails after they have gone on says who it was abo
   let fail = failLater(/\/reports$/);
   await ann.tap('Report or block');
   await ann.answer('Options', 'Report');
+  // Android shows two reasons at a time
+  if (ann.device.os === 'android') {
+    await ann.answer('Why are you reporting this?', 'More…');
+    await ann.answer('Why are you reporting this?', 'More…');
+  }
   await asked(ann, () => ann.answer('Why are you reporting this?', 'Spam'));
   await ann.goHome();
   fail();
@@ -198,7 +203,10 @@ const announced = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
 /** Read out on an iPhone, and on Android by a live region around it. */
 async function isAnnounced(phone: Phone, words: string) {
   await phone.sees(words);
-  await phone.until(() => announced.mock.calls.some(([said]) => said === words), `"${words}" to be announced`);
+  // VoiceOver has to be told. TalkBack reads the live region by itself
+  if (phone.device.os === 'ios') {
+    await phone.until(() => announced.mock.calls.some(([said]) => said === words), `"${words}" to be announced`);
+  }
   const live = phone
     .elements()
     .some((n) => n.props.accessibilityLiveRegion === 'polite' && n.findAll((t) => t.props.children === words).length > 0);

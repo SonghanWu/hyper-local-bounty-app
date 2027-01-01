@@ -113,6 +113,8 @@ describe("The real judge in the running server", () => {
       const { id } = await h.acceptedOrder(ann, ben);
       await h.orders.markDone(id, ben.id);
       await h.set(id, { doneAt: new Date(Date.now() - 73 * HOUR) });
+      // The first sweep may still be at its own deadlines, and those take turns
+      await (h.orders as any).running.get("Order deadlines");
       await sweep();
       expect((await h.order(id)).status).toBe(OrderStatus.COMPLETED);
     } finally {

@@ -84,12 +84,10 @@ test('"Cancel gig?" is up, someone takes it and that news is tapped: what they a
   await ann.tap('Cancel gig');
   await openNearbyGig(ben, 'Water the roses');
   await accept(ben);
-  await ann.sees('Gig updated');
+  await ann.until(() => ann.news().some((n) => n.title === 'Gig updated'), 'for the news');
   ann.device.tapNotification(update(id));
   await ann.rest();
-  // The newer pop-up lies on top of the question
-  await ann.answer('Gig updated');
-  await ann.answer('Cancel this gig?', 'Cancel gig');
+  await ann.answerWithNews('Gig updated', 'Cancel this gig?', 'Cancel gig');
   expect((await ann.answer('Could not cancel this gig')).message).toMatch(/^A helper has just taken this gig, so nothing was cancelled/);
   await ann.tap('Cancel gig');
   await ann.answer('Cancel this gig?', 'Cancel gig');

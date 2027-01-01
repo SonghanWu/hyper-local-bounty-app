@@ -284,8 +284,9 @@ test('pay: the card sheet is made but a 502 comes back, twice; the third Pay cha
   balancer.answer(/payment-sheet$/, 502, { done: true });
   balancer.answer(/payment-sheet$/, 504, { done: true, afterMs: 5000 });
   await fillInGig(ann, 'Hang curtains');
-  await ann.answer('Payment needed');
-  await ann.answer('Payment failed');
+  // Android shows them in the order they came, an iPhone the newest on top
+  const titles = ['Payment needed', 'Payment failed'];
+  for (const title of process.env.FLOW_OS === 'android' ? titles.reverse() : titles) await ann.answer(title);
   await openMyGig(ann, 'Hang curtains');
   await ann.tap(/^Pay /);
   await ann.answer('Payment failed');
@@ -649,6 +650,8 @@ test('report: filed behind a 502, sent again after reopening the app: one report
   const report = async () => {
     await ann.tap('Report or block');
     await ann.answer('Options', 'Report');
+    // Android shows the reasons two at a time
+    if (ann.device.os === 'android') for (let page = 0; page < 2; page++) await ann.answer('Why are you reporting this?', 'More…');
     await ann.answer('Why are you reporting this?', 'Spam');
   };
   balancer.answer(/\/reports$/, 502, { done: true, afterMs: 2000 });

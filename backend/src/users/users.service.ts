@@ -55,15 +55,9 @@ export class UsersService {
     return this.usersRepository.findOne({ where: { phone } });
   }
 
-  /** False if this payout was noted before: Stripe repeats its events. */
-  async noteReturnedPayout(userId: string, payoutId: string): Promise<boolean> {
-    const { affected } = await this.usersRepository
-      .createQueryBuilder()
-      .update()
-      .set({ returnedPayoutId: payoutId })
-      .where('id = :userId AND "returnedPayoutId" IS DISTINCT FROM :payoutId', { userId, payoutId })
-      .execute();
-    return affected > 0;
+  /** Stripe repeats its events. */
+  async noteReturnedPayout(userId: string, payoutId: string, manager: EntityManager): Promise<void> {
+    await manager.update(User, userId, { returnedPayoutId: payoutId });
   }
 
   knowsReturnedPayout(userId: string, payoutId: string): Promise<boolean> {
