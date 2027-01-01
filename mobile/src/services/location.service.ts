@@ -10,6 +10,8 @@ export interface UserLocation {
   timestamp: number;
   /** Where the phone was a while ago; a fresh fix is on its way. */
   approximate?: boolean;
+  /** Rough, but where the phone is now. */
+  current?: boolean;
 }
 
 /** Something to look at while the phone finds itself. Older or vaguer than this is no use for finding gigs nearby. */
@@ -122,11 +124,17 @@ class LocationService {
     const known = await this.getLastKnownLocation();
     if (fixed) return fix;
     if (known) onLocation(known);
-    if (known && Date.now() - known.timestamp < RECENT_MS) return known;
-    const rough = this.getRoughLocation().then((location) => {
-      if (location && !fixed) onLocation(location);
-      return location;
-    });
+    const askRough = () =>
+      this.getRoughLocation().then((location) => {
+        if (location && !fixed) onLocation(location);
+        return location;
+      });
+    if (known && Date.now() - known.timestamp < RECENT_MS) {
+      // GPS may never answer, e.g. indoors: the server still has to hear where they are
+      fix.then((location) => location ?? askRough());
+      return known;
+    }
+    const rough = askRough();
     if (known) return known;
     return new Promise((resolve) => {
       rough.then((location) => location && resolve(location));
@@ -165,7 +173,7 @@ class LocationService {
       FIX_TIMEOUT_MS,
       Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced, mayShowUserSettingsDialog: false }),
     )
-      .then((location) => ({ ...toUserLocation(location), approximate: true }))
+      .then((location) => ({ ...toUserLocation(location), approximate: true, current: true }))
       .catch(() => null)
       .finally(() => (this.pendingRoughFix = null));
     return this.pendingRoughFix;

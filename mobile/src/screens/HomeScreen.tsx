@@ -174,7 +174,7 @@ export default function HomeScreen({ navigation }: Props) {
       setSearchFrom((from) =>
         from && distanceBetween(from, location) < SAME_PLACE_METERS ? from : location,
       );
-      if (!location.approximate) locationService.reportOnce(location);
+      if (!location.approximate || location.current) locationService.reportOnce(location);
     }, mayAsk);
     if (!found) setLocationOff(!(await locationService.isSwitchedOnHere()));
     return found;
