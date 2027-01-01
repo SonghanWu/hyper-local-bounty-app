@@ -20,7 +20,7 @@ import { dropDraftsAside, forgetDrafts } from '../../src/services/chat-drafts';
 import { loginChanged } from '../../src/services/login';
 import notificationService from '../../src/services/notification.service';
 import { confirming } from '../../src/services/payments';
-import { LATE_MS, type Dialog } from './device';
+import type { Dialog } from './device';
 import { device } from './device-state';
 import { stripeEvent } from './backend';
 
@@ -61,6 +61,9 @@ const connections: string[] = [];
 for (const event of ['connect', 'disconnect']) {
   websocketService.on(event, () => connections.push(`, ${event} ${new Date().toISOString().slice(14, 23)}`));
 }
+
+/** How much later every answer comes, on average. */
+const LATE_MS = Number(process.env.FLOW_LATE_MS ?? 0);
 
 /**
  * One phone in someone's hand. It can only do what a person can: read what is
@@ -125,9 +128,8 @@ export class Phone {
       return response;
     });
     // FLOW_LATE_MS=300 finds tests that only pass because the server is on the same machine
-    const late = LATE_MS;
-    if (late) {
-      const wait = () => sleep(late * (0.5 + Math.random()));
+    if (LATE_MS) {
+      const wait = () => sleep(LATE_MS * (0.5 + Math.random()));
       api.interceptors.response.use(
         (response) => wait().then(() => response),
         (error) => wait().then(() => Promise.reject(error)),
