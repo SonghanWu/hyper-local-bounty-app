@@ -620,6 +620,9 @@ export default function HomeScreen({ navigation }: Props) {
                       <Text style={type.small}>PinGig only knows your approximate location, so some may be missed.</Text>
                     )
                   )}
+                  {!wantsAlerts && (locationOff || locationDenied) && (
+                    <Text style={type.small}>Location is off: these gigs are near where you last were.</Text>
+                  )}
                   {refusesNotifications && wantsAlerts && (
                     <Pressable accessibilityRole="link" style={styles.settingsLink} onPress={() => Linking.openSettings()}>
                       <Text style={[type.small, styles.link]}>Notifications are turned off. Allow them in Settings.</Text>
