@@ -2221,8 +2221,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         // Nobody has accepted, the helper ran out of time, or the helper backs out
         // of a cancellation or dispute (which gives the requester what they asked)
         notify = await this.refundAndCancel(manager, order, isRequester ? order.helperId : order.requesterId, { onlyUnpaid });
-        // The helper let the 48 hours pass, so they may not see a push either
-        if (isRequester && notify) await this.holdUpdateMail(manager, notify);
+        // A helper who let the 48 hours pass may not see a push either, and money back is worth a mail
+        if (notify) await this.holdUpdateMail(manager, notify);
         if (onlyUnpaid) {
           notify = {
             to: order.requesterId,
@@ -2248,6 +2248,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             message: `Your helper withdrew from "${order.title}", so it was cancelled. Your bank is reviewing the payment and decides about the refund.`,
           },
         };
+        await this.holdUpdateMail(manager, notify);
       } else {
         // Helper cancel: return to PENDING (escrow stays held)
         if (order.status === OrderStatus.PENDING) {
@@ -2323,6 +2324,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
       if (answer === CancelAnswer.APPROVE) {
         notify = await this.refundAndCancel(manager, order, order.requesterId);
+        await this.holdUpdateMail(manager, notify);
         return;
       }
       // The 48 hours stand still while the bank decides
