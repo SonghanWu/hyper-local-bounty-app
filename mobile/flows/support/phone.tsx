@@ -1,5 +1,5 @@
 import React from 'react';
-import {
+import { Dimensions,
   ActionSheetIOS,
   Alert,
   AppState,
@@ -145,6 +145,8 @@ export class Phone {
   }
 
   async openApp() {
+    const { window, screen } = { window: Dimensions.get('window'), screen: Dimensions.get('screen') };
+    Dimensions.set({ window: { ...window, fontScale: device.fontScale }, screen: { ...screen, fontScale: device.fontScale } });
     this.view = render(
       <CrashReporter onCrash={(error) => (this.crash = error)}>
         <App />

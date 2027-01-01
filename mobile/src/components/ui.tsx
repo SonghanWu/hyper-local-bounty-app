@@ -136,6 +136,12 @@ export function Field({
   );
 }
 
+/**
+ * Text so large (Android's largest is 2, the iPhone's 3.6) that what stands still around
+ * a list would leave it no room, so it has to scroll along.
+ */
+export const useLargeText = () => useWindowDimensions().fontScale > 1.7;
+
 /** VoiceOver doesn't read what appears by itself. Android has accessibilityLiveRegion for that. */
 export function useAnnounce(message: string | false | null | undefined) {
   useEffect(() => {

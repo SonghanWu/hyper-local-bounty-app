@@ -243,6 +243,25 @@ describe('A mail that an outage kept back', () => {
     }
     expect(mailed(ben)).toEqual([expect.stringMatching(/within 48 hours.*This mail is 23 hours late, so you have less time/s)]);
   });
+
+  it('does not speak of time running out in news that has no deadline', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    await settle();
+    h.mails.length = 0;
+    mailServer = down;
+    await h.orders.cancelOrder(order.id, ben.id);
+    await settle();
+    mailServer = async () => undefined;
+    const now = Date.now();
+    const later = jest.spyOn(Date, 'now').mockReturnValue(now + 23 * HOUR);
+    try {
+      await (h.orders as any).retryMails();
+    } finally {
+      later.mockRestore();
+    }
+    expect(mailed(ann)).toHaveLength(1);
+    expect(mailed(ann)[0]).not.toContain('less time');
+  });
 });
 
 describe('A chargeback won on a disputed gig', () => {

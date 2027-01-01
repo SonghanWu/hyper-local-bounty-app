@@ -2584,7 +2584,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     await this.mailOrderUpdate(
       userId,
       message,
-      !hours ? '' : `This mail is ${hours === 1 ? 'an hour' : `${hours} hours`} late, so you have less time than it says. The gig's page in the app shows until when.\n\n`,
+      // News like "you were paid" is as good hours later
+      !hours || !/\d+ hours/.test(message)
+        ? ''
+        : `This mail is ${hours === 1 ? 'an hour' : `${hours} hours`} late, so you have less time than it says. The gig's page in the app shows until when.\n\n`,
     );
   }
 

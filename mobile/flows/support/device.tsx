@@ -99,6 +99,8 @@ export interface DeviceState {
   notificationsAllowed: boolean;
   /** Where pushes reach this phone. Null is a simulator, which gets none. */
   pushToken: string | null;
+  /** The text size in the phone's settings. Android's largest is 2, the iPhone's 3.57. */
+  fontScale: number;
   /** Google's or Apple's push service can't be reached. */
   pushServiceDown: boolean;
   /** Expo hands the token out only once this resolves, as on a slow network. */
@@ -158,6 +160,7 @@ jest.mock('./device-state', () => ({
     modalStuck: false,
     notificationsAllowed: true,
     pushToken: null,
+    fontScale: 1,
     pushServiceDown: false,
     pushTokenHeld: null,
     startedFrom: null,

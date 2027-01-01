@@ -210,3 +210,50 @@ test('what goes wrong is read out: the list, the map, a chat and the wallet', as
     trouble.stop();
   }
 });
+
+/** What is not in anything that scrolls, and so takes its room from what does. */
+function standsStill(phone: Phone, words: string | RegExp): boolean {
+  let node: ReactTestInstance | null = phone
+    .elements()
+    .find((n) => (n.type as unknown) === 'Text' && (typeof words === 'string' ? textIn(n) === words : words.test(textIn(n))))!;
+  if (!node) throw new Error(`"${words}" is not on screen`);
+  for (; node; node = node.parent) if ((node.type as unknown) === 'RCTScrollView') return false;
+  return true;
+}
+
+test.each([
+  ['the normal size', 1],
+  ["the iPhone's largest text", 3.57],
+])('at %s, what stands still leaves room for the gig, the list and what a payment was for', async (_, fontScale) => {
+  const small = fontScale === 1;
+  const location = somewhere();
+  const ann = phoneFor('Ann');
+  const ben = phoneFor('Ben');
+  ann.device.fontScale = ben.device.fontScale = fontScale;
+  await newcomer(ann, location);
+  await newcomer(ben, location);
+  expect(standsStill(ann, 'Gigs near you')).toBe(small);
+  await postGig(ann, 'Carry the piano');
+  await openNearbyGig(ben, 'Carry the piano');
+  expect(standsStill(ben, /^Accept for/)).toBe(small);
+  await accept(ben);
+  await ben.tap('Mark as done');
+  await ben.answer('Work finished?', 'Mark as done');
+  await openMyGig(ann, 'Carry the piano');
+  await ann.sees('Is the work done?');
+  for (const button of ["Confirm it's done", 'Report a problem', 'Chat with Ben']) expect(standsStill(ann, button)).toBe(small);
+  await ann.tap("Confirm it's done");
+  await ann.answer('Is the work done?', 'Complete');
+  await ann.answer('Gig completed');
+  await ann.goHome();
+  await ann.tap('Wallet');
+  await ann.sees('Paid: Carry the piano');
+  const text = (words: string | RegExp) => ann.elements().find((n) => (n.type as unknown) === 'Text' && textIn(n).match(words))!;
+  const box = (node: ReactTestInstance | null) => {
+    do node = node!.parent;
+    while (node && typeof node.type !== 'string');
+    return node;
+  };
+  const isBeside = box(text('Paid: Carry the piano')) !== box(text(/^−\$/));
+  expect(isBeside).toBe(small);
+});

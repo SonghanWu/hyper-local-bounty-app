@@ -13,7 +13,7 @@ import {
   isOnHold,
   PayoutStatus,
 } from '../services/payments';
-import { Button, IconName, Loading, Message } from '../components/ui';
+import { Button, IconName, Loading, Message, useLargeText } from '../components/ui';
 import { colors, fonts, radius, type } from '../theme';
 import { cameBack, helperShare } from '../utils/reward';
 import { showError, inWords } from '../utils/showError';
@@ -120,6 +120,7 @@ function paymentsFromOrders(orders: any[], userId: string, feePercentage: number
 }
 
 export default function WalletScreen({ navigation }: { navigation: TabNavigation }) {
+  const largeText = useLargeText();
   const [balance, setBalance] = useState<number>(0);
   const [transactions, setTransactions] = useState<Transaction[]>([]);
   const [isLoading, setIsLoading] = useState(true);
@@ -334,6 +335,11 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
                 transactions.map((transaction) => {
                   const incoming = transaction.toUserId === currentUserId;
                   const { orderId, status } = transaction;
+                  const amount = (
+                    <Text style={[styles.amount, incoming && { color: colors.green }]}>
+                      {incoming ? '+' : '−'}${getDisplayAmount(transaction).toFixed(2)}
+                    </Text>
+                  );
                   return (
                     <Pressable
                       key={transaction.id}
@@ -370,10 +376,10 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
                                 : 'Pending'}
                           </Text>
                         )}
+                        {/* Beside the text it would leave that no room */}
+                        {largeText && amount}
                       </View>
-                      <Text style={[styles.amount, incoming && { color: colors.green }]}>
-                        {incoming ? '+' : '−'}${getDisplayAmount(transaction).toFixed(2)}
-                      </Text>
+                      {!largeText && amount}
                     </Pressable>
                   );
                 })
