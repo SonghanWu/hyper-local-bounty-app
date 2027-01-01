@@ -70,6 +70,33 @@ describe('Each step reaches the person who did not take it', () => {
     expect(pushesTo(requester)).toHaveLength(1);
   });
 
+  it.each([
+    ['agrees to cancel', async (id: string) => {
+      await h.orders.cancelOrder(id, requester.id);
+      await clear();
+      await h.orders.answerCancelRequest(id, helper.id, CancelAnswer.APPROVE);
+    }, 'reward refunded'],
+    ['gives up in a dispute', async (id: string) => {
+      await h.orders.markDone(id, helper.id);
+      await h.orders.disputeOrder(id, requester.id);
+      await clear();
+      await h.orders.cancelOrder(id, helper.id);
+    }, 'reward refunded'],
+    ['withdraws while the bank looks at the payment', async (id: string) => {
+      const { paymentIntentId } = await h.order(id);
+      await h.webhook('charge.dispute.created', { id: `dp_${id}`, payment_intent: paymentIntentId, amount: 2000, status: 'needs_response' });
+      await clear();
+      await h.orders.cancelOrder(id, helper.id);
+    }, 'decides about the refund'],
+  ])('the requester gets a push and a mail when the helper %s', async (_, leave, words) => {
+    const order = await h.acceptedOrder(requester, helper);
+    await leave(order.id);
+    await settle();
+    expect(pushesTo(requester)).toEqual([expect.stringContaining(words)]);
+    expect(mailsTo(requester)).toEqual([expect.objectContaining({ text: expect.stringContaining(words) })]);
+    expect(mailsTo(helper)).toEqual([]);
+  });
+
   it('a declined cancellation is emailed, as the requester has 24 hours to explain', async () => {
     const order = await h.acceptedOrder(requester, helper);
     await h.orders.cancelOrder(order.id, requester.id);
