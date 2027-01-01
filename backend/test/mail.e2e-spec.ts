@@ -185,6 +185,7 @@ describe('What goes into an email', () => {
     const posted = await h.paidOrder(requester);
     await h.set(posted.id, { title });
     await h.orders.acceptOrder(posted.id, helper.id);
+    await later();
     h.mails.length = 0;
 
     await h.orders.markDone(posted.id, helper.id);

@@ -2666,7 +2666,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
    * Also emailed when silence has consequences, as push may be turned off.
    */
   private async notifyOrderUpdate(update: OrderUpdate | null): Promise<void> {
-    if (!update) return;
+    // All of it, or a server that stops could leave before the push has begun
+    if (update) await beforeLeaving(this.tellOfUpdate(update));
+  }
+
+  private async tellOfUpdate(update: OrderUpdate): Promise<void> {
     if (speaksOfMoney(update)) {
       const isDemo = await this.ordersRepository.existsBy({ id: update.payload.orderId, isDemo: true }).catch(() => false);
       if (isDemo) sayItIsPractice(update);
@@ -2678,7 +2682,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         orderId: update.payload.orderId,
       })
       .catch((error) => this.logger.error(`Order update push failed: ${error.message}`));
-    await beforeLeaving(Promise.all([push, update.mail && this.sendHeld(update.mail)]).then(() => undefined));
+    await Promise.all([push, update.mail && this.sendHeld(update.mail)]);
   }
 
   /** Call it after the last change to the gig: the state saved here drops the mail once it is old news. */
