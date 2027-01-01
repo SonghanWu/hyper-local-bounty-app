@@ -16,6 +16,7 @@ async function forgetOthers(id: string) {
     .then((text) => text && JSON.parse(text)?.id)
     .catch(() => null);
   if (before && before !== id) await unsentMessages.forget();
+  else await unsentMessages.forgetOthers(id);
   const owner = (await unfinishedGig.read())?.owner ?? before;
   if (owner && owner !== id) await unfinishedGig.forget().catch(() => undefined);
   const payer = (await startedPayment.read())?.owner ?? before;

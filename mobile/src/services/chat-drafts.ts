@@ -1,3 +1,5 @@
+import { unsentMessages } from './unsent-messages';
+
 /**
  * Half-written messages, so leaving a chat to read the gig doesn't lose them.
  * Each is for one person on one gig: a new helper must not find words meant for
@@ -86,7 +88,11 @@ export function takeDraftsBack(userId: string): void {
   if (aside?.owner === userId) {
     aside.drafts.forEach(([key, text]) => chatDrafts.set(key, text));
     aside.people.forEach(([orderId, person]) => chattingWith.set(orderId, person));
-    aside.sent.forEach(([id, message]) => unconfirmed.set(id, message));
+    aside.sent.forEach(([id, message]) => {
+      unconfirmed.set(id, message);
+      // In its field again, so not to be put there a second time
+      void unsentMessages.settled(id);
+    });
   }
   aside = null;
 }

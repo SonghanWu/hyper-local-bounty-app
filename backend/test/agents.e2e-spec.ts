@@ -218,6 +218,8 @@ describe('limits', () => {
     const { body } = await draft(key, { id, title: 'Something else entirely' });
     expect(body.gig).toMatchObject({ id, note: expect.stringContaining('choose a new request_id') });
     expect(body.gig.title).not.toBe('Something else entirely');
+    const moved = await draft(key, { id, latitude: GIG.latitude + 0.001 });
+    expect(moved.body.gig.note).toContain('choose a new request_id');
   });
 
   it('keeps to the reward the owner allowed', async () => {

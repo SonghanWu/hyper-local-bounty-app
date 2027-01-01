@@ -35,8 +35,8 @@ export async function clearSession({ expired = false } = {}) {
   if (owner) setDraftsAside(owner, sending);
   else if (!expired) dropDraftsAside();
   forgetDrafts();
-  interruptedEdits.clear();
   if (owner || !expired) newGigWords.setAside(owner || null);
+  interruptedEdits.clear();
   // The login first, so whoever closes the app now stays logged out. A storage
   // that is full or fails must not stop the rest
   const steps = [
@@ -46,7 +46,7 @@ export async function clearSession({ expired = false } = {}) {
     () => (owner ? locationService.keepChoiceFor(owner) : locationService.forgetChoice()),
     () => locationService.forgetShared(),
     () => (owner ? unfinishedGig.keepFor(owner) : unfinishedGig.forget()),
-    () => unsentMessages.forget(),
+    () => (owner ? unsentMessages.keepFor(owner, sending) : unsentMessages.forget()),
     () => (owner ? startedPayment.keepFor(owner) : startedPayment.forget()),
     () => forgetPayer(),
     // Last: closed before this, the next login can tell whose the rest was

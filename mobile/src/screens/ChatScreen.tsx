@@ -268,7 +268,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     // A connection can look fine while the server can't pass messages on
     let lastNews = 0;
     missed.current = () => {
-      if (myId && Date.now() - lastNews > NEWS_COUNTS_MS) catchUp().catch(() => {});
+      if (myId && Math.abs(Date.now() - lastNews) > NEWS_COUNTS_MS) catchUp().catch(() => {});
     };
     lookAgain.current = () => void (myId && findOther());
     // The gig may be cancelled, or someone else take over, while this chat is open

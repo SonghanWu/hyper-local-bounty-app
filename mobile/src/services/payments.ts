@@ -107,7 +107,7 @@ const paidHere = new Set<string>();
 export const confirming = new Map<string, number>();
 /** By then paying again is safe: the server asks Stripe first. */
 const CONFIRMING_MS = 10 * 60 * 1000;
-export const isConfirming = (orderId: string) => Date.now() - (confirming.get(orderId) ?? 0) < CONFIRMING_MS;
+export const isConfirming = (orderId: string) => Math.abs(Date.now() - (confirming.get(orderId) ?? 0)) < CONFIRMING_MS;
 
 /**
  * The server marks the order paid when Stripe's webhook arrives, usually within

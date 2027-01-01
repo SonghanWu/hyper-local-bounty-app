@@ -61,6 +61,8 @@ export class SafetyService {
         messageId: dto.messageId ?? IsNull(),
         reason: dto.reason,
         details: dto.details ?? IsNull(),
+        // With something new in the chat, it is worth reading again
+        content: content ?? IsNull(),
         createdAt: MoreThan(new Date(Date.now() - SAME_REPORT_MS)),
       });
       if (same) return { report: same, isNew: false };

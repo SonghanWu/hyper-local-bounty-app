@@ -128,8 +128,8 @@ class GeofencingService {
 
       // Surely outside: with only a rough location they may be standing right there
       if (order.arrived && distance - (currentLocation.accuracy ?? 0) > order.maxDistance) {
-        // Check cooldown to prevent alert spam
-        if (now - order.lastAlertTime > this.alertCooldown) {
+        // Check cooldown to prevent alert spam, also if the phone's clock was set back
+        if (Math.abs(now - order.lastAlertTime) > this.alertCooldown) {
           console.log(`⚠️ Geofence violation: Order ${orderId}, distance: ${Math.round(distance)}m`);
           this.triggerWarning(orderId, order.title, distance, order.maxDistance);
           order.lastAlertTime = now;

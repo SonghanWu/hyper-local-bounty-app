@@ -170,7 +170,12 @@ export class AgentsService {
     if (order.agentKeyId !== agent.id) throw new ConflictException('This id is already used. Pick another one.');
     // Their owner may have reworded it, so this is no error, but the agent must not think that its changes are in
     const isSame =
-      order.title === dto.title && order.description === dto.description + AGENT_NOTE && Number(order.rewardAmount) === dto.rewardAmount;
+      order.title === dto.title &&
+      order.description === dto.description + AGENT_NOTE &&
+      Number(order.rewardAmount) === dto.rewardAmount &&
+      // A move too small to matter to a helper, e.g. by how the number is stored
+      Math.abs(Number(order.latitude) - dto.latitude) < 1e-5 &&
+      Math.abs(Number(order.longitude) - dto.longitude) < 1e-5;
     return {
       ...this.describe(order),
       ...(!isSame && {
