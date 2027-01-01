@@ -70,6 +70,9 @@ export default function HomeScreen({ navigation }: Props) {
   /** The phone's own switch. */
   const [locationOff, setLocationOff] = useState(false);
   const [searchRadius, setSearchRadius] = useState(1000); // Default 1km
+  /** For a search that starts after waiting: they may have chosen another distance. */
+  const chosenRadius = useRef(searchRadius);
+  chosenRadius.current = searchRadius;
   const [gigs, setGigs] = useState<NearbyGig[] | null>(null);
   /** The distance the list was searched with, which can be older than the chosen one. */
   const [gigsRadius, setGigsRadius] = useState(searchRadius);
@@ -224,7 +227,7 @@ export default function HomeScreen({ navigation }: Props) {
   const handleRefresh = async () => {
     setIsRefreshing(true);
     const location = await locate();
-    if (location) await loadGigs(location, searchRadius);
+    if (location) await loadGigs(location, chosenRadius.current);
     setIsRefreshing(false);
   };
 

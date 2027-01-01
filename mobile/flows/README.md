@@ -57,6 +57,7 @@ services. It also fails if the backend logged an error that no screen showed.
 | `away-and-back` | The app reopened after the world changed: gig done, taken or ended, blocked, notification for the open gig |
 | `paying-again` | Cards declined, sheets closed, lost answers, gigs cancelled elsewhere: nobody pays twice |
 | `handing-over` | Wallet and payout setup offline, logging out offline, the next person on the same phone |
+| `lists-while-waiting` | The distance changed while the list still waits: for the phone during a pull-to-refresh, or for an older answer |
 | `screen-reader` | Every screen and sheet read aloud (`support/walker.ts`): labels, roles, no two alike, busy states |
 | `first-day` | Clumsy sign-up, the mailed code late, wrong, expired or pasted, killed half way, forgotten password, a first gig |
 | `permissions-and-map` | Location refused, switched off, taken away or approximate, notifications allowed late, pins against the list |
