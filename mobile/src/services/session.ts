@@ -37,10 +37,11 @@ export async function clearSession({ expired = false } = {}) {
   const steps = [
     () => authApi.logout(),
     () => notificationService.forgetThisPhone(),
-    () => AsyncStorage.removeItem('user'),
     () => (owner ? locationService.keepChoiceFor(owner) : locationService.forgetChoice()),
-    () => unfinishedGig.forget(),
+    () => (owner ? unfinishedGig.keepFor(owner) : unfinishedGig.forget()),
     () => unsentMessages.forget(),
+    // Last: closed before this, the next login can tell whose the rest was
+    () => AsyncStorage.removeItem('user'),
   ];
   for (const step of steps) {
     await step().catch((error) => console.warn('Logging out, a step failed:', error));

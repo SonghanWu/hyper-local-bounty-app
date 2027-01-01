@@ -229,7 +229,7 @@ class NotificationService {
     } catch (error: any) {
       console.error('Failed to save push token to backend:', error);
       if (login === currentLogin() && !(error.response?.status < 500)) {
-        this.registerAgain = setTimeout(() => this.registerIfAllowed(), RETRY_MS);
+        this.registerAgain = setTimeout(() => this.registerIfAllowed().catch(() => {}), RETRY_MS);
       }
     }
   }

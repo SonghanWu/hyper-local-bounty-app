@@ -72,6 +72,8 @@ export default function GigFormSheet({
   typed.current = { title, description, reward };
   /** Closed or saved by the person, so nothing is left to come back to. */
   const isDone = useRef(false);
+  /** A save is under way, so what was typed may still be needed. */
+  const saving = useRef(false);
 
   useEffect(() => {
     if (!visible) return;
@@ -95,7 +97,7 @@ export default function GigFormSheet({
       }
     }
     return () => {
-      if (gigId && !isDone.current) interruptedEdits.set(gigId, typed.current);
+      if (gigId && (!isDone.current || saving.current)) interruptedEdits.set(gigId, typed.current);
     };
     // Only when the sheet opens: later changes must not overwrite typing
   }, [visible]);
@@ -108,6 +110,7 @@ export default function GigFormSheet({
 
   const close = () => {
     isDone.current = true;
+    saving.current = false;
     onClose();
   };
 
@@ -124,7 +127,10 @@ export default function GigFormSheet({
       ),
     );
     isDone.current = true;
+    saving.current = true;
     const saved = await onSubmit(draft, changed);
+    saving.current = false;
+    if (saved && gigId) interruptedEdits.delete(gigId);
     isDone.current = saved;
     if (!saved) Object.keys(changed).forEach((field) => unsure.current.add(field));
     if (saved) {

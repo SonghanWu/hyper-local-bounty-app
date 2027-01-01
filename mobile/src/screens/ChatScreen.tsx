@@ -126,7 +126,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     navigation.setOptions({
       title: orderTitle,
       // Not before it is known who is in this chat, or there would be nobody to block
-      headerRight: loading ? undefined : () => (
+      headerRight: loading || (failed && !otherUser && !earlier.length) ? undefined : () => (
         <Pressable
           onPress={() =>
             showSafetyMenu({
@@ -143,7 +143,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         </Pressable>
       ),
     });
-  }, [navigation, orderTitle, orderId, otherUser, earlier, loading]);
+  }, [navigation, orderTitle, orderId, otherUser, earlier, loading, failed]);
 
   /** Add messages, newest first, each one once. */
   const addMessages = useCallback((added: any[]) => {
