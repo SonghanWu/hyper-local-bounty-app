@@ -51,8 +51,12 @@ export const newGigWords = {
   async restore(mayAsk = true): Promise<void> {
     const { title, description, reward } = (await onPhone.read()) ?? {};
     if (typeof title !== 'string' || typeof description !== 'string' || typeof reward !== 'string') return;
-    if (mayAsk && (await hasArrived(title, description))) return onPhone.save();
-    if (!words && !aside) words = { title, description, reward };
+    if (words || aside) return;
+    const before = (words = { title, description, reward });
+    // Here at once, as they may open the form or be logged out while the server is asked
+    if (!mayAsk || !(await hasArrived(title, description)) || words !== before) return;
+    words = null;
+    void onPhone.save();
   },
   /** `owner`: whose login expired. Without one they logged out, and nothing stays. */
   setAside(owner?: string | null): void {

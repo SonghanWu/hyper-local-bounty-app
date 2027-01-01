@@ -28,6 +28,8 @@ export function keptOnPhone<T>(key: string, now: () => { of: T; owner?: string }
         }
       } catch (error) {
         console.warn('Could not save what was typed:', error);
+        // Rather nothing than something older, which may have been sent since
+        await AsyncStorage.removeItem(key).catch(() => undefined);
       } finally {
         isSaving = false;
       }
