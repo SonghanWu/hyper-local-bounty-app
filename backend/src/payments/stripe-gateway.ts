@@ -337,11 +337,12 @@ export class FakeStripeGateway implements PaymentGateway {
   }
 
   /** Each event counts once, however often it is sent. */
-  private addRefund(paymentIntentId: string, eventId: string | undefined, next: (before: number) => number) {
+  // A field, as Stripe's own gateway has no such method
+  private readonly addRefund = (paymentIntentId: string, eventId: string | undefined, next: (before: number) => number) => {
     if (eventId && this.usedKeys.has(`refund news ${eventId}`)) return;
     if (eventId) this.usedKeys.set(`refund news ${eventId}`, '');
     this.refundedCents.set(paymentIntentId, next(this.refundedCents.get(paymentIntentId) ?? 0));
-  }
+  };
 
   private once(key: string, make: () => string) {
     if (!this.usedKeys.has(key)) this.usedKeys.set(key, make());
