@@ -227,7 +227,7 @@ test.each([
   await ann.tap('Continue to payment');
   await until(ann, () => ann.device.dialogs.length > 0);
   expect(ann.device.dialogs.map((d) => `${d.title}: ${d.message}`)).toEqual([
-    'Gig posted: Payment received. Your gig is now visible to helpers nearby.',
+    'Gig posted: Payment received. Your gig is now visible to helpers nearby. If nobody takes it within 30 days, you get a full refund.',
   ]);
   expect(serverGigs(title)).toHaveLength(1);
 });

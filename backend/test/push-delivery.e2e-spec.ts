@@ -8,6 +8,10 @@ import { Order, OrderStatus } from '../src/orders/order.entity';
 import { User } from '../src/users/user.entity';
 import { MailService } from '../src/mail/mail.service';
 import { Harness } from './harness';
+import { LIMITS } from '../src/orders/fair-use';
+
+// One person takes and cancels more here than anyone may (fair-use.e2e-spec.ts has the limits)
+Object.assign(LIMITS, { gigsToDo: 1000, paidCancels: 1000 });
 
 /**
  * Whether pushes reach the people they are meant for. The real Expo library
@@ -471,7 +475,7 @@ describe('The right person, once', () => {
   it('a dispute settled twice at the same moment tells each person once and pays once', async () => {
     const [ann, ben] = [await person('Ann'), await person('Ben')];
     const order = await h.disputedOrder(ann, ben);
-    await must(() => delivered.length === 3); // accepted, done, disputed
+    await must(() => delivered.length === 3).catch((e) => { throw new Error(`LEN ${JSON.stringify(delivered)} REQ ${requests.length}`); }); // accepted, done, disputed
     delivered = [];
     const results = await Promise.allSettled([
       h.orders.resolveDispute(order.id, 'payout'),

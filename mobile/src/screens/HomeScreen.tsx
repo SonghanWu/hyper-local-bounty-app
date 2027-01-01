@@ -438,7 +438,7 @@ export default function HomeScreen({ navigation }: Props) {
         if (createdOrder.paymentStatus === 'REQUIRES_PAYMENT') {
           const result = await payForOrder(createdOrder.id, navigation.isFocused, createdOrder.title);
           if (result === 'paid') {
-            Alert.alert('Gig posted', `Payment received. Your gig is now visible to helpers nearby.${howToHear}`);
+            Alert.alert('Gig posted', `Payment received. Your gig is now visible to helpers nearby. If nobody takes it within 30 days, you get a full refund.${howToHear}`);
           } else if (result === 'confirming') {
             Alert.alert('Gig posted', `Your payment is being confirmed. Helpers nearby can see your gig as soon as it is.${howToHear}`);
           } else if (result === 'gig cancelled') {
@@ -454,7 +454,7 @@ export default function HomeScreen({ navigation }: Props) {
             if (now?.status === 'CANCELLED') {
               Alert.alert('Gig cancelled', `"${createdOrder.title}" was cancelled meanwhile.`);
             } else if (now && now.paymentStatus !== 'REQUIRES_PAYMENT') {
-              Alert.alert('Gig posted', `Payment received. Your gig is now visible to helpers nearby.${howToHear}`);
+              Alert.alert('Gig posted', `Payment received. Your gig is now visible to helpers nearby. If nobody takes it within 30 days, you get a full refund.${howToHear}`);
             } else {
               Alert.alert(
                 'Payment needed',

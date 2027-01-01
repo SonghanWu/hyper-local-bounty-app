@@ -1,6 +1,10 @@
 import { OrderPaymentStatus } from '../src/orders/order.entity';
 import { User } from '../src/users/user.entity';
 import { Harness } from './harness';
+import { LIMITS } from '../src/orders/fair-use';
+
+// One person takes and cancels more here than anyone may (fair-use.e2e-spec.ts has the limits)
+Object.assign(LIMITS, { gigsToDo: 1000, paidCancels: 1000 });
 
 /** Stripe's news arriving late, twice or out of order: what stripe-news.e2e-spec.ts found. */
 let h: Harness;

@@ -12,7 +12,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, EntityManager, FindOptionsWhere, In, IsNull, LessThanOrEqual, MoreThan, Not } from 'typeorm';
 import { CancelOutcome } from './dto/cancel-order.dto';
 import { UnsentMail } from './unsent-mail.entity';
-import { assertMayPost, MAX_GIGS_TO_DO, UNTAKEN_DAYS } from './fair-use';
+import { assertMayPost, LIMITS, UNTAKEN_DAYS } from './fair-use';
 import { Order, OrderPaymentStatus, OrderStatus } from './order.entity';
 import { withAgentNote } from '../agents/agent-policy';
 import { CreateOrderDto, DESCRIPTION_MAX } from './dto/create-order.dto';
@@ -914,9 +914,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         throw new BadRequestException('You cannot accept this gig');
       }
       const toDo = { helperId, status: OrderStatus.ACCEPTED, doneAt: IsNull(), cancelDeclinedAt: IsNull() };
-      if (!order.isDemo && (await manager.countBy(Order, toDo)) >= MAX_GIGS_TO_DO) {
+      if (!order.isDemo && (await manager.countBy(Order, toDo)) >= LIMITS.gigsToDo) {
         throw new BadRequestException(
-          `You already have ${MAX_GIGS_TO_DO} gigs to do. Mark one as done, or cancel one, before you accept another.`,
+          `You already have ${LIMITS.gigsToDo} gigs to do. Mark one as done, or cancel one, before you accept another.`,
         );
       }
       if (order.isDemo) {
