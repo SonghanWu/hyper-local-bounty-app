@@ -146,11 +146,15 @@ test('asked to cancel: nobody is told to hurry back, or to cancel, while that is
 test('the helper drops out: the requester is not warned about a gig nobody is coming to', async () => {
   const { spot, ann, ben } = await takenGig();
   await openMyGig(ann, 'Fix the gate');
+  await ann.goHome();
   await share(ann);
+  await walk(ann, north(spot, 800));
+  expect(warnings(ann)).toHaveLength(1);
+  await walk(ann, spot);
   await openMyGig(ben, 'Fix the gate', 'Helping');
   await ben.tap('Cancel gig');
-  await ben.answer(/./, 'Drop out');
-  await ann.until(() => ann.device.dialogs.length > 0 || ann.reads('Gigs near you'), 'to hear of it');
+  await ben.answer('Drop out of this gig?', 'Drop out');
+  await ben.answer('You dropped out');
   for (let i = 0; i < 10; i++) await ann.rest();
   await walk(ann, north(spot, 900), 600);
   expect(warnings(ann)).toEqual([]);
