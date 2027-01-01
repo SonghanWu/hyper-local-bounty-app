@@ -518,8 +518,10 @@ export class Days {
       .filter((texts) => texts[0]?.startsWith('$'));
   }
 
-  noSpinner(phone: Phone) {
-    expect(phone.elements().filter((n) => (n.type as string) === 'ActivityIndicator' || n.props.testID === 'loading')).toHaveLength(0);
+  /** Whatever was loading has to come to an end. */
+  private noSpinner(phone: Phone) {
+    const isLoading = (n: ReactTestInstance) => (n.type as string) === 'ActivityIndicator' || n.props.testID === 'loading';
+    return phone.until(() => !phone.elements().some(isLoading), 'for the page to stop loading');
   }
 
   /** Every list, the wallet, and the page of every gig this person can get to. */
@@ -534,7 +536,7 @@ export class Days {
       await phone.tap(g.title);
       await phone.sees('Requester');
       await this.checkGigPage(who, g);
-      this.noSpinner(phone);
+      await this.noSpinner(phone);
       this.drain(who);
       await phone.goBack();
     };
@@ -550,7 +552,7 @@ export class Days {
         paidHere.has(title) && shown === 'Confirming payment' ? 'Payment needed' : shown;
       const read = () => this.rows(phone).map((r) => `${r[1]} | ${r[0]} | ${status(r[1], r[3])}`).sort();
       await this.shows(phone, read, gigs.map((g) => `${g.title} | ${price(g.reward)} | ${pill(g)}`).sort(), `My gigs, ${tab}`);
-      this.noSpinner(phone);
+      await this.noSpinner(phone);
       for (const g of gigs) await check(g);
     }
 
@@ -564,7 +566,7 @@ export class Days {
       return titles.map((title, i) => `${title} ${amounts[i]}`).sort();
     };
     await this.shows(phone, history, walletOf(w, who), 'Wallet');
-    this.noSpinner(phone);
+    await this.noSpinner(phone);
 
     await phone.tap('Nearby');
     await this.quiet(who, 100);
@@ -572,7 +574,7 @@ export class Days {
     const open = openTo(w, who);
     const nearby = () => this.rows(phone).map((r) => `${r[1]} | ${r[0]}`).sort();
     await this.shows(phone, nearby, open.map((g) => `${g.title} | ${price(g.reward)}`).sort(), 'Nearby');
-    this.noSpinner(phone);
+    await this.noSpinner(phone);
     for (const g of open) await check(g);
 
     this.drain(who);
