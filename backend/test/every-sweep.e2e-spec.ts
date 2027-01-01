@@ -11,6 +11,7 @@ afterEach(() => jest.restoreAllMocks());
 const PARTS = [
   'expireCancelRequests',
   'payUnansweredOrders',
+  'refundUntakenGigs',
   'repayOwedHelpers',
   'monthlyHelperPayouts',
   'retryTeamMails',

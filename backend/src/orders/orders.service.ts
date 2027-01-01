@@ -12,6 +12,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { Repository, DataSource, EntityManager, FindOptionsWhere, In, IsNull, LessThanOrEqual, MoreThan, Not } from 'typeorm';
 import { CancelOutcome } from './dto/cancel-order.dto';
 import { UnsentMail } from './unsent-mail.entity';
+import { assertMayPost, MAX_GIGS_TO_DO, UNTAKEN_DAYS } from './fair-use';
 import { Order, OrderPaymentStatus, OrderStatus } from './order.entity';
 import { withAgentNote } from '../agents/agent-policy';
 import { CreateOrderDto, DESCRIPTION_MAX } from './dto/create-order.dto';
@@ -230,6 +231,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       this.oneAtATime('Order deadlines', async () => {
         await this.step('Cancel requests', () => this.expireCancelRequests());
         await this.step('Unanswered work', () => this.payUnansweredOrders());
+        await this.step('Untaken gigs', () => this.refundUntakenGigs());
         await this.step('Owed helpers', () => this.repayOwedHelpers());
         // By itself: with many helpers it takes hours, and refunds and reports can't wait that long.
         // After the above, so that what was just paid is in the balance
@@ -558,6 +560,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           return earlier;
         }
         await agent?.assertAllowed(manager);
+        await assertMayPost(manager, userId);
         const draft = await manager.save(
           Order,
           manager.create(Order, {
@@ -909,6 +912,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         // Demo orders are only for demo accounts of the same group, and demo
         // accounts can't take real orders. Neither side normally even sees the other.
         throw new BadRequestException('You cannot accept this gig');
+      }
+      const toDo = { helperId, status: OrderStatus.ACCEPTED, doneAt: IsNull(), cancelDeclinedAt: IsNull() };
+      if (!order.isDemo && (await manager.countBy(Order, toDo)) >= MAX_GIGS_TO_DO) {
+        throw new BadRequestException(
+          `You already have ${MAX_GIGS_TO_DO} gigs to do. Mark one as done, or cancel one, before you accept another.`,
+        );
       }
       if (order.isDemo) {
         // No money moves for demo orders, so no payout account is needed.
@@ -2278,7 +2287,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       } else if (isRequester || order.cancelRequestedAt || order.disputedAt) {
         // Nobody has accepted, the helper ran out of time, or the helper backs out
         // of a cancellation or dispute (which gives the requester what they asked)
-        notify = await this.refundAndCancel(manager, order, isRequester ? order.helperId : order.requesterId, { onlyUnpaid });
+        // A helper who gives up during a dispute was not asked to, and a suspension is not their choice
+        const byRequester = (isRequester && !ifRefunded) || !!order.cancelRequestedAt;
+        notify = await this.refundAndCancel(manager, order, isRequester ? order.helperId : order.requesterId, { onlyUnpaid, byRequester });
         // A helper who let the 48 hours pass may not see a push either, and money back is worth a mail
         if (notify) await this.holdUpdateMail(manager, notify);
         if (onlyUnpaid) {
@@ -2329,6 +2340,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           // Those nearby were told of it once; after a while they no longer look for it
           if (Date.now() - new Date(order.acceptedAt).getTime() > ANNOUNCE_AGAIN_MS) reopened = order;
           order.status = OrderStatus.PENDING;
+          order.reopenedAt = new Date();
           order.pastHelperIds = [...new Set([...order.pastHelperIds, order.helperId])];
           order.helperId = null;
           order.acceptedAt = null;
@@ -2386,7 +2398,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         throw new BadRequestException('There is no open cancellation request');
       }
       if (answer === CancelAnswer.APPROVE) {
-        notify = await this.refundAndCancel(manager, order, order.requesterId);
+        notify = await this.refundAndCancel(manager, order, order.requesterId, { byRequester: true });
         await this.holdUpdateMail(manager, notify);
         return;
       }
@@ -2611,7 +2623,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         await surely(this.dataSource, async (manager) => {
           const order = await this.lockOrder(manager, id);
           if (order.status !== OrderStatus.ACCEPTED || order.chargebackAt || !this.cancelRequestExpired(order)) return;
-          const toHelper = await this.refundAndCancel(manager, order, order.helperId);
+          const toHelper = await this.refundAndCancel(manager, order, order.helperId, { byRequester: true });
           updates.push(toHelper, { ...toHelper, to: order.requesterId });
           for (const update of updates) await this.holdUpdateMail(manager, update);
         });
@@ -2623,6 +2635,50 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           id,
           `Requester not refunded for order ${id}`,
           `The helper did not answer the cancel request within 48 hours, but the refund failed: ${error.message}\n\nPinGig keeps retrying.`,
+        );
+      }
+    }
+  }
+
+  /** The money of a gig that nobody takes must not be held for good. */
+  async refundUntakenGigs(now = Date.now()): Promise<void> {
+    const since = new Date(now - UNTAKEN_DAYS * 24 * 60 * 60 * 1000);
+    const due = (manager = this.dataSource.manager) =>
+      manager
+        .createQueryBuilder(Order, 'o')
+        .select('o.id')
+        .where('o.status = :open AND NOT o.isDemo AND o.chargebackAt IS NULL', { open: OrderStatus.PENDING })
+        // With cards on, the others are from before cards and nothing was paid for them
+        .andWhere('o.paymentStatus = :held', {
+          held: this.paymentsService.enabled ? OrderPaymentStatus.PAID : OrderPaymentStatus.NOT_REQUIRED,
+        })
+        .andWhere('COALESCE(o.reopenedAt, o.paidAt, o.createdAt) <= :since', { since });
+    for (const { id } of await due().orderBy('o.createdAt').getMany()) {
+      // The next server does the rest, rather than be cut off halfway
+      if (this.isStopping) return;
+      try {
+        let update: OrderUpdate | null = null;
+        await this.moneySurely(async (manager) => {
+          update = null;
+          const order = await this.lockOrder(manager, id);
+          // Taken, cancelled or open anew while this waited for the lock
+          if (!(await due(manager).andWhere('o.id = :id', { id }).getExists())) return;
+          const isCard = order.paymentStatus === OrderPaymentStatus.PAID;
+          update = await this.refundAndCancel(manager, order, order.requesterId);
+          const reward = `$${Number(order.rewardAmount).toFixed(2)}`;
+          const back = isCard
+            ? `the full ${reward} is on its way back to your card. Banks take a few days to show it`
+            : `the full ${reward} is back in your balance`;
+          update.payload.message = `Nobody took "${order.title}" within ${UNTAKEN_DAYS} days, so it was cancelled and ${back}. You can post it again.`;
+          await this.holdUpdateMail(manager, update);
+        });
+        this.notifyOrderUpdate(update);
+      } catch (error) {
+        this.logger.error(`Could not refund order ${id}, which nobody took: ${error.message}`);
+        await this.reportOnce(
+          id,
+          `Requester not refunded for order ${id}`,
+          `Nobody took the gig within ${UNTAKEN_DAYS} days, but the refund failed: ${error.message}\n\nPinGig keeps retrying.`,
         );
       }
     }
@@ -2653,8 +2709,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     manager: EntityManager,
     order: Order,
     notifyUserId: string | null,
-    { onlyUnpaid = false } = {},
+    { onlyUnpaid = false, byRequester = false } = {},
   ): Promise<OrderUpdate | null> {
+    if (byRequester && order.paymentStatus === OrderPaymentStatus.PAID) order.paidCancelAt = new Date();
     if (order.paymentStatus !== OrderPaymentStatus.NOT_REQUIRED) {
       await this.paymentsService.refundOrder(manager, order, { onlyUnpaid });
     } else if (toCents(order.escrowedAmount ?? 0) > 0) {
