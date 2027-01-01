@@ -176,7 +176,7 @@ export class Phone {
     const pushes = notificationService as any;
     clearTimeout(pushes.retry);
     clearTimeout(pushes.registerAgain);
-    Object.assign(pushes, { registered: false, expoPushToken: null, toForget: null, talking: Promise.resolve() });
+    Object.assign(pushes, { registered: false, question: undefined, expoPushToken: null, toForget: null, talking: Promise.resolve() });
     confirming.clear();
     device.watchers.clear();
     device.lastTap = null;

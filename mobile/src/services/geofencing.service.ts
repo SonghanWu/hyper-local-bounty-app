@@ -2,6 +2,7 @@ import * as Notifications from 'expo-notifications';
 import { ensureNotificationChannel } from './notification.service';
 import { distanceBetween } from '../utils/distance';
 import { dropAlerts, keyedAlert } from '../utils/alerts';
+import notificationService from './notification.service';
 
 export interface GeofenceSettings {
   enabled: boolean;
@@ -56,15 +57,7 @@ class GeofencingService {
   async initialize() {
     try {
       await ensureNotificationChannel();
-      const { status: existingStatus } = await Notifications.getPermissionsAsync();
-      let finalStatus = existingStatus;
-
-      if (existingStatus !== 'granted') {
-        const { status } = await Notifications.requestPermissionsAsync();
-        finalStatus = status;
-      }
-
-      if (finalStatus !== 'granted') {
+      if (!(await notificationService.askToAllow())) {
         console.log('⚠️ Notification permission not granted');
         return false;
       }

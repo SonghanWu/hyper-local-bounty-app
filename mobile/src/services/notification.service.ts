@@ -44,6 +44,8 @@ const REGISTERED = 'push_token';
 /** The same after logging out, until the server has heard of it. */
 const LOGGED_OUT = 'push_token_logged_out';
 const RETRY_MS = 15000;
+/** They were asked and did not allow it. */
+const DECLINED = 'notifications_declined';
 
 class NotificationService {
   private expoPushToken: string | null = null;
@@ -56,12 +58,31 @@ class NotificationService {
   /** Logged out, for a phone that couldn't store LOGGED_OUT. */
   private toForget: string | null = null;
 
+  /** The one question of this run of the app. */
+  private question?: Promise<boolean>;
+
   /** Whether this person has refused notifications. Not while they still have to be asked. */
   async isRefused(): Promise<boolean> {
-    return Notifications.getPermissionsAsync().then(
-      ({ status }) => status === 'denied',
-      () => false,
-    );
+    try {
+      const { status, canAskAgain } = await Notifications.getPermissionsAsync();
+      // Android says 'denied' before it has ever asked, too
+      return status === 'denied' && (!canAskAgain || !!(await AsyncStorage.getItem(DECLINED)));
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Allowed, asking if need be. Logging in and Home both want to know, and Android
+   * would show a second question right after a refusal, which is its last one.
+   */
+  async askToAllow(): Promise<boolean> {
+    if ((await Notifications.getPermissionsAsync()).status === 'granted') return true;
+    this.question ??= Notifications.requestPermissionsAsync().then(async ({ status }) => {
+      if (status !== 'granted') await AsyncStorage.setItem(DECLINED, '1').catch(() => undefined);
+      return status === 'granted';
+    });
+    return this.question;
   }
 
   /**
@@ -152,18 +173,7 @@ class NotificationService {
     try {
       await ensureNotificationChannel();
 
-      // Check existing permissions
-      const { status: existingStatus } =
-        await Notifications.getPermissionsAsync();
-      let finalStatus = existingStatus;
-
-      // Request permission if not already granted
-      if (existingStatus !== 'granted') {
-        const { status } = await Notifications.requestPermissionsAsync();
-        finalStatus = status;
-      }
-
-      if (finalStatus !== 'granted') {
+      if (!(await this.askToAllow())) {
         console.log('Push notification permission denied');
         return null;
       }
