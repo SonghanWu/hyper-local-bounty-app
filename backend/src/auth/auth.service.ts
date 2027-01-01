@@ -8,7 +8,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { User } from '../users/user.entity';
 import { UsersService } from '../users/users.service';
-import { phoneForms, RegisterDto } from './dto/register.dto';
+import { normalizePhone, phoneForms, RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import * as bcrypt from 'bcrypt';
 import { ModerationService } from '../moderation/moderation.service';
@@ -131,7 +131,7 @@ export class AuthService {
     // without them: the password tells which one is meant
     const accounts = identifier.includes('@')
       ? await this.usersService.findAllByEmail(identifier.trim())
-      : await this.usersService.findAllByPhone([identifier.trim(), ...phoneForms(identifier)]);
+      : await this.usersService.findAllByPhone([identifier.trim(), normalizePhone(identifier) as string, ...phoneForms(identifier)]);
     for (const account of accounts) {
       if (account && (await bcrypt.compare(password, account.password))) return account;
     }

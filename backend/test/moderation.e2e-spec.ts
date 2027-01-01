@@ -143,7 +143,7 @@ describe('Suspending an account', () => {
     await h.orders.payUnansweredOrders();
     expect(h.transfersFor(taken)).toHaveLength(1);
     await settle();
-    expect(mailed(ann)).toHaveLength(2);
+    expect(mailed(ann)).toHaveLength(3);
     expect(mailed(ann).join()).not.toContain('Open the PinGig app');
   });
 

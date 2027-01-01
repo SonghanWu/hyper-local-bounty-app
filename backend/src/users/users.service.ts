@@ -52,9 +52,13 @@ export class UsersService {
     return users.sort((a, b) => Number(b.email === email) - Number(a.email === email));
   }
 
-  /** More than one only for accounts from before the ways to write a number were compared. */
+  /**
+   * More than one only for accounts from before the ways to write a number were compared:
+   * then the one that is stored as it was typed comes first.
+   */
   async findAllByPhone(forms: string[]): Promise<User[]> {
-    return this.usersRepository.find({ where: { phone: In(forms) }, order: { createdAt: 'ASC' } });
+    const users = await this.usersRepository.find({ where: { phone: In(forms) } });
+    return users.sort((a, b) => forms.indexOf(a.phone) - forms.indexOf(b.phone));
   }
 
   /** Stripe repeats its events. */

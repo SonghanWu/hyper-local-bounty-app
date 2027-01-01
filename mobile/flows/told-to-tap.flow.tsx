@@ -300,8 +300,7 @@ test('a gig opens nearby while Nearby is on screen: the list has what the banner
   const [ann, ben] = await neighbours('Ann', 'Ben');
   await ben.sees('Gigs near you');
   const title = 'Hold the ladder';
-  await ann.call('post', '/orders', { title, rewardAmount: 20, ...ann.device.location });
-  const { id } = (await ann.myGigs())[0];
+  const id = await paidGig(ann, title, 20);
   await ben.rest();
   expect(ben.reads(title)).toBe(false);
   ben.device.pushListeners.forEach((listener) => listener({ request: { content: { data: { type: 'NEW_ORDER', orderId: id } } } }));
