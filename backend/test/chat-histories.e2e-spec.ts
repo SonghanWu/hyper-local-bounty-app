@@ -89,6 +89,8 @@ async function history(seed: number, log: string[]) {
     for (const [id, socket] of sockets) if (!deleted.has(id)) await socket.timeout(3000).emitWithAck('join_chat', { orderId });
   };
 
+  /** Who the helper was when the agent last read the gig. */
+  let agentRead: string | undefined;
   /** Sends, and checks the answer, what each socket heard and who was buzzed. */
   const say = async (from: User, how: 'new' | 'again' | 'agent') => {
     const order = await h.order(orderId);
@@ -108,6 +110,8 @@ async function history(seed: number, log: string[]) {
       const now = said.filter((s) => s.turn === turnOf(order));
       const lastReply = now.map((s) => s.from !== ann).lastIndexOf(true);
       fits &&= order.status === OrderStatus.ACCEPTED && now.slice(lastReply + 1).filter((s) => s.agent).length < 3;
+      // After a handover it has to look who it is writing to
+      fits &&= !agentRead || agentRead === order.helperId;
     }
     const heard = new Map([...got].map(([socket, ids]) => [socket, ids.length]));
     const buzzed = pushes.length;
@@ -118,6 +122,8 @@ async function history(seed: number, log: string[]) {
       const answer = await sockets.get(from.id).timeout(3000).emitWithAck('send_message', { id, orderId, message: 'Hi', to });
       ok = !!answer.success;
     }
+    if (how === 'agent' && !ok) await server().get(AgentsService).getGig(agent, orderId);
+    if (how === 'agent' && order.helperId) agentRead = order.helperId;
     log.push(`${from.name} ${how} to=${everyone.find((u) => u.id === to)?.name} -> ${ok}`);
     expect(ok).toBe(!!earlier || fits);
     if (ok && !earlier) said.push({ id, from, turn: turnOf(order), agent: how === 'agent' });

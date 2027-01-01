@@ -201,6 +201,8 @@ describe('after payment', () => {
     expect((await write(key, id)).status).toBe(400);
     const second = await h.user('Second');
     await h.orders.acceptOrder(id, second.id);
+    expect((await write(key, id)).status).toBe(409);
+    await look(key, id);
     const sent = [];
     for (let i = 0; i < 4; i++) sent.push((await write(key, id, `second ${i}`)).status);
     expect(sent).toEqual([200, 200, 200, 400]);

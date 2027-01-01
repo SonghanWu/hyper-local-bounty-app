@@ -96,6 +96,12 @@ async function news(phone: Phone) {
   await phone.answer('Gig updated');
 }
 
+/** The same when other news may have come first. Put away too early, it would pop up over the next tap. */
+async function hearsItIsDone(phone: Phone, title: string) {
+  await phone.until(() => phone.news().some((n) => n.message?.includes(`finished "${title}"`)), `news that ${title} is done`);
+  phone.putAway();
+}
+
 test('requester and helper on the same day: three chats, two drafts, and both sides add up', async () => {
   const spot = somewhere();
   const [adaMail, boMail] = [emailFor('Ada'), emailFor('Bo')];
@@ -392,13 +398,15 @@ test('a bad afternoon: no code mail, no position, lost messages, killed while pa
   await max.sees('Third floor');
   expect(said(sofa)).toEqual(['Ann: Hello', 'Ann: Third floor']);
 
+  // The connection for news comes back by itself, apart from the chat's
+  await ann.isLive();
   await max.goBack();
   await max.tap('Mark as done');
   await max.answer('Work finished?', 'Mark as done');
   await max.sees('Waiting for confirmation');
 
   // Confirmed, but the answer never arrives
-  ann.putAway();
+  await hearsItIsDone(ann, 'Carry the sofa');
   await notified(ann, sofa, 'Carry the sofa');
   await ann.tap("Confirm it's done");
   network.swallows = 'down';

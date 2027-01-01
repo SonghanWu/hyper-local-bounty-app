@@ -57,6 +57,98 @@ describe('A dispute between two, one of whom blocked the other', () => {
   });
 });
 
+describe('A dispute whose chat was shut for a while', () => {
+  const block = (by: User, whom: User, method = 'POST') => h.http(method, `/users/${whom.id}/block`, { as: by });
+  const day = async (order: { id: string }, column = 'disputedAt') => {
+    await h.set(order.id, { [column]: new Date(Date.now() - 25 * HOUR) });
+    await h.db.query('UPDATE orders SET "aiReviewedAt" = now() WHERE "aiReviewedAt" IS NULL AND id <> $1', [order.id]);
+    await h.orders.settleDisputes();
+    return (await h.order(order.id)).status;
+  };
+  const disputed = async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    await h.orders.markDone(order.id, ben.id);
+    await h.say(await h.order(order.id), ann, 'Nothing was carried [fake:refund]');
+    return order;
+  };
+
+  it.each(['before the dispute', 'after it began'])('blocked %s, unblocked before the day is over: a person decides', async (when) => {
+    const order = await disputed();
+    if (when === 'before the dispute') await block(ann, ben);
+    await h.orders.disputeOrder(order.id, ann.id);
+    if (when === 'after it began') await block(ann, ben);
+    expect((await block(ann, ben, 'DELETE')).status).toBe(200);
+    expect(await day(order)).toBe(OrderStatus.ACCEPTED);
+    expect(teamAbout(order).at(-1)!.text).toContain('the chat was closed');
+  });
+
+  it('suspended by mistake and let back in: the same', async () => {
+    const one = await disputed();
+    await h.orders.disputeOrder(one.id, ann.id);
+    await h.get(UsersService).suspend(ben.id);
+    await h.get(UsersService).unsuspend(ben.id);
+    expect(await day(one)).toBe(OrderStatus.ACCEPTED);
+  });
+
+  it('a helper who blocked and unblocked after declining to cancel: the same', async () => {
+    const two = await h.acceptedOrder(ann, ben);
+    await h.orders.cancelOrder(two.id, ann.id);
+    await h.say(await h.order(two.id), ben, 'I have started [fake:payout]');
+    await h.orders.answerCancelRequest(two.id, ben.id, CancelAnswer.DECLINE);
+    expect((await block(ben, ann)).status).toBe(200);
+    expect((await block(ben, ann, 'DELETE')).status).toBe(200);
+    expect(await day(two, 'cancelDeclinedAt')).toBe(OrderStatus.ACCEPTED);
+  });
+
+  it('a block that was over before the dispute, or an unblock with no block, changes nothing', async () => {
+    const order = await disputed();
+    await block(ann, ben);
+    await block(ann, ben, 'DELETE');
+    await h.orders.disputeOrder(order.id, ann.id);
+    await block(ann, ben, 'DELETE');
+    await h.get(UsersService).unsuspend(ben.id);
+    expect(await day(order)).toBe(OrderStatus.CANCELLED);
+  });
+});
+
+it('while the bank reviews the payment, a problem can be reported after 72 hours too', async () => {
+  const order = await h.acceptedOrder(ann, ben);
+  await h.orders.markDone(order.id, ben.id);
+  await h.webhook('charge.dispute.created', { id: `dp_${order.id}`, payment_intent: order.paymentIntentId });
+  await h.set(order.id, { doneAt: new Date(Date.now() - 80 * HOUR) });
+  await h.orders.disputeOrder(order.id, ann.id);
+  expect((await h.order(order.id)).disputedAt).toBeTruthy();
+});
+
+it('while the bank reviews the payment, no message counts hours that do not run', async () => {
+  const [one, two] = [await h.acceptedOrder(ann, ben), await h.acceptedOrder(ann, ben)];
+  for (const { id, paymentIntentId } of [one, two]) {
+    await h.webhook('charge.dispute.created', { id: `dp_${id}`, payment_intent: paymentIntentId });
+  }
+  await settle();
+  h.mails.length = 0;
+  await h.orders.markDone(one.id, ben.id);
+  await h.orders.cancelOrder(two.id, ann.id);
+  await settle();
+  expect([mailed(ann), mailed(ben)]).toEqual([
+    [expect.stringContaining('until your bank has decided')],
+    [expect.stringContaining('once their bank has decided')],
+  ]);
+  expect([...mailed(ann), ...mailed(ben)].join()).not.toMatch(/\d+ hours/);
+});
+
+it('a helper whose owner is suspended during a bank review is not told to finish and be paid', async () => {
+  const order = await h.acceptedOrder(ann, ben);
+  await h.webhook('charge.dispute.created', { id: `dp_${order.id}`, payment_intent: order.paymentIntentId });
+  await settle();
+  h.mails.length = 0;
+  await h.get(UsersService).suspend(ann.id);
+  await h.orders.closeGigsOfSuspended(ann.id);
+  await settle();
+  expect(mailed(ben)).toEqual([expect.stringContaining('please wait with the work')]);
+  expect(mailed(ben)[0]).not.toContain('mark it done');
+});
+
 describe('A dispute with someone who is suspended, so their chat is shut', () => {
   const judged = async (order: { id: string }, column: 'disputedAt' | 'cancelDeclinedAt') => {
     await h.set(order.id, { [column]: new Date(Date.now() - 25 * HOUR) });
@@ -77,7 +169,7 @@ describe('A dispute with someone who is suspended, so their chat is shut', () =>
     expect(mailed(ben)[0]).toContain('Email team@pin-gig.com what happened');
     await judged(order, 'disputedAt');
     expect((await h.order(order.id)).status).toBe(OrderStatus.ACCEPTED);
-    expect(teamAbout(order).at(-1)!.text).toMatch(/one is suspended.*resolve-dispute/s);
+    expect(teamAbout(order).at(-1)!.text).toMatch(/is or was suspended.*resolve-dispute/s);
   });
 
   it('an owner suspended after they asked to cancel: the helper is told to email, and the team decides', async () => {

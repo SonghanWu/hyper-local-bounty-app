@@ -10,6 +10,7 @@ import { DataSource, EntityManager, Not, Repository, IsNull } from 'typeorm';
 import { randomBytes } from 'crypto';
 import * as bcrypt from 'bcrypt';
 import { Subject } from 'rxjs';
+import { noteChatWasShut } from '../safety/chat-was-shut';
 import { User } from './user.entity';
 import { Order, OrderStatus } from '../orders/order.entity';
 import { isReviewDemoEmail } from '../orders/review-demo';
@@ -188,7 +189,10 @@ export class UsersService {
   }
 
   async unsuspend(userId: string): Promise<void> {
-    await this.usersRepository.update(userId, { suspendedAt: null });
+    await this.dataSource.transaction(async (manager) => {
+      const { affected } = await manager.update(User, { id: userId, suspendedAt: Not(IsNull()) }, { suspendedAt: null });
+      if (affected) await noteChatWasShut(manager, '$1 IN (o."requesterId", o."helperId")', [userId]);
+    });
   }
 
   /**

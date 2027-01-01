@@ -166,3 +166,41 @@ test('map journey: pins match the list, same spot, a gig vanishing under its car
   await ben.sees('Same doorway');
   await ben.doesNotSee('Sofa upstairs');
 });
+
+test.each(['ios', 'android'] as const)('%s: location was allowed once, and that has run out: posting asks again instead of sending them to Settings', async (os) => {
+  const ann = await newcomer(phoneFor('Ann', undefined, os), somewhere());
+  await ann.sees(/^No gigs within/);
+  // Away for a while. The app is still there when they come back, the permission is not
+  await ann.goTo('background');
+  ann.device.locationAllowed = false;
+  ann.device.locationAsked = os === 'ios' ? 'never' : 'once';
+  await ann.goTo('active');
+  await ann.tap('Post a gig');
+  await ann.type('What do you need done?', 'Feed the fish');
+  await ann.type('Reward in dollars', '20');
+  await ann.tap('Continue to payment');
+  await ann.answer('Allow PinGig location?', "Don't allow");
+  await ann.answer('Location needed');
+  // An iPhone asks once. Android asks a second time, which was this one
+  await ann.sees('Continue to payment');
+  ann.device.locationAsked = os === 'ios' ? 'never' : 'once';
+  await ann.tap('Continue to payment');
+  await ann.answer('Allow PinGig location?', 'Allow');
+  await ann.answer('Gig posted');
+  expect(ann.device.questions.filter((q) => q === 'location')).toHaveLength(2);
+});
+
+test('iPhone: a map that never found them, and "Allow once" has run out: the button asks again', async () => {
+  const ann = phoneFor('Ann', undefined, 'ios');
+  ann.device.locationOn = false;
+  await newcomer(ann, somewhere());
+  await ann.tap('Map');
+  await ann.sees('Try again');
+  await ann.goTo('background');
+  Object.assign(ann.device, { locationOn: true, locationAllowed: false, locationAsked: 'never' });
+  await ann.goTo('active');
+  await ann.tap('Allow location');
+  await ann.answer('Allow PinGig location?', 'Allow');
+  await ann.sees('0 gigs within 2 km');
+  await ann.doesNotSee('Allow location');
+});

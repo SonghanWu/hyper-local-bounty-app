@@ -58,7 +58,7 @@ export class AuthService {
     if (phone) {
       const existingUser = await this.usersService.findByPhone(phone);
       if (existingUser) {
-        throw new ConflictException('Phone already registered');
+        throw new ConflictException('Phone number already registered. Log in with it instead, or leave it out here.');
       }
     }
 

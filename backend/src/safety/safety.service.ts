@@ -1,3 +1,4 @@
+import { noteChatWasShut } from './chat-was-shut';
 import {
   BadRequestException,
   Injectable,
@@ -166,7 +167,10 @@ export class SafetyService {
   }
 
   async unblockUser(blockerId: string, blockedId: string): Promise<void> {
-    await this.blocksRepository.delete({ blockerId, blockedId });
+    await this.dataSource.transaction(async (manager) => {
+      const { affected } = await manager.delete(UserBlock, { blockerId, blockedId });
+      if (affected) await noteChatWasShut(manager, '($1, $2) IN ((o."requesterId", o."helperId"), (o."helperId", o."requesterId"))', [blockerId, blockedId]);
+    });
   }
 
   async listBlocked(blockerId: string) {
