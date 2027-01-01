@@ -222,6 +222,8 @@ export class AgentsService {
           senderId !== agent.userId
             ? senderId === order.helperId ? 'helper' : 'earlier helper'
             : message.startsWith(AGENT_PREFIX) ? 'agent' : 'owner',
+        // What the one before was told, the one helping now has not read
+        ...(senderId === agent.userId && !(order.helperId && createdAt >= order.acceptedAt) && { to: 'earlier helper' }),
         text: message,
         at: createdAt,
       })),

@@ -399,7 +399,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
           setProcessingId(orderId);
           let failed = false;
           try {
-            await api.post(`/orders/${orderId}/${path}`);
+            // Another helper may have taken over while the question was up
+            await api.post(`/orders/${orderId}/${path}`, path === 'dispute' ? { helperId: order?.helper?.id } : undefined);
           } catch (error: any) {
             failed = true;
             tellFailed(path === 'dispute' ? 'Could not report the problem' : 'Could not mark this gig as done', error);

@@ -254,3 +254,17 @@ it('forgetting a phone by its push token needs no login', async () => {
   expect(gone.body.success).toBe(true);
   expect((await h.db.getRepository(User).findOneByOrFail({ id: ann.id })).expoPushToken).toBeNull();
 });
+
+it('a problem is reported about the helper who was on screen, not the one who took over', async () => {
+  const [ann, ben, cleo] = [await h.user('Ann'), await h.user('Ben'), await h.user('Cleo')];
+  const { id } = await h.acceptedOrder(ann, ben);
+  await h.orders.markDone(id, ben.id);
+  await h.orders.cancelOrder(id, ben.id);
+  await h.orders.acceptOrder(id, cleo.id);
+  await h.orders.markDone(id, cleo.id);
+  const report = (body: object) => h.http('POST', `/orders/${id}/dispute`, { as: ann, body });
+  const early = await report({ helperId: ben.id });
+  expect(early).toMatchObject({ status: 400, body: { message: expect.stringContaining('Someone else is helping with this gig now.') } });
+  expect((await h.order(id)).disputedAt).toBeNull();
+  expect((await report({ helperId: cleo.id })).body.success).toBe(true);
+});

@@ -13,7 +13,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { colors, radius, type } from '../theme';
 import { formSheet } from '../utils/formSheet';
 import { parseReward } from '../utils/reward';
-import { interruptedEdits, KeptEdit, TypedGig } from '../services/interrupted-edits';
+import { interruptedEdits, KeptEdit, newGigWords, TypedGig } from '../services/interrupted-edits';
 import { Button, Field, FormError, useFormError } from './ui';
 
 export interface GigDraft {
@@ -95,6 +95,14 @@ export default function GigFormSheet({
         if (kept.reward !== undefined && !rewardLocked) setReward(kept.reward);
         interruptedEdits.delete(gigId);
       }
+    } else if (!gigId && !title && !description && !reward) {
+      // Typed before their login expired
+      const before = newGigWords.get();
+      if (before) {
+        setTitle(before.title);
+        setDescription(before.description);
+        setReward(before.reward);
+      }
     }
     return () => {
       if (!gigId || (isDone.current && !saving.current)) return;
@@ -109,6 +117,10 @@ export default function GigFormSheet({
     };
     // Only when the sheet opens: later changes must not overwrite typing
   }, [visible]);
+
+  useEffect(() => {
+    if (visible && !gigId) newGigWords.keep({ title, description, reward });
+  }, [visible, gigId, title, description, reward]);
 
   useEffect(() => {
     if (!visible) return;
@@ -143,6 +155,7 @@ export default function GigFormSheet({
     if (!saved) Object.keys(changed).forEach((field) => unsure.current.add(field));
     if (saved) {
       unsure.current.clear();
+      if (!gigId) newGigWords.keep({ title: '', description: '', reward: '' });
       setTitle('');
       setDescription('');
       setReward('');

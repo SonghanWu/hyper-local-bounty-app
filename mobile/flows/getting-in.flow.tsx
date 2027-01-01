@@ -437,6 +437,42 @@ test('the login ends with a gig half typed: nothing is posted, and the next pers
   await isSignedInAs(phone, amy, ["Amy's first gig"]);
 });
 
+test('the login ends with a gig half typed: back in, they find their words in the form', async () => {
+  const home = somewhere();
+  const amy = emailFor('Amy');
+  const phone = await slowPhone('Amy', home);
+  await signUp(phone, amy);
+  await phone.sees('Gigs near you');
+  await phone.tap('Post a gig');
+  await phone.type('What do you need done?', 'Carry a wardrobe');
+  await phone.type('Details (optional)', 'Third floor, no lift');
+  await phone.type('Reward in dollars', '45');
+  await changePasswordElsewhere(amy);
+  await phone.tap('Continue to payment');
+  await phone.answer('Please log in again');
+
+  await logIn(phone, amy, NEW_PASSWORD);
+  await phone.sees('Gigs near you');
+  await phone.tap('Post a gig');
+  const typed = () => phone.elements().map((n) => n.props.value).filter((value) => typeof value === 'string');
+  expect(typed()).toEqual(expect.arrayContaining(['Carry a wardrobe', 'Third floor, no lift', '45']));
+  await phone.tap('Continue to payment');
+  await phone.answer('Gig posted');
+  await isSignedInAs(phone, amy, ['Carry a wardrobe']);
+
+  // Posted, so the next one starts empty, and logging out leaves nothing behind
+  await phone.tap('Nearby');
+  await phone.tap('Post a gig');
+  expect(typed()).not.toContain('Carry a wardrobe');
+  await phone.type('What do you need done?', 'Half a thought');
+  await phone.tap('Close');
+  await logOut(phone);
+  await logIn(phone, amy, NEW_PASSWORD);
+  await phone.sees('Gigs near you');
+  await phone.tap('Post a gig');
+  expect(typed()).not.toContain('Half a thought');
+});
+
 test('the login ends as the payment sheet opens: paid once, and there after logging in again', async () => {
   const home = somewhere();
   const amy = emailFor('Amy');

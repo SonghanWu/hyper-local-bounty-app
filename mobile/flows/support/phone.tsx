@@ -13,7 +13,7 @@ import { fireEvent, render, type RenderResult } from '@testing-library/react-nat
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import App from '../../App';
 import api from '../../src/services/api';
-import { interruptedEdits } from '../../src/services/interrupted-edits';
+import { interruptedEdits, newGigWords } from '../../src/services/interrupted-edits';
 import locationService from '../../src/services/location.service';
 import geofencingService from '../../src/services/geofencing.service';
 import websocketService from '../../src/services/websocket.service';
@@ -194,6 +194,7 @@ export class Phone {
     forgetDrafts();
     dropDraftsAside();
     interruptedEdits.clear();
+    newGigWords.setAside();
     // Nothing that was still on its way or waiting for a next try goes on
     loginChanged();
     const pushes = notificationService as any;
@@ -546,8 +547,11 @@ export class Phone {
     const find = () =>
       this.nodes().find((n) => n.props.accessibilityLabel === label && n.props.onChange);
     await this.until(() => !this.isCovered() && !!find(), `to switch ${label}`);
-    find()!.props.onChange({ nativeEvent: { value: !this.isOn(label) } });
+    const before = this.isOn(label);
+    find()!.props.onChange({ nativeEvent: { value: !before } });
     await this.settle();
+    // A busy machine needs longer to draw it. It may also have gone back, or away
+    for (let i = 0; i < 25 && find() && this.isOn(label) === before; i++) await this.settle();
   }
 
   /** Go somewhere else with the phone in your pocket. */
