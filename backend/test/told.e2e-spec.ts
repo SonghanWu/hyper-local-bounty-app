@@ -51,6 +51,19 @@ describe('Each step reaches the person who did not take it', () => {
     expect(pushesTo(requester)).toHaveLength(1);
   });
 
+  it('a requester whose phone gets no push hears by mail that someone took the gig, and only then', async () => {
+    const users = h.db.getRepository(User);
+    const reachable = { pushNotificationsEnabled: true, expoPushToken: `ExponentPushToken[${requester.id}]` };
+    for (const [phone, mails] of [[reachable, 0], [{ expoPushToken: null }, 1], [{ ...reachable, pushNotificationsEnabled: false }, 1]] as const) {
+      await users.update(requester.id, phone);
+      const order = await h.paidOrder(requester);
+      await clear();
+      await h.orders.acceptOrder(order.id, helper.id);
+      await settle();
+      expect(mailsTo(requester).map((m) => m.text)).toEqual(Array(mails).fill(expect.stringContaining('Ben accepted "Carry boxes".')));
+    }
+  });
+
   it('the helper gets a push when the requester confirms and pays', async () => {
     const order = await h.acceptedOrder(requester, helper);
     await h.orders.markDone(order.id, helper.id);

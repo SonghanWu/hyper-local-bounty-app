@@ -934,15 +934,23 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     const updatedOrder = await this.findOrderById(orderId);
     if (!isNew) return updatedOrder;
 
-    this.notifyOrderUpdate({
-      to: updatedOrder.requesterId,
+    const { requester } = updatedOrder;
+    const news: OrderUpdate = {
+      to: requester.id,
       payload: {
         orderId: updatedOrder.id,
         title: updatedOrder.title,
         status: 'ACCEPTED',
         message: `${updatedOrder.helper.name} accepted "${updatedOrder.title}".`,
       },
-    });
+    };
+    // Someone may be at their door soon, and no push would tell them
+    if (!requester.pushNotificationsEnabled || !requester.expoPushToken) {
+      await this.holdUpdateMail(this.dataSource.manager, news).catch((error) =>
+        this.logger.error(`Could not save the mail about ${orderId} being accepted: ${error.message}`),
+      );
+    }
+    this.notifyOrderUpdate(news);
 
     return updatedOrder;
   }
@@ -2161,6 +2169,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       expected = undefined as CancelOutcome | undefined,
       /** News for a requester who is not the one cancelling, if money goes back to them. */
       ifRefunded = undefined as OrderUpdate | undefined,
+      /** News for a helper who is taken off the gig by the team. */
+      ifLeft = undefined as OrderUpdate | undefined,
     } = {},
   ): Promise<Order> {
     let reopened: Order | null = null;
@@ -2325,6 +2335,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       if (ifRefunded && order.paymentStatus === OrderPaymentStatus.REFUNDED) {
         await this.holdUpdateMail(manager, ifRefunded);
       }
+      if (ifLeft) await this.holdUpdateMail(manager, ifLeft);
     });
 
     this.notifyOrderUpdate(notify);
@@ -2442,23 +2453,23 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
       try {
         // They can't look it up any more
-        const refunded: OrderUpdate | undefined = helps
-          ? undefined
-          : {
-              to: userId,
-              payload: {
-                orderId: id,
-                title: gig.title,
-                status: 'CANCELLED',
-                message: `Your account was suspended, so "${gig.title}" was cancelled and your payment refunded. It can take a few days to show up on your card.`,
-              },
-            };
+        const told: OrderUpdate = {
+          to: userId,
+          payload: {
+            orderId: id,
+            title: gig.title,
+            status: 'CANCELLED',
+            message: helps
+              ? `Your account was suspended, so you are no longer the helper for "${gig.title}". Please don't go there or carry on with it, as you wouldn't be paid.`
+              : `Your account was suspended, so "${gig.title}" was cancelled and your payment refunded. It can take a few days to show up on your card.`,
+          },
+        };
         // Of their own gigs only open ones: someone who took it meanwhile is not asked to cancel
-        const { status } = await this.cancelOrder(id, userId, { onlyOpen: !helps, ifRefunded: refunded });
+        const { status } = await this.cancelOrder(id, userId, { onlyOpen: !helps, ...(helps ? { ifLeft: told } : { ifRefunded: told }) });
         // A helper leaving can also end the gig: a cancellation was waiting, or the bank holds the money
         (status === OrderStatus.CANCELLED ? removed : reopened).push(id);
         // Waited for, as the script exits afterwards. No mail held: nothing was refunded
-        if (refunded?.mail) await this.notifyOrderUpdate(refunded);
+        if (told.mail) await this.notifyOrderUpdate(told);
       } catch (error) {
         if (error instanceof ConflictException) taken.push(gig);
         else failed.push(`${id}: ${error.message}`);
