@@ -114,6 +114,37 @@ test('a returned payout and a payout account Stripe restricts: the earnings stay
   expect(await wallet(ben, 'Earned: Small job')).toEqual(before);
 });
 
+test('everything is filled in and Stripe checks it, then says no: neither sounds like something left to do', async () => {
+  const [ann, ben] = await pair();
+  const { stripeAccountId: account } = (await ben.call('get', '/users/me')).user;
+  await paidGig(ann, 'While they check', 30);
+  const tryIt = async () => {
+    await ben.goHome();
+    await openNearbyGig(ben, 'While they check');
+    await ben.tap(/^Accept for \$/);
+    await ben.answer('Accept this gig?', 'Accept');
+  };
+  const news = async (requirements: object, title: string, words: RegExp) => {
+    await stripeEvent('account.updated', { id: account, payouts_enabled: false, requirements });
+    await ben.goHome();
+    await ben.tap('Wallet');
+    await ben.sees(title);
+    await ben.sees(words);
+    await ben.tap('Nearby');
+    await tryIt();
+    const said = await ben.answer(title);
+    expect(said.message).toMatch(words);
+    expect(said.buttons?.map(({ text }) => text)).toEqual(['OK']);
+  };
+  const checking = { disabled_reason: 'requirements.pending_verification', pending_verification: ['individual.id_number'] };
+  await news(checking, 'Stripe is checking your details', /a few minutes, or a few days/);
+  await news({ disabled_reason: 'rejected.other' }, "Stripe can't pay out to you", /team@pin-gig\.com/);
+  await stripeEvent('account.updated', { id: account, payouts_enabled: true });
+  await ben.goHome();
+  await openNearbyGig(ben, 'While they check');
+  await accept(ben);
+});
+
 test('a payout account that Stripe no longer has: the wallet and Accept say so', async () => {
   const [ann, ben] = await pair();
   await finishedGig(ann, ben, 'Before it went', 20);

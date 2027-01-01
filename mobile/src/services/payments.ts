@@ -26,6 +26,8 @@ export interface PayoutStatus {
   connected: boolean;
   payoutsEnabled: boolean;
   detailsSubmitted: boolean;
+  /** Stripe looks at what they filled in, or has said no for good. Not sent by older servers */
+  review?: 'checking' | 'refused';
   /** Stripe no longer has the account they had */
   gone?: boolean;
   /** A practice account: no money moves */
@@ -251,6 +253,17 @@ export async function startPayoutOnboarding(): Promise<void> {
 /** Details are in, yet Stripe doesn't pay out: it is checking them, or has stopped. */
 export const isOnHold = (s: PayoutStatus) => s.connected && s.detailsSubmitted && !s.payoutsEnabled;
 
+/** What that means for them. */
+export const holdWords = (s: PayoutStatus): [title: string, body: string] =>
+  s.review === 'checking'
+    ? ['Stripe is checking your details', 'This can take a few minutes, or a few days. You can accept paid gigs once it is done.']
+    : s.review === 'refused'
+      ? ["Stripe can't pay out to you", 'Stripe has closed payouts for your account, so you can\'t accept paid gigs. Questions: team@pin-gig.com.']
+      : [
+          'Payouts on hold at Stripe',
+          'You can accept paid gigs once Stripe turns your payouts on. Open Stripe to see what it needs from you.',
+        ];
+
 /** Explains why an order can't be accepted yet and offers the way to Stripe. */
 export async function promptPayoutSetup(whereabouts: () => Elsewhere | undefined = () => undefined) {
   const login = currentLogin();
@@ -259,11 +272,7 @@ export async function promptPayoutSetup(whereabouts: () => Elsewhere | undefined
   if (login !== currentLogin()) return;
   const [title, body, action] =
     status && isOnHold(status)
-      ? [
-          'Payouts on hold at Stripe',
-          'You can accept paid gigs once Stripe turns your payouts on. Open Stripe to see what it needs from you.',
-          'Open Stripe',
-        ]
+      ? [...holdWords(status), 'Open Stripe']
       : status?.gone
         ? [
             'Set up payouts again',
@@ -281,6 +290,8 @@ export async function promptPayoutSetup(whereabouts: () => Elsewhere | undefined
     const { message, buttons } = leadBack(elsewhere, body);
     return Alert.alert(title, message, buttons);
   }
+  // Nothing for them to do there
+  if (status?.review && isOnHold(status)) return Alert.alert(title, body);
   Alert.alert(title, body, [
     { text: 'Not now', style: 'cancel' },
     { text: action, onPress: () => startPayoutOnboarding() },
