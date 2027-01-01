@@ -40,6 +40,29 @@ test('Android with location switched off: it asks when they look for gigs, and "
   expect(asked()).toEqual([]);
 });
 
+test('Android with GPS but without Google\'s better accuracy: one "No thanks", and gigs are posted and the location shared all the same', async () => {
+  const ann = await newcomer(android('Ann'));
+  await ann.closeApp();
+  ann.device.betterAccuracy = false;
+  await ann.openApp();
+  await ann.answer('Turn on device location?', 'No thanks');
+  await ann.sees('Gigs near you');
+
+  await fillInGig(ann, 'Carry a shelf');
+  await ann.answer('Gig posted');
+  await ann.pullToRefresh();
+  await ann.toggle('Share my location');
+  await ann.until(() => ann.isOn('Share my location'), 'to share');
+  await restAWhile(ann);
+  expect(ann.device.dialogs).toEqual([]);
+
+  await ann.closeApp();
+  await ann.openApp();
+  await ann.answer('Turn on device location?', 'Turn on');
+  await restAWhile(ann);
+  expect(ann.device.dialogs).toEqual([]);
+});
+
 test('Android with location switched off: a signal that comes and goes is no reason to ask again', async () => {
   const network = await Network.start();
   try {

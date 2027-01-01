@@ -41,6 +41,32 @@ function withinTime<T>(ms: number, request: Promise<T>): Promise<T> {
   return Promise.race([request, tooLate]).finally(() => clearTimeout(timer));
 }
 
+/** They said no to Android's question about better accuracy, during this run of the app. */
+let keepsAccuracy = false;
+/** A new run of the app. */
+export const forgetAccuracyAnswer = () => void (keepsAccuracy = false);
+
+/**
+ * Android asks to switch on location, or only its better accuracy, and a no
+ * fails the request without trying GPS (LocationModule.kt). With GPS on, that
+ * still finds the phone, and nobody has to be asked again.
+ */
+async function askOnce<T>(
+  options: Location.LocationOptions,
+  request: (options: Location.LocationOptions) => Promise<T>,
+): Promise<T> {
+  const isOn = () => Location.hasServicesEnabledAsync().catch(() => false);
+  const quietly = { ...options, mayShowUserSettingsDialog: false };
+  if (keepsAccuracy && (await isOn())) return request(quietly);
+  try {
+    return await request(options);
+  } catch (error: any) {
+    if (!/unsatisfied/i.test(error?.message ?? '') || !(await isOn())) throw error;
+    keepsAccuracy = true;
+    return request(quietly);
+  }
+}
+
 /** The phone lost itself for a moment, e.g. underground. */
 const WATCH_AGAIN_MS = 10_000;
 
@@ -72,7 +98,7 @@ async function keepWatching(
     current = watch;
     if (hasFailed) startAgain();
   };
-  await start(options);
+  await askOnce(options, start);
   return {
     remove: () => {
       isOver = true;
@@ -250,9 +276,9 @@ class LocationService {
 
   private async requestFix(mayAsk: boolean): Promise<UserLocation | null> {
     try {
-      const location = await withinTime(
-        FIX_TIMEOUT_MS,
-        Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High, mayShowUserSettingsDialog: mayAsk }),
+      const location = await askOnce(
+        { accuracy: Location.Accuracy.High, mayShowUserSettingsDialog: mayAsk },
+        (options) => withinTime(FIX_TIMEOUT_MS, Location.getCurrentPositionAsync(options)),
       );
       this.latest = toUserLocation(location);
       geofencingService.seenAt(this.latest);

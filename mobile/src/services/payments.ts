@@ -83,7 +83,16 @@ function inFront(): Promise<void> {
 }
 
 /** An iPhone keeps the words for people apart from those for developers. */
-const wordsOf = (error: { message: string; localizedMessage?: string }) => error.localizedMessage || error.message;
+const wordsOf = (error: { message: string; localizedMessage?: string }) => forPeople(error.localizedMessage || error.message);
+
+/** Android's library also passes on what was written for developers, with addresses and names of classes. */
+function forPeople(words?: string): string | undefined {
+  if (!words) return undefined;
+  if (/^IOException|unable to resolve host|check your internet connection/i.test(words)) {
+    return "Can't reach Stripe, which takes the payment. Check your connection and try again.";
+  }
+  return /https?:|Exception|PaymentIntent|PaymentSheet|function/.test(words) ? undefined : words;
+}
 
 /**
  * 'confirming': the card was charged, but the server hasn't heard so yet.
@@ -126,9 +135,10 @@ async function waitUntilPaid(orderId: string): Promise<PayResult | null> {
 /**
  * Android takes the sheet down when they come back from their bank by PinGig's
  * icon or a notification, and Stripe's library then says only this, in words
- * for developers (PaymentSheetContract.kt). Their bank may have approved.
+ * for developers (PaymentSheetContract.kt). Their bank may have approved. It
+ * doesn't open either for what another phone has just paid.
  */
-const isLostSheet = (error: { message?: string }) => /PaymentSheetResult/.test(error.message ?? '');
+const isLostSheet = (error: { message?: string }) => /PaymentSheetResult|PaymentIntent in status/.test(error.message ?? '');
 
 /** Show Stripe's PaymentSheet for an unpaid order. */
 export async function payForOrder(orderId: string, isStillThere: () => boolean, title: string): Promise<PayResult> {
@@ -156,7 +166,7 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean, 
     });
     await ifStillOn(login, undefined);
     if (paidHere.has(orderId)) return 'paid meanwhile';
-    if (init.error) throw new Error(wordsOf(init.error));
+    if (init.error) throw init.error;
 
     await inFront();
     // They have gone on to something else: the gig keeps its Pay button
@@ -177,7 +187,7 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean, 
       if (result === 'paid') paidHere.add(orderId);
       return ifStillOn(login, result ?? 'canceled');
     }
-    Alert.alert('Payment failed', wordsOf(error));
+    Alert.alert('Payment failed', wordsOf(error) ?? 'Please try again.');
     return 'failed';
   } catch (e: any) {
     if (paidHere.has(orderId)) return 'paid meanwhile';
@@ -185,7 +195,7 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean, 
     // Nothing went wrong with their card if there was nothing left to pay
     const isPaidAlready = e.response?.data?.message?.startsWith?.('This gig is already paid');
     if (!isLoginExpired(e)) {
-      const words = inWords(e, e.isAxiosError ? undefined : e.message);
+      const words = inWords(e, e.isAxiosError ? undefined : wordsOf(e));
       // By now they may be looking at something else
       Alert.alert(isPaidAlready ? 'Nothing to pay' : 'Payment failed', isStillThere() ? words : `About "${title}": ${words}`);
     }

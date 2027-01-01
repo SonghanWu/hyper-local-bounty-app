@@ -198,6 +198,20 @@ test('approved at the bank with the app killed, and Stripe hears during the next
   expect(ann.device.dialogs).toEqual([]);
 });
 
+test('no way through to Stripe: said in words for people, and the gig can be paid afterwards', async () => {
+  const { ann } = await requester();
+  ann.device.card = 'no connection';
+  await fillInGig(ann, 'Out of reach');
+  const { message } = await ann.answer('Payment failed');
+  expect(message).toMatch(/connection/);
+  expect(message).not.toMatch(/https?:|Exception|hostname/);
+  await ann.answer('Payment needed');
+  ann.device.card = 'pay';
+  await openMyGig(ann, 'Out of reach');
+  await ann.tap(/^Pay /);
+  await ann.answer('Payment received');
+});
+
 describe('back from the bank by the icon, for which Android takes the payment sheet down', () => {
   async function atTheBank(title: string) {
     const location = somewhere();
