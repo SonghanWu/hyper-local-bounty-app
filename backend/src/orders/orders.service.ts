@@ -1267,7 +1267,28 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         await this.sendUnsentTeamMail(id);
       } catch (error) {
         this.logger.error(`Paying the helper of order ${id} again failed, will retry: ${error.message}`);
+        await this.remindOfRepayment(id, error.message);
       }
+    }
+  }
+
+  /** The team was told not to pay by hand when the chargeback was won. It hears again while that stays undone. */
+  private async remindOfRepayment(id: string, reason: string): Promise<void> {
+    try {
+      const reminded = await this.dataSource.transaction(async (manager) => {
+        const order = await this.lockOrder(manager, id);
+        // Paid by another server meanwhile, or not long enough since the last mail
+        if (!order.stripeTransferReversalId || !(await this.claimNotice(manager, `repay ${id}`))) return false;
+        await this.queueTeamMail(
+          manager,
+          id,
+          `Helper still not paid again after a chargeback that was won\n\n${reason}\n\nPinGig keeps trying, so don't pay them by hand. Check that PinGig's Stripe balance covers it and that the helper's Stripe account can be sent money.\n\nOrder: ${id} ("${order.title}")\n${await this.people(order, manager)}`,
+        );
+        return true;
+      });
+      if (reminded) await this.sendUnsentTeamMail(id);
+    } catch (error) {
+      this.logger.error(`Could not remind the team of order ${id}: ${error.message}`);
     }
   }
 
@@ -1383,8 +1404,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         order.openDisputeIds = order.openDisputeIds.filter((id) => id !== disputeId);
       }
       const othersOpen = order.openDisputeIds.length > 0;
+      const backBefore = order.refundedCents ?? 0;
       if ((kind === 'refunded' || kind === 'partly_refunded') && refundedCents) {
-        order.refundedCents = Math.max(order.refundedCents ?? 0, refundedCents);
+        // Once a refund has failed, the event may be from before: Stripe knows what is back now
+        order.refundedCents = order.refundFailedAt && kind === 'partly_refunded'
+          ? await this.paymentsService.refundedCents(order)
+          : Math.max(order.refundedCents ?? 0, refundedCents);
       }
 
       switch (kind) {
@@ -1651,7 +1676,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           }
           break;
         case 'partly_refunded':
-          if (!(await this.claimNotice(manager, `${order.id} partly refunded ${refundedCents}`))) return;
+          // The same sum again is news if the first one failed
+          if (order.refundFailedAt ? order.refundedCents === backBefore : !(await this.claimNotice(manager, `${order.id} partly refunded ${refundedCents}`))) return;
           mail = 'Part of the payment was refunded in Stripe. The app still uses the full reward for this order.';
           break;
         case 'refund_failed':

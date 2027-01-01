@@ -564,6 +564,30 @@ describe('Found by the histories', () => {
     expect(gig.mail()).not.toContain('after the helper was paid');
   });
 
+  it('a part refunded again after the first try failed is known, and old news of the first try changes nothing', async () => {
+    const gig = await paidOut();
+    const part = (id: string) => {
+      const refund: any = { id, payment_intent: gig.intent.id, amount: 500, status: 'succeeded', metadata: {} };
+      stripe.refunds.push(refund);
+      return refund;
+    };
+    const refunded = () =>
+      post(h, { type: 'charge.refunded', object: { ...stripe.charges.get(gig.intent.latest_charge), amount_refunded: 500, refunded: false } });
+    const first = part('re_first');
+    expect(await refunded()).toBe(200);
+    first.status = 'failed';
+    expect(await post(h, { type: 'refund.failed', object: first })).toBe(200);
+    expect(await walletOf(gig.requester, gig.id)).toMatchObject({ back: 0 });
+    // Stripe says it again, late
+    expect(await refunded()).toBe(200);
+    expect(await walletOf(gig.requester, gig.id)).toMatchObject({ back: 0 });
+
+    part('re_second');
+    expect(await refunded()).toBe(200);
+    expect(await walletOf(gig.requester, gig.id)).toMatchObject({ back: 500 });
+    await h.orders.cancelOrder(gig.id, gig.requester.id);
+  });
+
   it('a second part lost at the bank after a failed refund: the team reads what is owed now, not the whole rest again', async () => {
     const gig = await paidOut();
     await h.orders.cancelOrder(gig.id, gig.requester.id);

@@ -118,6 +118,25 @@ describe('A monthly payout', () => {
     await h.payments.payOutHelpers(firstOfNextMonth());
   });
 
+  it('the run that finds a payout nobody was told of ends only when that news is saved', async () => {
+    await earn(100);
+    const day = firstOfNextMonth();
+    const real = h.payments.onPayoutSent!;
+    h.payments.onPayoutSent = async () => undefined; // the server died right after the payout
+    await h.payments.payOutHelpers(day);
+    let saved = false;
+    h.payments.onPayoutSent = async (...news) => {
+      await new Promise((resolve) => setTimeout(resolve, 300));
+      await real(...news);
+      saved = true;
+    };
+    await h.payments.payOutHelpers(day);
+    h.payments.onPayoutSent = real;
+    expect(saved).toBe(true);
+    await settle();
+    expect(mailed(ben)).toEqual([expect.objectContaining({ text: expect.stringContaining('$85.00') })]);
+  });
+
   it('says nothing when too little was earned or Stripe refuses', async () => {
     await earn(10);
     await h.payments.payOutHelpers(firstOfNextMonth());

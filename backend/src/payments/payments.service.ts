@@ -331,6 +331,10 @@ export class PaymentsService implements OnModuleInit {
   }
 
   /** Whether the requester has all of the money back on their card, as Stripe sees it now. */
+  refundedCents(order: Order): Promise<number> {
+    return this.gw.getRefundedCents(order.paymentIntentId);
+  }
+
   isRefunded(order: Order): Promise<boolean> {
     return this.gw.isRefunded(order.paymentIntentId);
   }
@@ -575,7 +579,7 @@ export class PaymentsService implements OnModuleInit {
           const made =
             !helper.deletedAt &&
             (await this.gw.findPayoutCents(helper.stripeAccountId, `monthly-${helper.stripeAccountId}-${month}`));
-          if (made) this.tellPayoutSent(helper, made, `monthly-${helper.stripeAccountId}-${month}`);
+          if (made) noted.push(this.tellPayoutSent(helper, made, `monthly-${helper.stripeAccountId}-${month}`));
           continue;
         }
         const before = helper.stripePayoutsEnabled ? null : await this.payoutsOn(helper);

@@ -52,6 +52,38 @@ async function takenBack() {
 }
 
 describe('A chargeback won while the helper cannot be sent money', () => {
+  it('the team hears again each week it stays undone, and no more once it is done', async () => {
+    const order = await takenBack();
+    const off = noTransfers();
+    expect(await bank(order, 'closed', 'won')).toBe(200);
+    const week = () => h.db.query(`UPDATE team_notices SET "createdAt" = now() - interval '8 days' WHERE key = $1`, [`repay ${order.id}`]);
+    await repay();
+    await mailed();
+    expect(h.mails.filter((m) => m.text.includes('Helper still not paid again'))).toHaveLength(0);
+
+    const other = await secondServer(h);
+    spy(jest.spyOn(other.stripe, 'createTransfer')).mockRejectedValue(
+      Object.assign(stripeError('StripeInvalidRequestError'), { code: 'insufficient_capabilities_for_transfer' }),
+    );
+    const reminders = () => [...h.mails, ...other.mails].filter((m) => m.text.includes('Helper still not paid again'));
+    for (const weeks of [1, 2]) {
+      await week();
+      await Promise.all([repay(), repay(other)]);
+      await repay();
+      await mailed();
+      expect(reminders()).toHaveLength(weeks);
+    }
+    await other.stop();
+
+    off.mockRestore();
+    await week();
+    await repay();
+    await repay();
+    await mailed();
+    expect(reminders()).toHaveLength(2);
+    expect((await h.order(order.id)).stripeTransferReversalId).toBeNull();
+  });
+
   it('both hear once, and the helper is paid once they can be', async () => {
     const order = await takenBack();
     const off = noTransfers();

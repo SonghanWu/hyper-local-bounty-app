@@ -30,6 +30,8 @@ export interface PaymentGateway {
   refundPaymentIntent(paymentIntentId: string, orderId: string): Promise<string>;
   /** Whether all of the money went back to the card. */
   isRefunded(paymentIntentId: string): Promise<boolean>;
+  /** How much of it is back on the card, without what failed. */
+  getRefundedCents(paymentIntentId: string): Promise<number>;
   /** A refund of this payment that did not fail. */
   findRefund(paymentIntentId: string): Promise<string | null>;
   createTransfer(args: {
@@ -147,13 +149,17 @@ export class StripeGateway implements PaymentGateway {
   }
 
   async isRefunded(paymentIntentId: string) {
-    const [pi, refunds] = await Promise.all([
+    const [pi, back] = await Promise.all([
       this.stripe.paymentIntents.retrieve(paymentIntentId),
-      this.stripe.refunds.list({ payment_intent: paymentIntentId, limit: 100 }),
+      this.getRefundedCents(paymentIntentId),
     ]);
+    return pi.amount_received > 0 && back >= pi.amount_received;
+  }
+
+  async getRefundedCents(paymentIntentId: string) {
+    const { data } = await this.stripe.refunds.list({ payment_intent: paymentIntentId, limit: 100 });
     // One that failed gave the money back to us, not to the card
-    const back = refunds.data.filter((r) => r.status !== 'failed' && r.status !== 'canceled');
-    return pi.amount_received > 0 && back.reduce((sum, r) => sum + r.amount, 0) >= pi.amount_received;
+    return data.filter((r) => r.status !== 'failed' && r.status !== 'canceled').reduce((sum, r) => sum + r.amount, 0);
   }
 
   async findRefund(paymentIntentId: string) {
@@ -321,12 +327,22 @@ export class FakeStripeGateway implements PaymentGateway {
   private readonly usedKeys = new Map<string, string>();
   /** What the newest event said about a payment's refund or an account; an old one changes nothing. */
   private readonly heard = new Map<string, { at: number; yes: boolean }>();
+  /** What the events so far add up to. */
+  private readonly refundedCents = new Map<string, number>();
 
   private hear(id: string, at: number, yes: boolean) {
     if (at < (this.heard.get(id)?.at ?? 0)) return false;
     this.heard.set(id, { at, yes });
     return true;
   }
+
+  /** Each event counts once, however often it is sent. */
+  // A field, as Stripe's own gateway has no such method
+  private readonly addRefund = (paymentIntentId: string, eventId: string | undefined, next: (before: number) => number) => {
+    if (eventId && this.usedKeys.has(`refund news ${eventId}`)) return;
+    if (eventId) this.usedKeys.set(`refund news ${eventId}`, '');
+    this.refundedCents.set(paymentIntentId, next(this.refundedCents.get(paymentIntentId) ?? 0));
+  };
 
   private once(key: string, make: () => string) {
     if (!this.usedKeys.has(key)) this.usedKeys.set(key, make());
@@ -380,6 +396,9 @@ export class FakeStripeGateway implements PaymentGateway {
   }
   async isRefunded(paymentIntentId: string) {
     return this.heard.get(paymentIntentId)?.yes ?? this.refunds.some((refund) => refund.paymentIntentId === paymentIntentId);
+  }
+  async getRefundedCents(paymentIntentId: string) {
+    return this.refundedCents.get(paymentIntentId) ?? 0;
   }
   async createTransfer({ amountCents, destinationAccountId, orderId, afterReversalId = undefined }) {
     return this.once(afterReversalId ? `payout-${orderId}-${afterReversalId}` : `payout-${orderId}`, () => {
@@ -463,6 +482,9 @@ export class FakeStripeGateway implements PaymentGateway {
     const { id, payment_intent, refunded, payouts_enabled, details_submitted, requirements, capabilities } = event.data?.object ?? {};
     if (event.type === 'charge.refunded' && refunded) this.hear(payment_intent, at, true);
     if (event.type === 'refund.failed') this.hear(payment_intent, at, false);
+    const { amount, amount_refunded } = event.data?.object ?? {};
+    if (event.type === 'charge.refunded') this.addRefund(payment_intent, event.id, () => amount_refunded ?? 0);
+    if (event.type === 'refund.failed') this.addRefund(payment_intent, id, (before) => Math.max(0, before - (amount ?? before)));
     if (event.type === 'account.application.deauthorized') this.goneAccounts.add(event.account);
     if (event.type === 'account.updated' && this.hear(id, at, !!payouts_enabled)) {
       const before = this.accounts.get(id);

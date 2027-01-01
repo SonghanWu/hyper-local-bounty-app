@@ -158,6 +158,8 @@ export class PasswordResetService {
       {
         password: await bcrypt.hash(newPassword, 10),
         passwordResetCodeHash: null,
+        // The code mailed is spent, so there is nothing to wait for
+        passwordResetSentAt: null,
         sessionsValidFrom: User.nextSession(user.sessionsValidFrom),
         expoPushToken: null,
         // The code proves they own the address
