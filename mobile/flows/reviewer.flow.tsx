@@ -240,7 +240,7 @@ test('shared review account: changing the password must not lock the next review
 
   const next = await phone('Next', spot);
   await logIn(next, emails[0]);
-  await next.sees(/^(Gigs near you|Invalid credentials.*|.*(wrong|incorrect).*)$/i);
+  await next.sees(/^(Gigs near you|Wrong email, phone number or password.*|.*(wrong|incorrect).*)$/i);
   expect(next.reads('Gigs near you')).toBe(true);
 });
 
@@ -257,6 +257,6 @@ test('shared review account: deleting it locks the next reviewer out', async () 
 
   const next = await phone('Next', spot);
   await logIn(next, email);
-  await next.sees(/^(Gigs near you|Invalid credentials.*|.*(wrong|incorrect).*)$/i);
+  await next.sees(/^(Gigs near you|Wrong email, phone number or password.*|.*(wrong|incorrect).*)$/i);
   expect(next.reads('Gigs near you')).toBe(true);
 });

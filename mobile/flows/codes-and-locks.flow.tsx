@@ -60,7 +60,7 @@ test('locked out by wrong passwords, typed in capitals and with spaces: a new pa
   const typed = [email, ` ${email.toUpperCase()} `];
   for (let i = 0; i < 10; i++) {
     await logIn(phone, typed[i % 2], `Wrong${i}pass`);
-    await phone.sees('Invalid credentials');
+    await phone.sees('Wrong email, phone number or password.');
   }
   // The right one has to wait too, and they are told for how long
   await logIn(phone, typed[1]);
@@ -82,7 +82,7 @@ test('locked out of a login by phone number: a new password lets that in too, an
 
   for (let i = 0; i < 10; i++) {
     await logIn(phone, number, `Wrong${i}pass`);
-    await phone.sees('Invalid credentials');
+    await phone.sees('Wrong email, phone number or password.');
   }
   await logIn(phone, number);
   await phone.sees('Too many attempts. Try again in 15 minutes.');

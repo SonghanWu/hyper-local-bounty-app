@@ -691,7 +691,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     });
 
     if (!order) {
-      throw new NotFoundException(`Order with ID ${orderId} not found`);
+      throw new NotFoundException(`There is no gig ${orderId}`);
     }
 
     return order;
@@ -2382,8 +2382,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           status: 'ACCEPTED',
           message: `${owner.name} can't use PinGig right now and won't see your messages about "${order.title}". ${
             order.chargebackAt
-              ? 'Their bank is still reviewing the payment, so please wait with the work, or drop out.'
-              : 'If you can do it without them, mark it done and you get paid. If not, you can drop out.'
+              ? 'Their bank is still reviewing the payment, so please wait with the work, or drop out with "Cancel gig" on its page.'
+              : 'If you can do it without them, mark it done and you get paid. If not, you can drop out with "Cancel gig" on its page.'
           }`,
         },
       };
@@ -2656,7 +2656,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       .getOne();
 
     if (!order) {
-      throw new NotFoundException(`Order with ID ${orderId} not found`);
+      throw new NotFoundException(`There is no gig ${orderId}`);
     }
     return order;
   }

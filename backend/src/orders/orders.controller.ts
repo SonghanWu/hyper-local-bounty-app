@@ -38,7 +38,9 @@ export class OrdersController {
     @CurrentUser() user: User,
     @Body() createOrderDto: CreateOrderDto,
   ) {
-    await this.rateLimit.countRequest('create-order', user.id, 30);
+    await this.rateLimit.countRequest('create-order', user.id, 30, {
+      refusal: 'You have posted many gigs in a short time. Try again in 15 minutes.',
+    });
     const order = await this.ordersService.createOrder(user.id, createOrderDto);
     return {
       success: true,

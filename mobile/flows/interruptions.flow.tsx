@@ -136,7 +136,7 @@ describe('Logins', () => {
     other.putAway();
     await other.sees('New to PinGig?');
     await logIn(other, email);
-    await other.sees('Invalid credentials');
+    await other.sees('Wrong email, phone number or password.');
 
     await mine.tap('Nearby');
     await postGig(mine, 'Still here');

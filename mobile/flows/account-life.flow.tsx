@@ -45,7 +45,7 @@ test('forgotten password: reset on a new phone, and the old phone has to log in 
   await phone.answer('Password changed');
 
   await logIn(phone, email);
-  await phone.sees('Invalid credentials');
+  await phone.sees('Wrong email, phone number or password.');
   await logIn(phone, email, 'Rainy456day');
   await openMyGig(phone, 'Before the reset');
 

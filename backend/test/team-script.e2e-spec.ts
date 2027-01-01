@@ -208,7 +208,7 @@ describe('The team settles a dispute with the script', () => {
       script([order.id, 'Refund']),
     ]);
     expect(runs.map((r) => r.code)).toEqual([1, 1, 1, 1]);
-    expect(runs[0].err).toContain(`Order with ID ${nobody} not found`);
+    expect(runs[0].err).toContain(`There is no gig ${nobody}`);
     expect(runs[2].err).toContain('Usage');
     expect(runs[3].err).toContain('Usage');
     expect((await h.order(order.id)).status).toBe(OrderStatus.ACCEPTED);

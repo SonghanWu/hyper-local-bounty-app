@@ -93,7 +93,7 @@ test('two people share one phone, and closing the app keeps you logged in', asyn
   await logOut(phone);
 
   await logIn(phone, ann, 'Wrong123pass');
-  await phone.sees('Invalid credentials');
+  await phone.sees('Wrong email, phone number or password.');
   await logIn(phone, ann);
   await openMyGig(phone, "Ann's gig");
   await phone.goBack();

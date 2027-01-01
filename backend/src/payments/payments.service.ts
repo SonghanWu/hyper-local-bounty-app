@@ -368,7 +368,14 @@ export class PaymentsService implements OnModuleInit {
     try {
       await this.gw.cancelPaymentIntent(order.paymentIntentId);
     } catch (error) {
-      const { status } = await this.gw.getPaymentIntent(order.paymentIntentId);
+      const status = await this.gw.getPaymentIntent(order.paymentIntentId).then(
+        (intent) => intent.status,
+        (gone) => {
+          // From test mode, or removed at Stripe: nobody can pay it any more
+          if (isGone(gone, 'intent')) return 'canceled';
+          throw gone;
+        },
+      );
       if (status === 'succeeded') {
         if (onlyUnpaid) throw new BadRequestException('This gig has been paid in the meantime');
         order.stripeRefundId = await this.refundPayment(order);
@@ -725,8 +732,9 @@ export class PaymentsService implements OnModuleInit {
         const stripeAccountId = (event.data.object as any).id;
         // Events can come late, so ask how it is now
         if (stripeAccountId && (await users.existsBy({ stripeAccountId }))) {
-          const status = await this.gw.getAccountStatus(stripeAccountId);
-          await users.update({ stripeAccountId }, { stripePayoutsEnabled: canBePaid(status) });
+          // Null if Stripe no longer lets us see it
+          const status = await this.accountStatus(stripeAccountId);
+          await users.update({ stripeAccountId }, { stripePayoutsEnabled: !!status && canBePaid(status) });
         }
         break;
       }
