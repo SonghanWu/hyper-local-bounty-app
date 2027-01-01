@@ -567,7 +567,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
     if (!isNew) return savedOrder;
     // Send push notifications to nearby users (async, non-blocking)
-    this.notifyNearbyHelpers(savedOrder)
+    beforeLeaving(this.notifyNearbyHelpers(savedOrder))
       .catch((error) => {
         console.error('Failed to send new order notifications:', error.message);
         // Don't throw error - notification failure shouldn't block order creation
@@ -2069,25 +2069,31 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           throw new BadRequestException('The requester already paid you for this gig. Questions: team@pin-gig.com.');
         }
 
-        // Those nearby were told of it once; after a while they no longer look for it
-        if (Date.now() - new Date(order.acceptedAt).getTime() > ANNOUNCE_AGAIN_MS) reopened = order;
-        order.status = OrderStatus.PENDING;
-        order.helperId = null;
-        order.acceptedAt = null;
-        order.cancelRequestedAt = null;
-        order.cancelDeclinedAt = null;
-        order.doneAt = null;
-        await manager.save(Order, order);
+        // Suspending cancels what nobody has taken, so this one can't open again
+        if (await manager.existsBy(User, { id: order.requesterId, suspendedAt: Not(IsNull()) })) {
+          notify = await this.refundAndCancel(manager, order, order.requesterId);
+          notify.payload.message = `Your helper dropped out of "${order.title}". It was cancelled and the reward refunded, as your account is suspended.`;
+        } else {
+          // Those nearby were told of it once; after a while they no longer look for it
+          if (Date.now() - new Date(order.acceptedAt).getTime() > ANNOUNCE_AGAIN_MS) reopened = order;
+          order.status = OrderStatus.PENDING;
+          order.helperId = null;
+          order.acceptedAt = null;
+          order.cancelRequestedAt = null;
+          order.cancelDeclinedAt = null;
+          order.doneAt = null;
+          await manager.save(Order, order);
 
-        notify = {
-          to: order.requesterId,
-          payload: {
-            orderId: order.id,
-            title: order.title,
-            status: 'PENDING',
-            message: `Your helper dropped out of "${order.title}". Other people can take it again.`,
-          },
-        };
+          notify = {
+            to: order.requesterId,
+            payload: {
+              orderId: order.id,
+              title: order.title,
+              status: 'PENDING',
+              message: `Your helper dropped out of "${order.title}". Other people can take it again.`,
+            },
+          };
+        }
         await this.holdUpdateMail(manager, notify);
       }
       if (ifRefunded && order.paymentStatus === OrderPaymentStatus.REFUNDED) {
@@ -2097,7 +2103,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
     this.notifyOrderUpdate(notify);
     if (reopened && !reopened.isDemo) {
-      this.notifyNearbyHelpers(reopened, userId).catch((error) =>
+      // Also so that scripts/moderate waits for it before it exits
+      beforeLeaving(this.notifyNearbyHelpers(reopened, userId)).catch((error) =>
         this.logger.error(`Could not announce order ${orderId} again: ${error.message}`),
       );
     }
