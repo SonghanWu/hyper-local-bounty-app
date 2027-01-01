@@ -268,7 +268,7 @@ export function Message({
       <View style={styles.messageIcon}>
         <Ionicons name={icon} size={30} color={colors.navy} />
       </View>
-      <Text style={[type.heading, styles.centered]}>{title}</Text>
+      <Text accessibilityRole="header" style={[type.heading, styles.centered]}>{title}</Text>
       <Text style={[type.body, styles.centered, { color: colors.muted }]}>{body}</Text>
       {children && <View style={styles.messageActions}>{children}</View>}
     </View>

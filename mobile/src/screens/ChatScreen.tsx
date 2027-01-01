@@ -486,14 +486,21 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         isSendButtonAlwaysVisible
         isUsernameVisible
         renderAvatar={null}
-        renderBubble={(props) => (
-          <Bubble
-            {...props}
-            wrapperStyle={{ left: styles.theirs, right: styles.mine }}
-            textStyle={{ left: styles.theirText, right: styles.myText }}
-            messageTextProps={{ matchers: [URL_MATCHER] }}
-          />
-        )}
+        renderBubble={(props) => {
+          const { user, text, createdAt } = props.currentMessage;
+          const who = user._id === userId ? 'You' : user.name;
+          const time = new Date(createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+          return (
+            <Bubble
+              {...props}
+              wrapperStyle={{ left: styles.theirs, right: styles.mine }}
+              textStyle={{ left: styles.theirText, right: styles.myText }}
+              messageTextProps={{ matchers: [URL_MATCHER] }}
+              // Read as one, with who said it: the side it is on can't be heard
+              touchableProps={{ accessibilityRole: 'text', accessibilityLabel: `${who}: ${text}, ${time}` }}
+            />
+          );
+        }}
         {...(!!overNotice && {
           renderInputToolbar: () => (
             <Text style={styles.over} accessibilityLiveRegion="polite">

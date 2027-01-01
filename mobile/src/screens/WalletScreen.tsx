@@ -272,7 +272,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
           <RefreshControl refreshing={isRefreshing} onRefresh={handleRefresh} tintColor={colors.navy} />
         }
       >
-        <Text style={[type.title, styles.title]}>Wallet</Text>
+        <Text accessibilityRole="header" style={[type.title, styles.title]}>Wallet</Text>
         {!loaded ? (
           // Not "$0" and "no payments": we don't know
           <Message
@@ -326,7 +326,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
               </View>
             )}
 
-            <Text style={[type.heading, styles.historyTitle]}>History</Text>
+            <Text accessibilityRole="header" style={[type.heading, styles.historyTitle]}>History</Text>
             <View style={styles.history}>
               {transactions.length === 0 ? (
                 <Message

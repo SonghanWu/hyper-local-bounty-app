@@ -425,6 +425,7 @@ test('the helper has blocked the person who posts: no alert, and unblocked, aler
   await hal.phone.tap('Profile');
   await hal.phone.tap('Unblock Pia');
   await hal.phone.answer('Unblock Pia?', 'Unblock');
+  await hal.phone.doesNotSee('Blocked people');
   await hal.phone.tap('Nearby');
   await hal.phone.sees('From someone blocked');
   const free = await street.post('Friends again');

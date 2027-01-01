@@ -249,15 +249,17 @@ export default function HomeScreen({ navigation }: Props) {
   const handleAlertsChange = async (on: boolean) => {
     if (!on) return stopSharing();
     const choice = sharingChoice.current;
+    const login = currentLogin();
     setWantsAlerts(true);
     await locationService.forgetChoice();
+    if (login !== currentLogin()) return;
     await locate();
     // Without location nothing is sent, and no alert would ever come
     // Switched off, wait for their answer to Android's question, which may still be open
     const canFind =
       (await locationService.isAllowed()) &&
       ((await locationService.isSwitchedOnHere()) || !!(await locationService.getCurrentLocation(false)));
-    if (!canFind && choice === sharingChoice.current) {
+    if (!canFind && choice === sharingChoice.current && login === currentLogin()) {
       await sayNoLocation();
     }
   };
@@ -510,7 +512,7 @@ export default function HomeScreen({ navigation }: Props) {
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
       <View style={styles.header}>
-        <Text style={type.title}>Gigs near you</Text>
+        <Text accessibilityRole="header" style={type.title}>Gigs near you</Text>
         <Choices
           options={RADII.map((value) => ({ value, label: formatDistance(value) }))}
           value={searchRadius}

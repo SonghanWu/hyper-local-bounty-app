@@ -102,7 +102,7 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
         keyboardShouldPersistTaps="handled"
       >
-        <Text style={type.title}>Reset your password</Text>
+        <Text accessibilityRole="header" style={type.title}>Reset your password</Text>
         <Text style={[type.body, styles.subtitle]}>
           {codeSent && hadCode
             ? `Enter the code from the newest email we sent to ${email.trim()}.`

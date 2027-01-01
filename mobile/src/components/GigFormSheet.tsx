@@ -155,7 +155,7 @@ export default function GigFormSheet({
       <KeyboardAvoidingView style={styles.overlay} behavior="padding">
         <View style={styles.sheet}>
           <View style={styles.header}>
-            <Text style={[type.title, styles.heading]}>{heading}</Text>
+            <Text accessibilityRole="header" style={[type.title, styles.heading]}>{heading}</Text>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Close"

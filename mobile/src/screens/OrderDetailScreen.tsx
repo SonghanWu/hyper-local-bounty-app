@@ -668,7 +668,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             )}
           </View>
           <View style={styles.titleRow}>
-            <Text style={[type.title, styles.fill]}>{order.title}</Text>
+            <Text accessibilityRole="header" style={[type.title, styles.fill]}>{order.title}</Text>
             <Coin amount={order.rewardAmount} size={76} />
           </View>
           {isPaidOrder && !isRequester && order.status !== 'CANCELLED' && helperEarns && payments && (

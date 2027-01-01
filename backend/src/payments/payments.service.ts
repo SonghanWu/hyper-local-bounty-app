@@ -19,7 +19,7 @@ import { surely } from '../common/surely';
 
 /** Something Stripe told us about a payment after it was made. */
 export type PaymentIssue = {
-  kind: 'chargeback_opened' | 'chargeback_won' | 'chargeback_lost' | 'refunded' | 'partly_refunded' | 'refund_failed';
+  kind: 'chargeback_opened' | 'chargeback_escalated' | 'chargeback_won' | 'chargeback_lost' | 'refunded' | 'partly_refunded' | 'refund_failed';
   paymentIntentId: string;
   /** Which chargeback, for telling a new one from a repeated event */
   disputeId?: string;
@@ -27,6 +27,8 @@ export type PaymentIssue = {
   disputedCents?: number;
   /** The bank only asks about the payment: Stripe has not taken any money */
   inquiry?: boolean;
+  /** Stripe says it was an inquiry before this event. */
+  wasInquiry?: boolean;
   /** Of a payment refunded in part: how much so far */
   refundedCents?: number;
 };
@@ -118,7 +120,7 @@ export class PaymentsService implements OnModuleInit {
   /** Throwing keeps the old account id, which is otherwise lost. */
   onAccountGone?: (helper: User, stripeAccountId: string, found: 'at payday' | 'at payment' | 'at setup') => Promise<void>;
   onTransfersOff?: (helper: User, stripeAccountId: string) => Promise<void>;
-  onPayoutReturned?: (stripeAccountId: string, payout: { id: string; amount: number }) => Promise<void>;
+  onPayoutReturned?: (stripeAccountId: string, payout: { id: string; amount: number }, canceled: boolean) => Promise<void>;
 
   constructor(
     private readonly config: ConfigService,
@@ -699,6 +701,16 @@ export class PaymentsService implements OnModuleInit {
         if (bankHasIt(event.data.object)) await this.reportIssue('chargeback_lost', event.data.object);
         if (isBlocked(event.data.object)) await this.reportIssue('chargeback_won', event.data.object);
         break;
+      // An inquiry that becomes a chargeback sends these, not a second 'created'
+      case 'charge.dispute.updated':
+      case 'charge.dispute.funds_withdrawn': {
+        // Updates are also sent for evidence: the team is told of the change only once
+        const { object, previous_attributes } = event.data as any;
+        if (object.status === 'needs_response') {
+          await this.reportIssue('chargeback_escalated', object, !!previous_attributes?.status?.startsWith('warning_'));
+        }
+        break;
+      }
       case 'charge.dispute.closed': {
         // 'won', 'lost', 'prevented', or 'warning_closed' for an inquiry that went nowhere
         const lost = bankHasIt(event.data.object);
@@ -715,8 +727,9 @@ export class PaymentsService implements OnModuleInit {
         await this.reportIssue('refund_failed', event.data.object);
         break;
       case 'payout.failed':
+      case 'payout.canceled':
         // Without an account it is PinGig's own payout
-        if (event.account) await this.onPayoutReturned?.(event.account, event.data.object as any);
+        if (event.account) await this.onPayoutReturned?.(event.account, event.data.object as any, event.type === 'payout.canceled');
         break;
       default:
         break;
@@ -725,13 +738,14 @@ export class PaymentsService implements OnModuleInit {
   }
 
   /** An error here fails the webhook, so Stripe sends it again later. */
-  private async reportIssue(kind: PaymentIssue['kind'], object: any) {
+  private async reportIssue(kind: PaymentIssue['kind'], object: any, wasInquiry = false) {
     const pi = object.payment_intent;
     const paymentIntentId = typeof pi === 'string' ? pi : pi?.id;
     const dispute = kind.startsWith('chargeback') && {
       disputeId: object.id,
       disputedCents: object.amount,
       inquiry: !!object.status?.startsWith('warning_'),
+      wasInquiry,
     };
     if (paymentIntentId) await this.onPaymentIssue?.({ kind, paymentIntentId, ...dispute, refundedCents: object.amount_refunded });
   }
