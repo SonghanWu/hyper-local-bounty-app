@@ -13,7 +13,7 @@ import { dropAllAlerts } from '../utils/alerts';
 import { me } from './me';
 import { forgetPayer } from './payments';
 import { startedPayment } from './started-payment';
-import { interruptedEdits } from './interrupted-edits';
+import { interruptedEdits, newGigWords } from './interrupted-edits';
 
 const INSTALLED = 'installed';
 
@@ -36,6 +36,7 @@ export async function clearSession({ expired = false } = {}) {
   else if (!expired) dropDraftsAside();
   forgetDrafts();
   interruptedEdits.clear();
+  if (owner || !expired) newGigWords.setAside(owner || null);
   // The login first, so whoever closes the app now stays logged out. A storage
   // that is full or fails must not stop the rest
   const steps = [

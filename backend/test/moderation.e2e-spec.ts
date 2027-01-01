@@ -186,6 +186,15 @@ describe('Suspending an account', () => {
     await isRefunded(order);
   });
 
+  it('is told that a gig they asked to cancel ends by itself, not that it goes on', async () => {
+    const [ann, ben] = [await h.user('Ann'), await h.user('Ben')];
+    const order = await h.acceptedOrder(ann, ben);
+    await h.orders.cancelOrder(order.id, ann.id);
+    const { out } = await moderate('suspend', ann.id);
+    expect(out).toMatch(new RegExp(`${order.id}.*open request to cancel.*48 hours`));
+    expect(out).not.toContain('goes on');
+  });
+
   it('can have the team decide about done work, which a suspended requester can no longer object to', async () => {
     const order = await h.acceptedOrder(ann, ben);
     await h.orders.markDone(order.id, ben.id);
