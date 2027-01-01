@@ -51,6 +51,10 @@ const finished = (gig: string) =>
 const ACTIONS =
   /^(Confirm it's done|Report a problem|Mark as done|Cancel gig|Agree to cancel|Decline|Chat with .*|Accept for .*)$/;
 const actions = (phone: Phone) => phone.buttons().filter((label) => ACTIONS.test(label)).sort();
+/** The buttons for this gig, once the page has caught up. */
+async function offers(phone: Phone, expected: string[]) {
+  await phone.until(() => `${actions(phone)}` === `${expected}`, `to offer only ${expected}`);
+}
 const NOTICES =
   /^(Is the work done\?|Waiting for confirmation|Cancellation requested|Cancellation declined|Problem reported)$/;
 const notices = (phone: Phone) => phone.lines().filter((line) => NOTICES.test(line));
@@ -215,8 +219,8 @@ test('asking to cancel and marking it done cross each other, both ways round', a
   expect((await ann.answer('Could not cancel this gig')).message).toBe(
     'Your helper says the work is done. Confirm it or report a problem instead.',
   );
-  expect(actions(ann)).toEqual(['Chat with Ben', "Confirm it's done", 'Report a problem']);
-  expect(actions(ben)).toEqual(['Cancel gig', 'Chat with Ann']);
+  await offers(ann, ['Chat with Ben', "Confirm it's done", 'Report a problem']);
+  await offers(ben, ['Cancel gig', 'Chat with Ann']);
   expect(moneyOf(first)).toEqual(STILL_HELD);
 
   // Cancel first: the helper's question was already open
@@ -225,7 +229,7 @@ test('asking to cancel and marking it done cross each other, both ways round', a
   await askToCancel(ann, ben, ['Work finished?', 'Mark as done']);
   expect((await ben.answer('Could not mark this gig as done')).message).toBe('Answer the cancellation request first');
   await ben.sees('Agree to cancel');
-  expect(actions(ben)).toEqual(['Agree to cancel', 'Chat with Ann', 'Decline']);
+  await offers(ben, ['Agree to cancel', 'Chat with Ann', 'Decline']);
   expect(notices(ben)).toEqual(['Cancellation requested']);
   await ben.tap('Agree to cancel');
   await ben.answer('Agree to cancel?', 'Agree');
@@ -275,10 +279,10 @@ test('declined, asked again from a tablet that missed it all, then finished afte
     // The tablet is still looking up what became of the gig
     for (let i = 0; i < 50 && actions(tablet).length < 2; i++) await tablet.rest();
     for (const phone of [ann, tablet]) {
-      expect(actions(phone)).toEqual(['Chat with Ben', "Confirm it's done"]);
+      await offers(phone, ['Chat with Ben', "Confirm it's done"]);
       expect(notices(phone)).toEqual(['Cancellation declined']);
     }
-    expect(actions(ben)).toEqual(['Cancel gig', 'Chat with Ann']);
+    await offers(ben, ['Cancel gig', 'Chat with Ann']);
     expect(moneyOf(id)).toEqual(STILL_HELD);
 
     // They sort it out, the work gets done and Ann pays after all
@@ -335,8 +339,8 @@ test('a problem reported in the last minute holds the money past 72 hours, until
     [ben, [expect.stringContaining('reported a problem with "Fix the tap"')]],
   ]);
   expect(moneyOf(id)).toEqual(STILL_HELD);
-  expect(actions(ann)).toEqual(['Chat with Ben', "Confirm it's done"]);
-  expect(actions(ben)).toEqual(['Cancel gig', 'Chat with Ann']);
+  await offers(ann, ['Chat with Ben', "Confirm it's done"]);
+  await offers(ben, ['Cancel gig', 'Chat with Ann']);
   expect(notices(ann)).toEqual(['Problem reported']);
   expect(notices(ben)).toEqual(['Problem reported']);
 
@@ -387,7 +391,7 @@ test('the helper drops out after "Mark as done", just as the requester confirms'
   expect((await ann.answer('Could not complete this gig')).message).toBe('Nobody has accepted this gig yet.');
   await ann.sees('Open');
   await ann.doesNotSee('Is the work done?');
-  expect(actions(ann)).toEqual(['Cancel gig']);
+  await offers(ann, ['Cancel gig']);
 
   // The old 72 hours mean nothing for an open gig, or for whoever takes it next
   await ben.goHome();
@@ -396,7 +400,7 @@ test('the helper drops out after "Mark as done", just as the requester confirms'
   await ann.answer('Gig updated');
   await ann.sees('In progress');
   expect(notices(ann)).toEqual([]);
-  expect(actions(ben)).toEqual(['Cancel gig', 'Chat with Ann', 'Mark as done']);
+  await offers(ben, ['Cancel gig', 'Chat with Ann', 'Mark as done']);
   expect(database('SELECT "doneAt" FROM orders WHERE id = $1', [id])).toEqual([{ doneAt: null }]);
   expect(moneyOf(id)).toEqual(STILL_HELD);
 });
@@ -499,5 +503,5 @@ test('two deadlines pass while one looks at the wallet and the other at their gi
   ]);
   await openMyGig(ben, 'Sort the bins', 'Helping');
   expect(notices(ben)).toEqual([]);
-  expect(actions(ben)).toEqual(['Cancel gig', 'Chat with Ann', 'Mark as done']);
+  await offers(ben, ['Cancel gig', 'Chat with Ann', 'Mark as done']);
 });

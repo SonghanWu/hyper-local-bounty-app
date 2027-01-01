@@ -141,7 +141,11 @@ describe('A mail that waits for a retry', () => {
     expect(await kept()).toHaveLength(1);
     const later = jest.spyOn(Date, 'now').mockReturnValue(Date.now() + 25 * HOUR);
     try {
-      await sweep(b);
+      // One sweep leaves it if the other server is trying it right then: the next one drops it
+      for (let i = 0; i < 20 && (await kept()).length; i++) {
+        await sweep(b);
+        await settle();
+      }
     } finally {
       later.mockRestore();
     }

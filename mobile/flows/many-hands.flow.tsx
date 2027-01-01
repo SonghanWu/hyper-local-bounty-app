@@ -116,7 +116,7 @@ test('three helpers in turn: each reads only their own talk, and only the last i
     await ann.sees('Open');
     expect(ann.hasButton(/^Chat with/)).toBe(false);
     expect(ann.reads(helper.owner)).toBe(false);
-    expect(helper.hasButton(/^Chat with/)).toBe(false);
+    await helper.until(() => !helper.hasButton(/^Chat with/), 'the page to catch up');
     expect(helper.hasButton('Mark as done')).toBe(false);
   }
   await ann.tap('Chat with Dan');

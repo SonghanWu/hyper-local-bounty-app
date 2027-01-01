@@ -192,13 +192,16 @@ async function until(done: () => boolean, what: string) {
   if (!done()) throw new Error(`Still waiting ${what}`);
 }
 
+// On a slow network (FLOW_LATE_MS) what follows an answer starts later
+const QUIET_MS = 300 + 1.5 * Number(process.env.FLOW_LATE_MS ?? 0);
+
 /** Wait until nothing is on its way, so what comes next is counted alone. */
 async function quiet(meter: Meter) {
   let count = -1;
   await until(() => [...meter.inFlight.values()].every((n) => n <= 0), 'for the answers');
   while (count !== meter.requests.length) {
     count = meter.requests.length;
-    await sleep(300);
+    await sleep(QUIET_MS);
   }
 }
 

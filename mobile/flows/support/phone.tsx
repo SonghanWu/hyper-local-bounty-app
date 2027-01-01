@@ -62,6 +62,9 @@ for (const event of ['connect', 'disconnect']) {
   websocketService.on(event, () => connections.push(`, ${event} ${new Date().toISOString().slice(14, 23)}`));
 }
 
+/** How much later every answer comes, on average. */
+const LATE_MS = Number(process.env.FLOW_LATE_MS ?? 0);
+
 /**
  * One phone in someone's hand. It can only do what a person can: read what is
  * on the front screen, tap it, type, answer dialogs and go back. Tapping
@@ -125,9 +128,8 @@ export class Phone {
       return response;
     });
     // FLOW_LATE_MS=300 finds tests that only pass because the server is on the same machine
-    const late = Number(process.env.FLOW_LATE_MS ?? 0);
-    if (late) {
-      const wait = () => sleep(late * (0.5 + Math.random()));
+    if (LATE_MS) {
+      const wait = () => sleep(LATE_MS * (0.5 + Math.random()));
       api.interceptors.response.use(
         (response) => wait().then(() => response),
         (error) => wait().then(() => Promise.reject(error)),
@@ -191,7 +193,10 @@ export class Phone {
     device.dialogs.length = device.unreported.length = 0;
     forgetAlerts();
     device.modalOnScreen = device.modalStuck = false;
-    await sleep(50);
+    // Jest can't stop a request: what its late answer still does here died with the app
+    await sleep(50 + 1.5 * LATE_MS);
+    device.dialogs.length = device.unreported.length = 0;
+    forgetAlerts();
   }
 
   /**

@@ -290,7 +290,8 @@ test('forgot password with every detour, and the other phone of this person afte
   await phone.sees('Gigs near you');
   await isSignedInAs(phone, amy, ['Feed the fish']);
 
-  await tablet.tap('My gigs');
+  // It may have noticed by itself by now
+  if (!tablet.device.dialogs.length) await tablet.tap('My gigs');
   await tablet.answer('Please log in again');
   await tablet.sees('New to PinGig?');
   await pushSettles(phone.device.pushToken!, ['Amy']);

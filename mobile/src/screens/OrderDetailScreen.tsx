@@ -452,8 +452,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       tellFailed('Could not save your changes', error);
     }
     // Also after an error: they may have been saved, or a helper took the gig
-    await loadOrderDetail({ quietly: true });
-    finished();
+    const reloaded = loadOrderDetail({ quietly: true }).then(finished);
+    // A saved form must hear so at once, or what was typed is kept as unsaved
+    if (!saved) await reloaded;
     return saved;
   };
 
