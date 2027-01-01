@@ -680,7 +680,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         {order.status === 'COMPLETED' && <NewStamps orderId={order.id} />}
 
         {notices.map((notice) => (
-          <View key={notice.title} style={[styles.notice, notice.urgent && styles.noticeUrgent]}>
+          <View key={notice.title} accessible style={[styles.notice, notice.urgent && styles.noticeUrgent]}>
             <Text style={[type.strong, notice.urgent && { color: colors.red }]}>{notice.title}</Text>
             <Text style={[type.small, styles.noticeBody]}>{notice.body + practice}</Text>
           </View>
@@ -721,7 +721,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
 
           <View style={styles.section}>
             {timeline.map((step, i) => (
-              <View key={step.label} style={styles.step}>
+              <View key={step.label} accessible style={styles.step}>
                 <View style={styles.stepTrack}>
                   <View style={styles.stepDot} />
                   {i < timeline.length - 1 && <View style={styles.stepLine} />}
@@ -857,7 +857,7 @@ function Person({ role, name }: { role: string; name: string }) {
         <Text style={styles.initial} maxFontSizeMultiplier={1.4}>{initialOf(name)}</Text>
       </View>
       <View style={styles.fill}>
-        <Text style={type.strong} numberOfLines={1}>
+        <Text style={type.strong}>
           {name}
         </Text>
         <Text style={type.small}>{role}</Text>

@@ -45,6 +45,9 @@ async function bootstrap() {
   // nothing by itself here, because it runs as process 1 in its container.
   process.once('SIGTERM', () => {
     setTimeout(() => process.exit(1), STOP_WAIT_MS).unref();
+    // A request under way keeps its connection open after the answer, and with it the process
+    const server = app.getHttpServer();
+    setInterval(() => server.listening || server.closeIdleConnections(), 250).unref();
     app.close().then(
       () => process.exit(0),
       () => process.exit(1),

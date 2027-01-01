@@ -259,7 +259,14 @@ export default function MapScreen({ navigation }: Props) {
     : failed
       ? "Can't load gigs, trying again"
       : null;
-  useAnnounce(!isLoadingLocation && trouble);
+  const hasFarGigs = nearbyOrders.some((order) => order.distance > searchRadius);
+  const count =
+    trouble ??
+    (!hasLoaded || pinsRadius !== searchRadius
+      ? 'Looking for gigs'
+      : `${nearbyOrders.length} gig${nearbyOrders.length === 1 ? '' : 's'}${hasFarGigs ? '' : ` within ${formatDistance(searchRadius)}`}`);
+  // Trouble, or the answer to a distance they chose: the pins changing can't be heard
+  useAnnounce(!isLoadingLocation && (trouble || (count !== 'Looking for gigs' && count)));
 
   // Android's Back button closes the card before it leaves the map
   const hasCard = nearbyOrders.some((order) => selectedIds.includes(order.id));
@@ -304,7 +311,6 @@ export default function MapScreen({ navigation }: Props) {
   }
 
   // Accounts for testing the app see each other's gigs from anywhere
-  const hasFarGigs = nearbyOrders.some((order) => order.distance > searchRadius);
   const initialRegion = currentLocation
     ? {
         latitude: currentLocation.latitude,
@@ -347,10 +353,7 @@ export default function MapScreen({ navigation }: Props) {
         </View>
         <View style={[styles.floating, styles.count]} accessibilityLiveRegion="polite">
           <Text style={styles.countText}>
-            {trouble ??
-              (!hasLoaded || pinsRadius !== searchRadius
-                ? 'Looking for gigs'
-                : `${nearbyOrders.length} gig${nearbyOrders.length === 1 ? '' : 's'}${hasFarGigs ? '' : ` within ${formatDistance(searchRadius)}`}`)}
+            {count}
           </Text>
           {isFetchingOrders && <ActivityIndicator size="small" color={colors.navy} />}
         </View>

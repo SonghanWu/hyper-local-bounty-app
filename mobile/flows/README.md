@@ -153,3 +153,4 @@ touch areas and native crashes still need a look on a device.
 | `other-pages-waits` | Logged out while a change was still being saved and an ended login noticed afterwards, a gig title with a sum of money in the wallet, a notification tapped while "Log out?" is asked |
 | `bank-review` | While the bank reviews a payment: confirming and reporting a problem, a cancel request left over 48 hours, and a refund that fails afterwards |
 | `heard-of-it` | The exact position never comes: the rough one still tells the server where they are, so gigs there are news to them |
+| `by-ear-all-the-way` | What changes while someone is elsewhere on the page (a chat message, the gig count on the map, the payout state) is announced; names are not cut at large text; notices and history steps are read in one piece |

@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useRef } from 'react';
-import { Alert, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
+import { AccessibilityInfo, Alert, AppState, Pressable, StyleSheet, Text, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useHeaderHeight } from '@react-navigation/elements';
 import Ionicons from '@expo/vector-icons/Ionicons';
@@ -309,6 +309,10 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
           if (message.senderId !== currentUser.id) {
             setOtherUser({ id: message.senderId, name: message.senderName });
             writeTo(message.senderId);
+            // It appears at the far end from the field, where nobody listening would know
+            if (navigation.isFocused() && AppState.currentState !== 'background') {
+              AccessibilityInfo.announceForAccessibility(`${message.senderName}: ${message.message}`);
+            }
           }
         });
         chatSocket.on('disconnect', (reason) => {

@@ -493,12 +493,12 @@ describe('A deploy while nothing answers', () => {
   let child: ChildProcess | undefined;
   afterEach(() => void child?.kill('SIGKILL'));
 
-  it('SIGTERM with the database and Redis silent: the process is gone within 25 s', async () => {
+  async function start() {
     const free = createServer();
     await new Promise<void>((resolve) => free.listen(0, resolve));
     const { port } = free.address() as AddressInfo;
     await new Promise((resolve) => free.close(resolve));
-    child = spawn(process.execPath, ['-r', 'ts-node/register/transpile-only', join('src', 'main.ts')], {
+    const server = (child = spawn(process.execPath, ['-r', 'ts-node/register/transpile-only', join('src', 'main.ts')], {
       cwd: join(__dirname, '..'),
       // main.ts itself has no defaults for these two
       env: {
@@ -508,17 +508,43 @@ describe('A deploy while nothing answers', () => {
         DB_PASSWORD: process.env.DB_PASSWORD || 'bounty_password',
       },
       stdio: 'ignore',
-    });
-    const gone = new Promise<number | null>((resolve) => child.once('exit', resolve));
+    }));
+    const gone = new Promise<number | null>((resolve) => server.once('exit', resolve));
     const url = `http://127.0.0.1:${port}`;
     await until(() => phone('GET', '/health', { url, wait: 500 }).then((r) => r.status === 200, () => false), 45_000);
+    return { server, port, url, gone };
+  }
+
+  it('SIGTERM with the database and Redis silent: the process is gone within 25 s', async () => {
+    const { server, url, gone } = await start();
     const ann = await a.user('Ann');
     pgWay.silence();
     redisWay.silence();
     void phone('GET', '/orders/my-orders', { url, as: ann }).catch(() => undefined);
     await pause(300);
-    child.kill('SIGTERM');
+    server.kill('SIGTERM');
     // It may only leave by force (exit code 1), but it must leave
     expect(await within(27_000, gone)).not.toBe('no answer');
+  });
+
+  // The load balancer keeps its connections open for a minute
+  it('SIGTERM during a request: it is answered, and the process leaves by itself soon after', async () => {
+    const { server, port, gone } = await start();
+    const line = createConnection(port, '127.0.0.1');
+    let heard = '';
+    line.on('data', (data) => (heard += data));
+    line.on('error', () => undefined);
+    const body = JSON.stringify({ identifier: 'nobody@example.com', password: 'Wrong-pass1' });
+    line.write(
+      `POST /auth/login HTTP/1.1\r\nHost: x\r\nConnection: keep-alive\r\nContent-Type: application/json\r\nContent-Length: ${body.length}\r\n\r\n${body.slice(0, 10)}`,
+    );
+    await pause(300);
+    server.kill('SIGTERM');
+    await pause(2000);
+    line.write(body.slice(10));
+    await until(() => heard.includes('HTTP/1.1 '));
+    expect(heard).toContain('HTTP/1.1 401');
+    expect(await within(8000, gone)).toBe(0);
+    line.destroy();
   });
 });
