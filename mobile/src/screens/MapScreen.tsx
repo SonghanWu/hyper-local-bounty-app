@@ -145,7 +145,7 @@ export default function MapScreen({ navigation }: Props) {
       console.error('Failed to fetch nearby orders for map:', error?.message);
     } finally {
       unanswered.current -= 1;
-      setIsFetchingOrders(false);
+      setIsFetchingOrders(unanswered.current > 0);
     }
   }, []);
 

@@ -191,6 +191,8 @@ export default function MyOrdersScreen({ navigation }: Props) {
         )}
       </View>
       <FlatList
+        // Each side starts at its top, where what was just posted or taken is
+        key={activeTab}
         style={styles.list}
         contentContainerStyle={styles.listContent}
         data={activeTab === 'posted' ? posted : helping}

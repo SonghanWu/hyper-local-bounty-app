@@ -1383,8 +1383,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         order.openDisputeIds = order.openDisputeIds.filter((id) => id !== disputeId);
       }
       const othersOpen = order.openDisputeIds.length > 0;
+      const backBefore = order.refundedCents ?? 0;
       if ((kind === 'refunded' || kind === 'partly_refunded') && refundedCents) {
-        order.refundedCents = Math.max(order.refundedCents ?? 0, refundedCents);
+        // Once a refund has failed, the event may be from before: Stripe knows what is back now
+        order.refundedCents = order.refundFailedAt && kind === 'partly_refunded'
+          ? await this.paymentsService.refundedCents(order)
+          : Math.max(order.refundedCents ?? 0, refundedCents);
       }
 
       switch (kind) {
@@ -1651,7 +1655,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           }
           break;
         case 'partly_refunded':
-          if (!(await this.claimNotice(manager, `${order.id} partly refunded ${refundedCents}`))) return;
+          // The same sum again is news if the first one failed
+          if (order.refundFailedAt ? order.refundedCents === backBefore : !(await this.claimNotice(manager, `${order.id} partly refunded ${refundedCents}`))) return;
           mail = 'Part of the payment was refunded in Stripe. The app still uses the full reward for this order.';
           break;
         case 'refund_failed':

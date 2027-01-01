@@ -331,6 +331,10 @@ export class PaymentsService implements OnModuleInit {
   }
 
   /** Whether the requester has all of the money back on their card, as Stripe sees it now. */
+  refundedCents(order: Order): Promise<number> {
+    return this.gw.getRefundedCents(order.paymentIntentId);
+  }
+
   isRefunded(order: Order): Promise<boolean> {
     return this.gw.isRefunded(order.paymentIntentId);
   }

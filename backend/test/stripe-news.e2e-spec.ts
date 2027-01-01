@@ -129,6 +129,7 @@ function likeStripe() {
     return made.get(orderId)!;
   });
   jest.spyOn(stripe, 'isRefunded').mockImplementation(async (pi) => returnedByRefunds(truths.get(pi)!) === truths.get(pi)!.cents);
+  jest.spyOn(stripe, 'getRefundedCents').mockImplementation(async (pi) => returnedByRefunds(truths.get(pi)!));
   const reverse = stripe.reverseTransfer.bind(stripe);
   jest.spyOn(stripe, 'reverseTransfer').mockImplementation(async (transferId, orderId) => {
     const transfer = stripe.transfers.find((x) => x.id === transferId)!;
@@ -476,6 +477,7 @@ async function life(seed: number) {
     const theirs = await net(requester);
     if (paid && returned >= cents) must(theirs === 0, `the requester's wallet shows ${theirs}, the money is back`);
     if (paid && returned === 0) must(theirs === -cents, `the requester's wallet shows ${theirs}, nothing came back`);
+    if (paid && !t.disputes.length) must(theirs === returned - cents, `the requester's wallet shows ${theirs}, ${returned} came back`);
     if (helper) must((await net(helper)) === holds, `the helper's wallet does not show ${holds}`);
 
     // What each was told last
