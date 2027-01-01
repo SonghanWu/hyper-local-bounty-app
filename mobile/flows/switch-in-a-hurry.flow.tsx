@@ -94,3 +94,20 @@ test('logged out while sharing is still starting: the next person is not followe
   expect(phone.device.watchers.size).toBe(0);
   expect(phone.device.dialogs).toHaveLength(0);
 });
+
+test('off before, and the phone has to ask again: answering that does not switch it off', async () => {
+  const { phone, email } = await someone('Ann');
+  await phone.toggle('Share my location');
+  await until(() => phone.device.watchers.size === 1);
+  await phone.toggle('Share my location');
+  await until(() => known(email) === null);
+  // "Allow once" is over
+  phone.device.locationAllowed = false;
+  phone.device.locationAsked = 'never';
+  await phone.toggle('Share my location');
+  await phone.answer('Allow PinGig location?', 'Allow');
+  await until(() => phone.device.watchers.size === 1);
+  expect(isOn(phone)).toBe(true);
+  expect(phone.device.dialogs).toHaveLength(0);
+  await until(() => known(email) !== null);
+});

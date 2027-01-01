@@ -109,7 +109,8 @@ export default function HomeScreen({ navigation }: Props) {
     // The server may not have heard of it yet, or got a position from another phone
     const keepOff = async () => {
       const off = await locationService.isSwitchedOff();
-      if (off) locationService.forgetPosition();
+      // Not what they are switching on: answering the phone's question brings the app back too
+      if (off && !locationService.isStarting()) locationService.forgetPosition();
       return off;
     };
     keepOff().then((off) => setWantsAlerts(!off));

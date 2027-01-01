@@ -16,6 +16,8 @@ type Item = About & { args: Args };
 let show: typeof Alert.alert | undefined;
 let open: Item | null = null;
 let waiting: Item[] = [];
+/** Goes up when a login ends: what waits then is not put back. */
+let logins = 0;
 /** iPhone: warnings not yet put away */
 const up = new Set<string>();
 
@@ -26,12 +28,13 @@ function display(item: Item) {
     // From a copy that was shown again since
     if (open !== shown) return;
     const older = waiting;
+    const login = logins;
     waiting = [];
     try {
       then?.();
     } finally {
       // What the button itself opened comes first: the next page of a question
-      waiting.push(...older);
+      if (login === logins) waiting.push(...older);
       open = null;
       const next = waiting.shift();
       if (next) display(next);
@@ -120,6 +123,7 @@ export function dropAlerts(key: string) {
 
 /** The login it was for is over. What is on screen already stays until it is put away. */
 export function dropAllAlerts() {
+  logins += 1;
   waiting = [];
   unseen = [];
 }
