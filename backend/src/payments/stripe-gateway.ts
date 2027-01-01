@@ -215,7 +215,7 @@ export class StripeGateway implements PaymentGateway {
 
   async findPayoutCents(accountId: string, keyStart: string) {
     const { data } = await this.stripe.payouts.list({ limit: 20 }, { stripeAccount: accountId });
-    return data.find((p) => p.status !== 'failed' && p.metadata?.key?.startsWith(keyStart))?.amount ?? null;
+    return data.find((p) => p.status !== 'failed' && p.status !== 'canceled' && p.metadata?.key?.startsWith(keyStart))?.amount ?? null;
   }
 
   async createExpressAccount(email: string | null, userId: string) {
