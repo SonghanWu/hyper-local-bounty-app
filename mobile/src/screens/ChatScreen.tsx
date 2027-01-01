@@ -36,11 +36,15 @@ const NEWS_COUNTS_MS = 10_000;
 const CHATTING_RECONNECT_MS = 2000;
 /** The server refuses longer ones. */
 
-/** Unlike the library's own, leaves out what follows a link: "see x.com/menu，thanks" */
+/**
+ * Unlike the library's own, leaves out what follows a link: "see x.com/menu，thanks".
+ * Letters with accents, Greek and Cyrillic belong to it (a part of "münchen.de" is
+ * another website); "I am done.See you" is no website.
+ */
 const URL_MATCHER: LinkMatcher = {
   type: 'url',
   pattern:
-    /(?:https?:\/\/|www\.)[\w.~:/?#[\]@!$&'()*+,;=%-]*[\w~/#=&%+$-](?:(?<=\([\w.~%-]+)\))?|(?<![\w.@+-])(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}(?![\w.%+-]*@)(?:\/(?:[\w.~:/?#[\]@!$&'()*+,;=%-]*[\w~/#=&%+$-](?:(?<=\([\w.~%-]+)\))?)?)?/gi,
+    /(?:[Hh][Tt][Tt][Pp][Ss]?:\/\/|[Ww]{3}\.)[\w\u00C0-\u024F\u0370-\u052F.~:/?#[\]@!$&'()*+,;=%-]*[\w\u00C0-\u024F\u0370-\u052F~/#=&%+$-](?:(?<=\([\w\u00C0-\u024F\u0370-\u052F.~%-]+)\))?|(?<![\w\u00C0-\u024F\u0370-\u052F.@+-])(?:[A-Za-z0-9\u00C0-\u024F\u0370-\u052F][A-Za-z0-9\u00C0-\u024F\u0370-\u052F-]*\.)+(?:[a-z]{2,}|[A-Z]{2,})(?![\w\u00C0-\u024F\u0370-\u052F.%+-]*@)(?![\w\u00C0-\u024F\u0370-\u052F])(?:\/(?:[\w\u00C0-\u024F\u0370-\u052F.~:/?#[\]@!$&'()*+,;=%-]*[\w\u00C0-\u024F\u0370-\u052F~/#=&%+$-](?:(?<=\([\w\u00C0-\u024F\u0370-\u052F.~%-]+)\))?)?)?/g,
   getLinkUrl: (text) => (/^https?:\/\//i.test(text) ? text : `http://${text}`),
 };
 
@@ -570,9 +574,22 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         }}
         {...(!!overNotice && {
           renderInputToolbar: () => (
-            <Text style={styles.over} accessibilityLiveRegion="polite">
-              {overNotice}
-            </Text>
+            <View>
+              <Text style={styles.over} accessibilityLiveRegion="polite">
+                {overNotice}
+              </Text>
+              {/* What they had typed, or what was not sent, is still theirs */}
+              {!!draft.trim() && (
+                <Pressable
+                  accessibilityRole="button"
+                  accessibilityHint="Copy or share"
+                  style={styles.unsent}
+                  onPress={() => copyOrShare(draft)}
+                >
+                  <Text style={type.small} numberOfLines={4}>{`Not sent: ${draft}`}</Text>
+                </Pressable>
+              )}
+            </View>
           ),
         })}
         renderSend={(props) => (
@@ -596,6 +613,7 @@ const styles = StyleSheet.create({
   theirText: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 22, color: colors.text },
   myText: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 22, color: colors.white },
   sending: { fontFamily: fonts.regular, fontSize: 12, color: colors.white, paddingRight: 8 },
+  unsent: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 20, paddingBottom: 8 },
   // Without an end it would push the words being typed, and Send, under the keyboard
   input: { fontFamily: fonts.regular, fontSize: 16, color: colors.text, maxHeight: 130 },
   over: { ...type.small, padding: 16, textAlign: 'center' },

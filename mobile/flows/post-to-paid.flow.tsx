@@ -3,7 +3,7 @@
  * requester breaks it off. Screens, database and Stripe have to agree.
  */
 import { database, phoneFor, ServerTrouble, stripeEvent, type Phone } from './support';
-import { emailFor, fillInGig, newcomer, openMyGig, somewhere } from './support/people';
+import { emailFor, fillInGig, logIn, newcomer, openMyGig, somewhere } from './support/people';
 
 let server: ServerTrouble;
 beforeEach(async () => {
@@ -197,6 +197,37 @@ test('approved at the bank with the app killed, and Stripe hears during the next
   expect((await ann.answer('Gig posted')).message).toContain('Payment received for "Approved meanwhile"');
   expect(ann.device.dialogs).toEqual([]);
 });
+
+test.each([['the same person', true], ['someone else', false]])(
+  'the login runs out with the sheet open, they still pay, and %s logs in: only the payer hears of it',
+  async (_, isPayer) => {
+    const { ann, email, location } = await requester(server);
+    const other = isPayer ? email : emailFor('Ben');
+    if (!isPayer) await newcomer(phoneFor('Ben'), location, other);
+    ann.device.card = 'wait';
+    await fillInGig(ann, 'Paid while logged out');
+    await ann.until(() => ann.device.sheetsShown > 0, 'to see the payment sheet');
+    server.on(/^GET \/orders\/nearby/, { status: 401, times: 1 });
+    await ann.goTo('background');
+    await ann.goTo('active');
+    await ann.answer('Please log in again');
+    const [gig] = gigsOf(email);
+    await stripeEvent('payment_intent.succeeded', {
+      id: gig.paymentIntentId,
+      latest_charge: `ch_${gig.id}`,
+      metadata: { orderId: gig.id },
+    });
+    ann.device.closeSheet?.();
+    await logIn(ann, other);
+    await ann.sees('Gigs near you');
+    if (isPayer) {
+      expect((await ann.answer('Gig posted')).message).toContain('Payment received for "Paid while logged out"');
+    } else {
+      for (let i = 0; i < 20; i++) await ann.rest();
+    }
+    expect(ann.device.dialogs).toEqual([]);
+  },
+);
 
 test.each([
   ['its answer comes after all', true],

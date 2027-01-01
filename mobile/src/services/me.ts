@@ -4,6 +4,7 @@ import { authApi } from './api';
 import locationService from './location.service';
 import { currentLogin } from './login';
 import { unfinishedGig } from './unfinished-gig';
+import { startedPayment } from './started-payment';
 import { unsentMessages } from './unsent-messages';
 
 /** For a phone that can't store anything, e.g. because it is full. */
@@ -17,6 +18,8 @@ async function forgetOthers(id: string) {
   if (before && before !== id) await unsentMessages.forget();
   const owner = (await unfinishedGig.read())?.owner ?? before;
   if (owner && owner !== id) await unfinishedGig.forget().catch(() => undefined);
+  const payer = (await startedPayment.read())?.owner ?? before;
+  if (payer && payer !== id) await startedPayment.forget();
 }
 
 /** Never fails: the login itself is saved, and me() can ask the server again. */

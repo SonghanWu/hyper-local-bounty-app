@@ -215,6 +215,9 @@ test('the requester cancels while the helper is typing: the helper agrees, and t
 
   await ann.sees('This gig was cancelled, so nobody can write here anymore.');
   expect(ann.hasButton('send')).toBe(false);
+  // What was typed can still be taken along
+  await ann.tap('Not sent: Sorry about this');
+  expect(ann.device.shared).toContain('Sorry about this');
   expect(ben.hasButton(/^Chat with/)).toBe(false);
   expect(updates(ann)).toHaveLength(0);
 });
