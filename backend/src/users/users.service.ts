@@ -133,6 +133,10 @@ export class UsersService {
     );
   }
 
+  async dropPushToken(userId: string, expoPushToken: string): Promise<void> {
+    await this.usersRepository.update({ id: userId, expoPushToken }, { expoPushToken: null });
+  }
+
   /** `login` is the account as the caller's login was checked against it. */
   async savePushToken(userId: string, expoPushToken: string, login?: Pick<User, 'sessionsValidFrom'>): Promise<void> {
     await this.dataSource.transaction(async (manager) => {

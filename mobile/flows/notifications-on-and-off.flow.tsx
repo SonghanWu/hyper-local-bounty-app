@@ -114,6 +114,39 @@ test('refused at first, allowed in Settings while the app is away: the next news
   expect(pushedAbout(token, first)).toEqual([]);
 });
 
+test('allowed, then turned off in Settings: who takes the gig is told by mail, and by push once it is on again', async () => {
+  const nan = realPhone('Nan');
+  const token = nan.device.pushToken!;
+  await newcomer(nan, nan.device.location);
+  await pushSettles(token, ['Nan']);
+  const hal = await helperAt(nan.device.location);
+  const first = await paidGig(nan, 'Carry a sofa');
+  const second = await paidGig(nan, 'Walk the dog');
+
+  await nan.goTo('background');
+  nan.device.notificationsAllowed = false;
+  await nan.goTo('active');
+  await pushSettles(token, []);
+  await nan.goTo('background');
+  await hal.call('post', `/orders/${first}/accept`);
+  await sleep(500);
+  expect(pushedAbout(token, first)).toEqual([]);
+
+  // The same after the app was closed in between
+  await nan.closeApp();
+  await nan.openApp();
+  await nan.sees('Notifications are turned off. Allow them in Settings.');
+  expect(pushedTo(token)).toEqual([]);
+
+  await nan.goTo('background');
+  nan.device.notificationsAllowed = true;
+  await nan.goTo('active');
+  await pushSettles(token, ['Nan']);
+  await nan.goTo('background');
+  await hal.call('post', `/orders/${second}/accept`);
+  await until(() => pushedAbout(token, second).length > 0);
+});
+
 test('allowed, then taken away, then the phone changes hands: the old account is off it, the new one follows later', async () => {
   const home = somewhere();
   const ann = await account('Ann', home);

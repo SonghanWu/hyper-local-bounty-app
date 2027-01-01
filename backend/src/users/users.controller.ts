@@ -149,4 +149,16 @@ export class UsersController {
       message: 'Push token saved successfully',
     };
   }
+
+  /**
+   * Notifications were turned off in the phone's settings. Nobody else tells us: pushes to it
+   * seem to arrive. Not for another phone that has this account's notifications by now.
+   * DELETE /users/push-token
+   */
+  @Delete('push-token')
+  async dropPushToken(@Request() req, @Body('expoPushToken') expoPushToken: unknown) {
+    if (!Expo.isExpoPushToken(expoPushToken)) throw new BadRequestException('Invalid Expo push token format');
+    await this.usersService.dropPushToken(req.user.id, expoPushToken as string);
+    return { success: true };
+  }
 }
