@@ -22,6 +22,9 @@ async function review(ann: Phone, ben: Phone, id: string) {
   await stripeEvent('charge.dispute.created', { id, payment_intent: ann.device.lastPayment });
   await ben.answer('Gig updated');
   await ann.answer('Gig updated');
+  // The pages reload by themselves
+  await ben.sees('Payment on hold');
+  await ann.sees('Payment on hold');
 }
 
 test('a problem reported during the review: no release, and no 24 hours', async () => {

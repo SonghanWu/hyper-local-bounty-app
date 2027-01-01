@@ -49,7 +49,8 @@ test('forgotten password: reset on a new phone, and the old phone has to log in 
   await logIn(phone, email, 'Rainy456day');
   await openMyGig(phone, 'Before the reset');
 
-  await old.tap('My gigs');
+  // It may have noticed by itself by now
+  if (!old.device.dialogs.length) await old.tap('My gigs');
   await old.answer('Please log in again');
   await old.sees('New to PinGig?');
 });
