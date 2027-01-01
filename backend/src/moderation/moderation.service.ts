@@ -21,7 +21,7 @@ const EN_TERMS = [
   'cocaine', 'c0caine', 'cocaina', 'heroin', 'meth', 'methamphetamine', 'fentanyl', 'mdma', 'ecstasy',
   'lsd', 'xanax', 'oxycodone', 'adderall',
   // weapons / violence
-  'gun for sale', 'buy a gun', 'sell a gun', 'ghost gun', 'explosives', 'pipe bomb',
+  'gun for sale', 'ghost gun', 'explosives', 'pipe bomb',
   'hitman', 'murder someone', 'beat someone up',
   // fraud / academic dishonesty
   'fake id', 'fake ids', 'counterfeit', 'take my exam', 'take my test', 'do my exam',
