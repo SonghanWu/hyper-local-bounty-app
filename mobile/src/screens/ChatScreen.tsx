@@ -179,10 +179,27 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       setAttempt((n) => n + 1);
     };
 
+    /** Others' messages that a listener has been told of, or found here on opening. */
+    const heard = new Set<string>();
+    const canBeHeard = () => navigation.isFocused() && AppState.currentState !== 'background';
+    /** Those that came by catching up, say after being away, are read out too: several as one. */
+    const tellOfMissed = (history: Array<{ id: string; senderId: string; senderName?: string; message: string }>) => {
+      // Not on opening, when nothing here is news
+      if (myId && !canBeHeard()) return;
+      const news = history.filter((message) => message.senderId !== myId && !heard.has(message.id));
+      news.forEach((message) => heard.add(message.id));
+      if (!myId || !news.length) return;
+      const from = news.every((message) => message.senderId === news[0].senderId) ? ` from ${news[0].senderName}` : '';
+      AccessibilityInfo.announceForAccessibility(
+        news.length === 1 ? `${news[0].senderName}: ${news[0].message}` : `${news.length} new messages${from}`,
+      );
+    };
+
     const loadHistory = async () => {
       const response = await api.get(`/chat/${orderId}/messages`);
       if (!closed) {
         addMessages(response.data.messages);
+        tellOfMissed(response.data.messages);
         setClosedWhy(response.data.closed ?? null);
       }
       return response.data.messages as Array<{ id: string }>;
@@ -310,7 +327,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
             setOtherUser({ id: message.senderId, name: message.senderName });
             writeTo(message.senderId);
             // It appears at the far end from the field, where nobody listening would know
-            if (navigation.isFocused() && AppState.currentState !== 'background') {
+            if (canBeHeard()) {
+              heard.add(message.id);
               AccessibilityInfo.announceForAccessibility(`${message.senderName}: ${message.message}`);
             }
           }
