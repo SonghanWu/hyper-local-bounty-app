@@ -12,7 +12,7 @@ import { PushReceiptsService } from './push-receipts.service';
 const EXPO_SILENCE_MS = 10_000;
 const TRY_AGAIN_MS = 1000;
 /** The app says where it is when it is opened, so helpers hear of gigs for a day after that. */
-const POSITION_COUNTS_MS = 24 * 60 * 60 * 1000;
+export const POSITION_COUNTS_MS = 24 * 60 * 60 * 1000;
 
 function impatient<T extends HttpAgent>(agent: T): T {
   const connect = (agent as any).createConnection.bind(agent);

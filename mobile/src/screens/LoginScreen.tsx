@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useRef, useState } from 'react';
 import {
   Image,
   KeyboardAvoidingView,
@@ -39,7 +39,11 @@ export default function LoginScreen({ navigation }: Props) {
   const focused = useIsFocused();
   const heroHeight = Math.max(260, Math.round(useWindowDimensions().height * 0.4));
 
+  /** The keyboard's "go" gets past the busy button, and each extra try counts against them. */
+  const trying = useRef(false);
+
   const handleLogin = async () => {
+    if (trying.current) return;
     if (!identifier || !password) {
       setError('Enter your email or phone and your password.');
       return;
@@ -47,6 +51,7 @@ export default function LoginScreen({ navigation }: Props) {
 
     setError(null);
     setLoading(true);
+    trying.current = true;
     try {
       const response = await authApi.login({ identifier, password });
 
@@ -80,6 +85,7 @@ export default function LoginScreen({ navigation }: Props) {
       console.log('Error details:', JSON.stringify(error.response?.data, null, 2));
       setError(inWords(error));
     } finally {
+      trying.current = false;
       setLoading(false);
     }
   };

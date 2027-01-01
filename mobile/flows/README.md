@@ -51,6 +51,7 @@ services. It also fails if the backend logged an error that no screen showed.
 | `gig-page-waits` | What the gig page asks and says while the bank holds the payment; a day of three gigs with every page checked against the server after each step |
 | `time-and-dates` | Time zones, New Year, "… ago", a wrong phone clock, the 48 and 72 hours running out on screen |
 | `typed-text` | Emoji, Chinese, Arabic, very long text, pasted spaces and line breaks, amounts, words wrongly taken as banned |
+| `typed-and-refused` | The account forms where phone and server could disagree: "go" pressed over and over, pasted codes, numbers with dashes, emoji passwords |
 | `round-after-round` | The same two people, gig after gig with roles swapped, taken and dropped again |
 | `away-and-back` | The app reopened after the world changed: gig done, taken or ended, blocked, notification for the open gig |
 | `paying-again` | Cards declined, sheets closed, lost answers, gigs cancelled elsewhere: nobody pays twice |
@@ -150,3 +151,4 @@ touch areas and native crashes still need a look on a device.
 | `first-questions` | First start on a phone that has never asked: one question about notifications and one about location, "turned off" only after a no, asked once more at Android's next start, and Settings turned off later |
 | `other-pages-waits` | Logged out while a change was still being saved and an ended login noticed afterwards, a gig title with a sum of money in the wallet, a notification tapped while "Log out?" is asked |
 | `bank-review` | While the bank reviews a payment: confirming and reporting a problem, a cancel request left over 48 hours, and a refund that fails afterwards |
+| `heard-of-it` | The exact position never comes: the rough one still tells the server where they are, so gigs there are news to them |
