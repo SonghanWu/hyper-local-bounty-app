@@ -235,10 +235,10 @@ export async function liveNews(days: Days, news: News, number: number) {
 
   for (const name of NAMES) {
     if (name === watching?.name) {
-      await days.phones[name].sees('Gig updated');
-      await days.quiet(name);
       // One for each piece of news about it
       const news = told.filter((each) => each.name === name && each.gig === watching.gig);
+      await days.phones[name].until(() => days.phones[name].news().length >= news.length, 'to be told of it');
+      await days.quiet(name);
       expect(days.drain(name)).toEqual(news.map(() => 'Gig updated'));
       await days.checkGigPage(name, days.world.gigs.find((g) => keyOf(g) === keyOf(watching.gig))!);
     } else {

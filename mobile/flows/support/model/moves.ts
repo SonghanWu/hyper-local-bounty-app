@@ -85,7 +85,9 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
         // fillInGig ends with the tap that sends it
         commit: async () => {},
         shows: async () => {
-          await phone.sees(card === 'pay' || card === 'late' ? 'Gig posted' : 'Payment needed');
+          const last = card === 'pay' || card === 'late' ? 'Gig posted' : 'Payment needed';
+          // After a declined card it is the second: on Android it waits for its turn
+          await phone.until(() => phone.news().some((alert) => alert.title === last), `to be told "${last}"`);
         },
         dialogs:
           card === 'pay' || card === 'late' ? ['Gig posted'] : card === 'decline' ? ['Payment failed', 'Payment needed'] : ['Payment needed'],
