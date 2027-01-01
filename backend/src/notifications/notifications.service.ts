@@ -14,6 +14,10 @@ const TRY_AGAIN_MS = 1000;
 /** The app says where it is when it is opened, so helpers hear of gigs for a day after that. */
 export const POSITION_COUNTS_MS = 24 * 60 * 60 * 1000;
 
+/** As the app writes it: "350 m" or "1.2 km". */
+export const formatDistance = (meters: number): string =>
+  Math.round(meters) >= 1000 ? `${Number((meters / 1000).toFixed(1))} km` : `${Math.round(meters)} m`;
+
 function impatient<T extends HttpAgent>(agent: T): T {
   const connect = (agent as any).createConnection.bind(agent);
   (agent as any).createConnection = (...args: unknown[]) => {
@@ -149,7 +153,7 @@ export class NotificationsService {
         channelId: ANDROID_CHANNEL,
         ttl: NEARBY_TTL_SECONDS,
         title: droppedBy ? '🎯 Gig nearby is open again' : '🎯 New gig nearby',
-        body: `${orderTitle} - $${Number(orderReward).toFixed(2)} (${Math.round(user.distance)}m away)`,
+        body: `${orderTitle} - $${Number(orderReward).toFixed(2)} (${formatDistance(user.distance)} away)`,
         data: {
           type: 'NEW_ORDER',
           orderId,

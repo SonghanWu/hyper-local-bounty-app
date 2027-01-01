@@ -328,7 +328,7 @@ const told = (who: { token: string }, orderId: string) => pushesTo(who.token, or
 
 /** The one message they got, with the distance in it rounded to the nearest fifty meters. */
 const toldOnce = (who: { token: string }, orderId: string) =>
-  told(who, orderId).map((body) => body.replace(/\((\d+)m away\)/, (_, m) => `(${Math.round(m / 50) * 50}m away)`));
+  told(who, orderId).map((body) => body.replace(/\((\d+) m away\)/, (_, m) => `(${Math.round(m / 50) * 50} m away)`));
 
 async function chooseRadius(phone: Phone, radius: string) {
   await phone.tap('Profile');
@@ -349,7 +349,7 @@ test('a new gig: each neighbour is told once, at the distance they are now and o
   await dan.phone.call('post', `/users/${ann.id}/block`);
 
   const first = await postedNear(ann.phone, near, 'Water the plants');
-  expect(toldOnce(ben, first)).toEqual(['Water the plants - $20.00 (800m away)']);
+  expect(toldOnce(ben, first)).toEqual(['Water the plants - $20.00 (800 m away)']);
   expect(told(cat, first)).toEqual([]);
   expect(told(dan, first)).toEqual([]);
   expect(told(ann, first)).toEqual([]);
@@ -363,12 +363,12 @@ test('a new gig: each neighbour is told once, at the distance they are now and o
   expect(await serverOff(cat.phone, cat.id, north(spot, 300))).toBeLessThan(5);
   const second = await postedNear(ann.phone, near, 'Feed the cat');
   expect(told(ben, second)).toEqual([]);
-  expect(toldOnce(cat, second)).toEqual(['Feed the cat - $20.00 (300m away)']);
+  expect(toldOnce(cat, second)).toEqual(['Feed the cat - $20.00 (300 m away)']);
   expect(pushesTo(near.token, first)).toHaveLength(1);
 
   await chooseRadius(ben.phone, '5 km');
   const third = await postedNear(ann.phone, near, 'Move a table');
-  expect(toldOnce(ben, third)).toEqual(['Move a table - $20.00 (2600m away)']);
+  expect(toldOnce(ben, third)).toEqual(['Move a table - $20.00 (2.6 km away)']);
 });
 
 test('a gig not paid for is told to nobody; paid later, once', async () => {
@@ -389,7 +389,7 @@ test('a gig not paid for is told to nobody; paid later, once', async () => {
   await ann.phone.tap(/^Pay \$/);
   for (let i = 0; i < 60 && !pushesTo(ben.token).length; i++) await ben.phone.rest();
   await rests(ben.phone);
-  expect(pushesTo(ben.token).map((p) => p.body)).toEqual(['Pay me later - $20.00 (0m away)']);
+  expect(pushesTo(ben.token).map((p) => p.body)).toEqual(['Pay me later - $20.00 (0 m away)']);
 });
 
 test('pocketed or closed, a neighbour is still told for a while; logged out, not at all', async () => {

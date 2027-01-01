@@ -13,7 +13,7 @@ import Ionicons from '@expo/vector-icons/Ionicons';
 import { colors, radius, type } from '../theme';
 import { formSheet } from '../utils/formSheet';
 import { parseReward } from '../utils/reward';
-import { interruptedEdits, TypedGig } from '../services/interrupted-edits';
+import { interruptedEdits, KeptEdit, TypedGig } from '../services/interrupted-edits';
 import { Button, Field, FormError } from './ui';
 
 export interface GigDraft {
@@ -90,14 +90,22 @@ export default function GigFormSheet({
       };
       const kept = gigId && interruptedEdits.get(gigId);
       if (kept) {
-        setTitle(kept.title);
-        setDescription(kept.description);
-        if (!rewardLocked) setReward(kept.reward);
+        if (kept.title !== undefined) setTitle(kept.title);
+        if (kept.description !== undefined) setDescription(kept.description);
+        if (kept.reward !== undefined && !rewardLocked) setReward(kept.reward);
         interruptedEdits.delete(gigId);
       }
     }
     return () => {
-      if (gigId && (!isDone.current || saving.current)) interruptedEdits.set(gigId, typed.current);
+      if (!gigId || (isDone.current && !saving.current)) return;
+      const { title, description, reward } = typed.current;
+      const before = opened.current;
+      const kept: KeptEdit = {
+        ...((title !== before.title || unsure.current.has('title')) && { title }),
+        ...((description !== before.description || unsure.current.has('description')) && { description }),
+        ...((parseReward(reward) !== before.rewardAmount || unsure.current.has('rewardAmount')) && { reward }),
+      };
+      if (Object.keys(kept).length) interruptedEdits.set(gigId, kept);
     };
     // Only when the sheet opens: later changes must not overwrite typing
   }, [visible]);

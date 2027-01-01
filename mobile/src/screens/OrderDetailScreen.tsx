@@ -562,17 +562,22 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       urgent: true,
     });
   }
+  const isAnswerLate = awaitingConfirmation && Date.now() >= new Date(order.doneAt!).getTime() + 72 * HOUR_MS;
   // The deadlines stand still while the bank decides
   if (awaitingConfirmation && !order.chargebackAt) {
     notices.push(
       isRequester
         ? {
             title: 'Is the work done?',
-            body: `Your helper marked this as done. Confirm it or report a problem by ${hoursAfter(order.doneAt, 72)}, or the helper is paid automatically.`,
+            body: isAnswerLate
+              ? 'Your helper marked this as done. The 72 hours to report a problem are over, so the helper is paid automatically. Questions: team@pin-gig.com.'
+              : `Your helper marked this as done. Confirm it or report a problem by ${hoursAfter(order.doneAt, 72)}, or the helper is paid automatically.`,
           }
         : {
             title: 'Waiting for confirmation',
-            body: `If the requester doesn't respond by ${hoursAfter(order.doneAt, 72)}, you are paid automatically.`,
+            body: isAnswerLate
+              ? "The requester didn't respond, so you are paid automatically. If it takes longer than an hour, check your payouts in Wallet. Questions: team@pin-gig.com."
+              : `If the requester doesn't respond by ${hoursAfter(order.doneAt, 72)}, you are paid automatically.`,
           },
     );
   }

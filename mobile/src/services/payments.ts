@@ -190,12 +190,24 @@ export async function tellAboutStartedPayment(): Promise<void> {
   const login = currentLogin();
   triedAgain.delete(started.id);
   await waitUntilPaid(started.id);
-  const order = await api
-    .get(`/orders/${started.id}`)
-    .then(({ data }) => data.order)
-    .catch(() => null);
+  const look = () =>
+    api
+      .get(`/orders/${started.id}`)
+      .then(({ data }) => data.order)
+      .catch(() => null);
+  let order = await look();
   // Offline, so the next start asks again; or they logged out, or went on to pay it meanwhile
   if (!order || login !== currentLogin() || triedAgain.has(started.id)) return;
+  if (order.status === 'PENDING' && order.paymentStatus === 'REQUIRES_PAYMENT') {
+    // Nobody is told to pay before the server has asked Stripe: this does, and is refused if it is paid
+    const answer = await api
+      .post(`/payments/orders/${started.id}/payment-sheet`)
+      .then(() => 'unpaid')
+      .catch((error) => (error.response?.status === 400 ? 'paid or cancelled' : null));
+    if (answer === 'paid or cancelled') order = await look();
+    const isKnown = answer === 'unpaid' || (order && order.paymentStatus !== 'REQUIRES_PAYMENT');
+    if (!isKnown || login !== currentLogin() || triedAgain.has(started.id)) return;
+  }
   // Another one may have been started while this one was looked up
   if ((await startedPayment.read())?.id === started.id) await startedPayment.forget();
   if (order.status !== 'PENDING') return;

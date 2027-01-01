@@ -185,6 +185,17 @@ describe('A dispute with someone who is suspended, so their chat is shut', () =>
   });
 });
 
+it('a helper suspended after they said no to a cancellation: it is not refunded over their head', async () => {
+  const order = await h.acceptedOrder(ann, ben);
+  await h.orders.cancelOrder(order.id, ann.id);
+  await h.orders.answerCancelRequest(order.id, ben.id, CancelAnswer.DECLINE);
+  await h.get(UsersService).suspend(ben.id);
+  const { taken, removed } = await h.orders.closeGigsOfSuspended(ben.id);
+  expect({ taken: taken.map(({ id }) => id), removed }).toEqual({ taken: [order.id], removed: [] });
+  expect((await h.order(order.id)).status).toBe(OrderStatus.ACCEPTED);
+  expect(h.refundsFor(order)).toEqual([]);
+});
+
 describe('A mail that an outage kept back', () => {
   beforeEach(async () => {
     // Nothing left over from the test before
@@ -291,6 +302,8 @@ describe('Guards', () => {
     await settle();
     expect(teamAbout(order).filter((m) => m.subject.includes('still waits'))).toHaveLength(0);
     await h.webhook('charge.dispute.closed', { ...event, status: 'won' });
+    // The days count from there
+    await h.set(order.id, { disputedAt: new Date(Date.now() - 73 * HOUR) });
     await (h.orders as any).remindOfDisputes();
     await settle();
     expect(teamAbout(order).filter((m) => m.subject.includes('still waits'))).toHaveLength(1);

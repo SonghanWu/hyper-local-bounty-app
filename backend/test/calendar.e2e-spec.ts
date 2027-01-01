@@ -1,4 +1,5 @@
 import { CancelAnswer } from '../src/orders/orders.service';
+import { NotificationsService } from '../src/notifications/notifications.service';
 import { OrderStatus } from '../src/orders/order.entity';
 import { User } from '../src/users/user.entity';
 import { Harness, HOUR } from './harness';
@@ -169,6 +170,38 @@ describe('Deadlines', () => {
     await deadlines();
     const answer = await h.http('POST', `/orders/${order.id}/dispute`, { as: ann });
     expect({ paid: h.transfersFor(order).length, dispute: answer.status }).toEqual({ paid: 0, dispute: 201 });
+  });
+
+  it.each(['problem', 'refusal'] as const)('both get 24 h to explain their side after a hold, and are told so (%s)', async (kind) => {
+    today('2027-01-10T12:00:00Z');
+    const order = await h.acceptedOrder(ann, ben);
+    if (kind === 'problem') {
+      await h.orders.markDone(order.id, ben.id);
+      await bank(order, 'charge.dispute.created');
+      passes(1);
+      // Told without an end to explain by, as the bank decides first
+      expect((await h.http('POST', `/orders/${order.id}/dispute`, { as: ann })).status).toBe(201);
+    } else {
+      await h.orders.cancelOrder(order.id, ann.id);
+      await h.http('POST', `/orders/${order.id}/cancel-request/decline`, { as: ben });
+      await bank(order, 'charge.dispute.created');
+    }
+    passes(30 * 24);
+    const push = jest.spyOn(h.get(NotificationsService), 'sendToUser');
+    await bank(order, 'charge.dispute.closed', 'won');
+    const told = push.mock.calls.map(([, , body]) => body);
+    push.mockRestore();
+    expect(told).toHaveLength(2);
+    for (const words of told) expect(words).toContain('Explain what happened in the chat within 24 hours.');
+
+    const judge = jest.spyOn(h.orders.disputeJudge!, 'judge').mockResolvedValue({ decision: 'refund', confidence: 0.95, reason: 'r' } as any);
+    passes(23);
+    await h.orders.settleDisputes();
+    expect({ asked: judge.mock.calls.length, moved: moved(order) }).toEqual({ asked: 0, moved: 0 });
+    passes(2);
+    await h.orders.settleDisputes();
+    judge.mockRestore();
+    expect((await h.order(order.id)).status).toBe(OrderStatus.CANCELLED);
   });
 
   it('the helper can still say no to a cancellation after a hold that outlasted the 48 h', async () => {

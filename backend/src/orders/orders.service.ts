@@ -1430,6 +1430,13 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             const inDispute = !!order.disputedAt || !!order.cancelDeclinedAt;
             if (confirming) order.doneAt = new Date();
             if (cancelling) order.cancelRequestedAt = new Date();
+            // Nobody was given an end to explain by while it was on hold. One that was reviewed waits for the team
+            const explaining = inDispute && !order.aiReviewedAt;
+            if (explaining && order.disputedAt) order.disputedAt = new Date();
+            if (explaining && order.cancelDeclinedAt) order.cancelDeclinedAt = new Date();
+            const dispute = explaining
+              ? `${await this.howToExplain(manager, order)}. PinGig settles this gig after that.`
+              : 'PinGig still has to settle this gig.';
             tell(
               order.helperId,
               cancelling ? 'CANCEL_REQUESTED' : 'ACCEPTED',
@@ -1439,7 +1446,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
                   : confirming
                     ? 'The requester has 72 hours to confirm your work.'
                     : inDispute
-                      ? 'PinGig still has to settle this gig.'
+                      ? dispute
                       : 'You can go on with the work.'),
             );
             if (confirming) {
@@ -1456,7 +1463,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
                   (cancelling
                     ? 'Your helper has 48 hours to answer your request to cancel.'
                     : inDispute
-                      ? 'PinGig still has to settle this gig.'
+                      ? dispute
                       : 'Your helper can go on with the work.'),
               );
             }
@@ -2296,7 +2303,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     for (const gig of gigs) {
       const { id } = gig;
       const helps = gig.helperId === userId;
-      if (gig.status === OrderStatus.ACCEPTED && (!helps || gig.doneAt)) {
+      // Work that was done, or a cancellation they said no to, is for the team to settle
+      if (gig.status === OrderStatus.ACCEPTED && (!helps || gig.doneAt || gig.cancelDeclinedAt)) {
         taken.push(gig);
         continue;
       }

@@ -1,6 +1,6 @@
 import { randomUUID } from 'crypto';
 import { io, Socket } from 'socket.io-client';
-import { NotificationsService } from '../src/notifications/notifications.service';
+import { formatDistance, NotificationsService } from '../src/notifications/notifications.service';
 import { publicSpot } from '../src/orders/public-spot';
 import { UsersService } from '../src/users/users.service';
 import { User } from '../src/users/user.entity';
@@ -311,7 +311,7 @@ describe.each(SEEDS)('A random neighbourhood, seed %d', (seed) => {
         const may = p.fit && !p.blocked && d <= p.radius + EDGE;
         if (should && !message) wrong.push(`not told at ${d.toFixed(1)} m of ${p.radius} m`);
         if (!may && message) wrong.push(`told at ${d.toFixed(1)} m of ${p.radius} m (fit ${p.fit}, blocked ${p.blocked})`);
-        if (message && (Math.abs(message.data.distance - d) > EDGE || !message.body.includes(`(${Math.round(message.data.distance)}m away)`)))
+        if (message && (Math.abs(message.data.distance - d) > EDGE || !message.body.includes(`(${formatDistance(message.data.distance)} away)`)))
           wrong.push(`told "${message.body}" at ${d.toFixed(1)} m`);
       }
     }

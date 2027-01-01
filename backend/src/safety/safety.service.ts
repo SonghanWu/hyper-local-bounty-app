@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, IsNull, MoreThan, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, MoreThan, MoreThanOrEqual, Repository } from 'typeorm';
 import { MailService } from '../mail/mail.service';
 import { Report } from './report.entity';
 import { UserBlock } from './user-block.entity';
@@ -17,6 +17,8 @@ import { ChatMessage } from '../chat/chat-message.entity';
 
 /** How long an identical report counts as the same one */
 const SAME_REPORT_MS = 10 * 60 * 1000;
+/** The app names the person and the gig, not a message, so the team gets the newest of what the two wrote. */
+const REPORTED_MESSAGES = 30;
 
 /**
  * Reporting and blocking (App Store guideline 1.2 for apps with
@@ -47,7 +49,7 @@ export class SafetyService {
       throw new BadRequestException('You cannot report yourself');
     }
 
-    const content = await this.reportedWords(dto);
+    const content = await this.reportedWords(reporterId, dto);
     const { report, isNew } = await this.dataSource.transaction(async (manager) => {
       // The same one sent twice at once, also to two servers
       await manager.query(`SELECT pg_advisory_xact_lock(hashtext('report'), hashtext($1))`, [reporterId]);
@@ -78,12 +80,39 @@ export class SafetyService {
     return report;
   }
 
-  private async reportedWords({ orderId, messageId }: CreateReportDto): Promise<string | null> {
+  private async reportedWords(reporterId: string, { reportedUserId, orderId, messageId }: CreateReportDto): Promise<string | null> {
     const { manager } = this.dataSource;
     const gig = orderId && (await manager.findOneBy(Order, { id: orderId }));
     const message = messageId && (await manager.findOneBy(ChatMessage, { id: messageId }));
     const words = [message && `Message: ${message.message}`, gig && `Gig: ${gig.title}\n${gig.description ?? ''}`.trim()];
+    if (gig && !message && reportedUserId) words.push(await this.chatBetween(reporterId, reportedUserId, gig));
     return words.filter(Boolean).join('\n\n') || null;
+  }
+
+  private async chatBetween(reporterId: string, reportedId: string, gig: Order): Promise<string | null> {
+    const helpers = [gig.helperId, ...gig.pastHelperIds];
+    const isTheirs = [[reporterId, reportedId], [reportedId, reporterId]].some(
+      ([owner, helper]) => owner === gig.requesterId && helpers.includes(helper),
+    );
+    if (!isTheirs) return null;
+    // What the poster wrote to a helper before this one is not theirs. When an earlier one left is not known
+    const isCurrent = [reporterId, reportedId].includes(gig.helperId);
+    const note = isCurrent ? '' : '. What the poster wrote may have been for another helper';
+    const newest = await this.dataSource.manager.find(ChatMessage, {
+      where: {
+        orderId: gig.id,
+        senderId: In([reporterId, reportedId]),
+        ...(isCurrent && { createdAt: MoreThanOrEqual(gig.acceptedAt) }),
+      },
+      order: { createdAt: 'DESC' },
+      take: REPORTED_MESSAGES,
+    });
+    if (!newest.length) return null;
+    const lines = newest.reverse().map(
+      ({ senderId, createdAt, message }) =>
+        `${createdAt.toISOString().slice(0, 16).replace('T', ' ')} ${senderId === reportedId ? 'Reported person' : 'Reporter'}: ${message}`,
+    );
+    return `Chat (newest ${lines.length}, UTC${note}):\n${lines.join('\n')}`;
   }
 
   /** Mail can be down, and nobody else hears of a report. */

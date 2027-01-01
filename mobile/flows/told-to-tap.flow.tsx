@@ -345,11 +345,18 @@ test('"Payout not sent" says to open Wallet: tapping it does, app closed or open
   await bo.call('post', `/orders/${id}/mark-done`);
   await ann.call('post', `/orders/${id}/complete`);
   const { stripeAccountId: account } = (await bo.call('get', '/users/me')).user;
+  await bo.tap('Wallet');
+  await bo.sees('History');
+  await bo.rest();
+  await bo.doesNotSee(/on hold/);
   await stripeEvent('account.updated', { id: account, payouts_enabled: false });
   fs.writeFileSync(process.env.FLOW_MONTH_FILE!, '2039-05-01T12:00:00Z');
   const push = await pushed(bo, /Stripe has paused payouts/);
   expect(push.data).toEqual({ type: 'PAYOUTS_OFF' });
   expect(push.body).toContain('safe in your Stripe balance');
+  // It arrives while the Wallet is in front of them
+  bo.device.pushListeners.forEach((listener) => listener({ request: { content: { data: push.data } } }));
+  await bo.sees(/on hold/);
   await bo.goTo('background');
   bo.device.tapNotification(push.data);
   await bo.goTo('active');

@@ -573,7 +573,12 @@ export class PaymentsService implements OnModuleInit {
         }
         const key = `monthly-${helper.stripeAccountId}-${month}`;
         // Paid earlier today, and earned more since: that waits for next month
-        if (await this.gw.hasPayout(helper.stripeAccountId, key)) continue;
+        if (await this.gw.hasPayout(helper.stripeAccountId, key)) {
+          // By a server that died, or lost the database, before it could tell them
+          const made = !helper.deletedAt && (await this.gw.findPayoutCents(helper.stripeAccountId, key));
+          if (made) noted.push(this.tellPayoutSent(helper, made, key));
+          continue;
+        }
         // Stripe repeats its first answer to a key, a refusal too, so a later try needs a new one
         const sent = `${key}-${now.getUTCDate()}-${now.getUTCHours()}-${available}`;
         // The last moment to leave it to the next server

@@ -1,6 +1,7 @@
 import * as Notifications from 'expo-notifications';
 import notificationService, { ensureNotificationChannel } from './notification.service';
 import { distanceBetween } from '../utils/distance';
+import { formatDistance } from '../utils/format';
 import { dropAlerts, keyedAlert } from '../utils/alerts';
 
 export interface GeofenceSettings {
@@ -146,8 +147,8 @@ class GeofencingService {
     currentDistance: number,
     maxDistance: number
   ) {
-    const distanceText = `${Math.round(currentDistance)}m`;
-    const maxText = `${Math.round(maxDistance)}m`;
+    const distanceText = formatDistance(currentDistance);
+    const maxText = formatDistance(maxDistance);
 
     // Send local notification
     if (this.settings.notificationEnabled) {

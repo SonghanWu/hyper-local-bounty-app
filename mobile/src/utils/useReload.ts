@@ -43,9 +43,9 @@ export function useReload(load: (quietly?: boolean) => Promise<unknown>) {
       const handleNews = () => run(true);
       websocketService.on('order_accepted', handleNews);
       websocketService.on('connect', handleNews);
-      // Told by a push only, and the list should have what it tells of
+      // Told by a push only, and the list or the wallet should have what it tells of
       const pushes = notificationService.addNotificationReceivedListener(({ request }) => {
-        if (request.content.data?.type === 'NEW_ORDER') handleNews();
+        if (/^(NEW_ORDER|PAYOUT)/.test(String(request.content.data?.type))) handleNews();
       });
       const appState = AppState.addEventListener('change', (state) => {
         if (state === 'active') run();
