@@ -12,6 +12,7 @@ export type SendResult = { status: 'sent' | 'offline' | 'unknown' } | { status: 
 
 interface Outgoing {
   id: string;
+  since: number;
   text: string;
   to?: string;
   /** Handed to the current connection. */
@@ -22,6 +23,36 @@ interface Outgoing {
 
 /** What this login still has to send, per gig: also when its chat was left and opened again. */
 const waitingFor = new Map<string, Outgoing[]>();
+
+/** A message that takes longer than this is shown as being sent. Most are in the chat before. */
+const SHOW_AFTER_MS = 1000;
+export type Sending = { id: string; text: string; since: number };
+const watchers = new Map<string, () => void>();
+const keyOf = (orderId: string) => `${currentLogin()} ${orderId}`;
+
+/** What of this gig's chat has been on its way for a while, newest first. Returns what ends the watching. */
+export function watchSending(orderId: string, show: (sending: Sending[]) => void) {
+  const key = keyOf(orderId);
+  let timer: ReturnType<typeof setTimeout>;
+  let shown = '';
+  const look = () => {
+    clearTimeout(timer);
+    const now = Date.now();
+    const all = waitingFor.get(key) ?? [];
+    const slow = all.filter(({ since }) => now - since >= SHOW_AFTER_MS);
+    const ids = slow.map(({ id }) => id).join();
+    if (ids !== shown) show(slow.map(({ id, text, since }) => ({ id, text, since })).reverse());
+    shown = ids;
+    const next = all.find((message) => !slow.includes(message));
+    if (next) timer = setTimeout(look, Math.max(next.since + SHOW_AFTER_MS - now, 10));
+  };
+  watchers.set(key, look);
+  look();
+  return () => {
+    clearTimeout(timer);
+    if (watchers.get(key) === look) watchers.delete(key);
+  };
+}
 
 /** Everything this login has not had an answer to yet. */
 export function stillSending(): Array<{ orderId: string; id: string; text: string; to?: string }> {
@@ -38,12 +69,13 @@ export function stillSending(): Array<{ orderId: string; id: string; text: strin
  */
 export class ChatOutbox {
   private readonly waiting: Outgoing[];
+  private readonly key: string;
 
   constructor(
     private socket: Socket,
     private orderId: string,
   ) {
-    const key = `${currentLogin()} ${orderId}`;
+    const key = (this.key = keyOf(orderId));
     this.waiting = waitingFor.get(key) ?? [];
     waitingFor.set(key, this.waiting);
     const startOver = () => this.waiting.forEach((message) => (message.onItsWay = false));
@@ -57,6 +89,7 @@ export class ChatOutbox {
     return new Promise((resolve) => {
       const message: Outgoing = {
         id,
+        since: Date.now(),
         text,
         to,
         onItsWay: false,
@@ -65,11 +98,13 @@ export class ChatOutbox {
           clearTimeout(message.timer);
           const place = this.waiting.indexOf(message);
           if (place >= 0) this.waiting.splice(place, 1);
+          watchers.get(this.key)?.();
           unsentMessages.settled(message.id);
           resolve(result);
         },
       };
       this.waiting.push(message);
+      watchers.get(this.key)?.();
       unsentMessages.keep({ id, orderId: this.orderId, text, to });
       this.flush();
     });

@@ -189,16 +189,17 @@ export async function tellAboutStartedPayment(): Promise<void> {
   if (!started) return;
   const login = currentLogin();
   triedAgain.delete(started.id);
-  const isPaid = await waitUntilPaid(started.id);
+  await waitUntilPaid(started.id);
   const order = await api
     .get(`/orders/${started.id}`)
     .then(({ data }) => data.order)
     .catch(() => null);
   // Offline, so the next start asks again; or they logged out, or went on to pay it meanwhile
   if (!order || login !== currentLogin() || triedAgain.has(started.id)) return;
-  await startedPayment.forget();
+  // Another one may have been started while this one was looked up
+  if ((await startedPayment.read())?.id === started.id) await startedPayment.forget();
   if (order.status !== 'PENDING') return;
-  if (isPaid) {
+  if (order.paymentStatus !== 'REQUIRES_PAYMENT') {
     Alert.alert('Gig posted', `Payment received for "${started.title}". Helpers nearby can see it now.`);
   } else {
     Alert.alert(

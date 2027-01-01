@@ -78,6 +78,7 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
             status: 'PENDING',
             money: card === 'pay' ? 'PAID' : 'REQUIRES_PAYMENT',
             helper: null,
+            past: [],
             done: false,
             disputed: false,
             asked: false,
@@ -257,7 +258,8 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
       );
     }
     if (running && mine && g.done && !g.disputed) {
-      const late = days.age(g, 'done') >= 72;
+      // The clock stands still while the bank decides
+      const late = days.age(g, 'done') >= 72 && !g.onHold;
       add(14, () =>
         onPage(
           'reports a problem with',
@@ -316,6 +318,7 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
             if (!dropsOut) return toRefund(x);
             if (x.onHold) return void (x.status = 'CANCELLED');
             x.status = 'PENDING';
+            x.past = [...new Set([...x.past, who])].sort();
             x.helper = null;
             x.done = false;
             x.chat.forEach((m) => (m.mine = false));

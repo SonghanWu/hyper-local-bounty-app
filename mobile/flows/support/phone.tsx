@@ -12,6 +12,7 @@ import { fireEvent, render, type RenderResult } from '@testing-library/react-nat
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import App from '../../App';
 import api from '../../src/services/api';
+import { interruptedEdits } from '../../src/services/interrupted-edits';
 import locationService from '../../src/services/location.service';
 import geofencingService from '../../src/services/geofencing.service';
 import websocketService from '../../src/services/websocket.service';
@@ -187,6 +188,7 @@ export class Phone {
     geofencingService.stopAllMonitoring();
     forgetDrafts();
     dropDraftsAside();
+    interruptedEdits.clear();
     // Nothing that was still on its way or waiting for a next try goes on
     loginChanged();
     const pushes = notificationService as any;

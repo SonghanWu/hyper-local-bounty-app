@@ -14,6 +14,8 @@ export interface Gig {
   status: 'PENDING' | 'ACCEPTED' | 'COMPLETED' | 'CANCELLED';
   money: 'REQUIRES_PAYMENT' | 'PAID' | 'PAID_OUT' | 'REFUNDED' | 'CANCELLED';
   helper: Name | null;
+  /** Who took it and dropped out, and still has an account. */
+  past: Name[];
   done: boolean;
   disputed: boolean;
   asked: boolean;
@@ -72,6 +74,7 @@ export function leaveAs(w: World, who: Name, ghost: string) {
   for (const g of w.gigs) {
     g.by = swap(g.by);
     g.helper = swap(g.helper);
+    g.past = g.past.filter((name) => name !== who);
     for (const m of g.chat) m.from = swap(m.from);
   }
   w.blocks = w.blocks.filter((b) => !b.startsWith(`${who}>`)).map((b) => b.replace(`>${who}`, `>${ghost}`));
@@ -103,7 +106,7 @@ export const net = (amount: number) => (Math.round(amount * 100) - Math.round(am
 /** Whom this person can report or block from the gig. */
 export function otherOn(g: Gig, who: Name): Name | null {
   if (who !== g.by) return g.by;
-  return g.helper ?? [...g.chat].reverse().find((m) => m.from !== g.by)?.from ?? null;
+  return g.helper ?? [...g.chat].reverse().find((m) => m.from !== g.by)?.from ?? g.past.find((name) => name !== g.by) ?? null;
 }
 
 /** Every button this person should find on this gig, besides the map. */
@@ -143,11 +146,19 @@ export const NOTICES = [
   'Waiting for confirmation',
   'Cancellation declined',
   'Cancellation requested',
+  'PinGig still owes you a refund',
+  'Your payment was taken back',
+  'Your bank is reviewing this payment',
+  'You got money back',
 ];
 
 export function noticesFor(g: Gig, who: Name): string[] {
   // Taken down because of the bank: the money is still undecided
   if (g.status === 'CANCELLED' && g.onHold) return ['Payment on hold'];
+  if (g.status === 'CANCELLED' && g.money === 'PAID' && who === g.by) return ['PinGig still owes you a refund'];
+  if (g.status === 'COMPLETED' && who === g.helper && g.takenBack) return [g.onHold ? 'Payment on hold' : 'Your payment was taken back'];
+  if (g.status === 'COMPLETED' && who === g.by && g.onHold) return ['Your bank is reviewing this payment'];
+  if (g.status === 'COMPLETED' && who === g.by && g.gotBack) return ['You got money back'];
   if (g.status !== 'ACCEPTED') return [];
   const shown = [
     g.onHold,
@@ -192,7 +203,8 @@ export function toRefund(g: Gig) {
 
 /** The money went back without the app asking for it. */
 function returned(g: Gig): Name[] {
-  const told = open(g) ? ([g.by, g.helper].filter(Boolean) as Name[]) : [];
+  // Cancelled before, and their money was still here
+  const told = open(g) ? ([g.by, g.helper].filter(Boolean) as Name[]) : g.money === 'PAID' ? [g.by] : [];
   if (open(g)) g.status = 'CANCELLED';
   g.money = 'REFUNDED';
   return told;
@@ -206,18 +218,20 @@ export function chargebackOpened(g: Gig): Name[] {
     g.status = 'CANCELLED';
     return [g.by];
   }
-  if (g.status === 'ACCEPTED') return [g.helper!];
+  if (g.status === 'ACCEPTED') return [g.by, g.helper!];
   if (g.money !== 'PAID_OUT') return [];
   g.takenBack = true;
   return [g.helper!];
 }
 
 export function chargebackWon(g: Gig): Name[] {
-  const told = g.status === 'ACCEPTED' || g.takenBack;
+  const told: Name[] = g.status === 'ACCEPTED' ? [g.by, g.helper!] : g.takenBack ? [g.helper!] : [];
+  // Taken down by the bank's question, and the money is still here
+  if (g.status === 'CANCELLED' && g.money === 'PAID') told.push(g.by);
   g.onHold = false;
   // Not paid again with money the requester has back
   if (!g.gotBack) g.takenBack = false;
-  return told ? [g.helper!] : [];
+  return told;
 }
 
 export function chargebackLost(g: Gig): Name[] {

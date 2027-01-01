@@ -915,6 +915,7 @@ class Walk {
         reward: Number(o.rewardAmount),
         status: o.status,
         money: o.paymentStatus,
+        past: [],
         helper: nameOf(o.helperId),
         done: !!o.doneAt,
         disputed: !!o.disputedAt,

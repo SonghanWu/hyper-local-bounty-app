@@ -460,6 +460,10 @@ export class Days {
     const name = (id: string | null) => NAMES.find((n) => this.ids[n] === id) ?? (this.gone.get(id!) as Name) ?? null;
     const orders = await this.orders();
     const gigs: Gig[] = [];
+    const ids = orders.map((o) => o.id);
+    const past = new Map<string, string[]>(
+      database('SELECT id, "pastHelperIds" AS past FROM orders WHERE id = ANY($1::uuid[])', [ids]).map((row: any) => [row.id, row.past]),
+    );
     for (const o of orders) {
       const by = name(o.requesterId)!;
       const key = keyOf(o as { title: string });
@@ -485,6 +489,7 @@ export class Days {
         status: o.status,
         money: o.paymentStatus,
         helper: name(o.helperId),
+        past: NAMES.filter((n) => past.get(o.id)?.includes(this.ids[n])),
         done: !!o.doneAt,
         disputed: !!o.disputedAt,
         asked: !!o.cancelRequestedAt,

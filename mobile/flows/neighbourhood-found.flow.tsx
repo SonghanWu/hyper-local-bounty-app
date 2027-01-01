@@ -24,6 +24,8 @@ test('the menu of a chat left open is about whoever is helping now', async () =>
   for (let i = 0; i < 10; i++) await ann.rest();
 
   await ann.tap('Report or block');
+  // Bo never wrote, and can still be blocked
+  await ann.answer('Who is this about?', 'Cy');
   await ann.answer('Options', 'Block user');
   await ann.sees(/^Block .+\?$/);
   expect(ann.device.dialogs[0].title).toBe('Block Cy?');

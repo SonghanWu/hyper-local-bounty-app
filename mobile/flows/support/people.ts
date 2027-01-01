@@ -137,7 +137,7 @@ export async function chat(phone: Phone, message: string) {
 /** The field of an open chat is there before the live connection is, and only then can a message leave the phone. */
 export async function chatIsLive(phone: Phone) {
   await chat(phone, 'Hello');
-  await phone.sees('Hello');
+  await phone.until(() => phone.reads('Hello') && !phone.reads('Sending…'), 'the chat to be live');
 }
 
 /** One gig from posting to payment, with both people using their own phone. */
