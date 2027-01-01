@@ -198,7 +198,8 @@ export class ChatService {
     }
     // Without saying who blocked whom
     if (await this.safetyService.isBlockedEitherWay(userId, otherUserId)) {
-      return 'No message can be sent in this chat.';
+      const explains = order.status === OrderStatus.ACCEPTED && (order.disputedAt || order.cancelDeclinedAt);
+      return `No message can be sent in this chat.${explains ? ' Email team@pin-gig.com what happened with this gig.' : ''}`;
     }
     return null;
   }

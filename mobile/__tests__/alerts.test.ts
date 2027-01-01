@@ -1,5 +1,5 @@
 import { Alert, Platform } from 'react-native';
-import { alertsOneAtATime, alertsWaiting, dropAlerts, keyedAlert } from '../src/utils/alerts';
+import { alertsOneAtATime, alertsWaiting, dropAlerts, dropAllAlerts, keyedAlert } from '../src/utils/alerts';
 
 const raised = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
 Platform.OS = 'android';
@@ -42,4 +42,17 @@ test('how a gig ended is read even when there is newer', () => {
   say('Refunded', true);
   say('Something later');
   expect(all()).toEqual(['Refunded', 'Something later']);
+});
+
+test('nothing of the old login is left when a button of an alert ends it', () => {
+  const logOut = () => {
+    dropAllAlerts();
+    Alert.alert('Logged out');
+  };
+  Alert.alert('Log out?', 'Sure?', [{ text: 'Log out', onPress: logOut }]);
+  say('You were paid', true);
+  read();
+  expect(raised.mock.lastCall![0]).toBe('Logged out');
+  expect(alertsWaiting()).toEqual([]);
+  read();
 });

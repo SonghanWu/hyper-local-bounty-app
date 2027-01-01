@@ -1250,7 +1250,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             (order.returnedAt || (await this.paymentsService.isRefunded(order)))
           ) {
             tell('PAYMENT_LOST', `The requester got the money back, so your payment for "${order.title}" was not returned to your balance. Questions: team@pin-gig.com.`);
-            news = 'The requester has the money back by now, so the helper was not paid again. Decide whether to pay the helper for work already done.';
+            news = 'The requester has the money back by now, so the helper was not paid again.\nDecide whether to pay the helper for work already done.';
           } else {
             await this.paymentsService.repayHelperAfterReversal(manager, order);
             await manager.save(Order, order);
@@ -1523,7 +1523,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
               'PAYMENT_LOST',
               `The requester got the money back, so your payment for "${order.title}" was not returned to your balance. Questions: team@pin-gig.com.`,
             );
-            mail = 'The chargeback was closed in our favor, but the requester already has the money back, so the helper was not paid again. Decide whether to pay the helper for work already done.';
+            mail = 'The chargeback was closed in our favor, but the requester already has the money back, so the helper was not paid again.\nDecide whether to pay the helper for work already done.';
             break;
           }
           if (order.stripeTransferReversalId) {
@@ -1837,8 +1837,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     ).catch((error) => this.logger.error(`Payout push failed: ${error.message}`));
   }
 
-  private mailPayout({ email, name }: User, message: string, subject = 'Your PinGig payout is on its way'): Promise<void> {
-    return this.mailService.send(email, subject, `Hi ${name},\n\n${message}`);
+  private mailPayout({ email, name, suspendedAt }: User, message: string, subject = 'Your PinGig payout is on its way'): Promise<void> {
+    const note = suspendedAt ? "\n\nWhile your account is suspended you can't open the app. Write to team@pin-gig.com instead." : '';
+    return this.mailService.send(email, subject, `Hi ${name},\n\n${message}${note}`);
   }
 
   /** Once a month, for the team and the helper. Throws while the team can't be told, to be tried again. */
@@ -2604,7 +2605,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     await this.mailService.send(
       user.email,
       'News about your PinGig gig',
-      `Hi ${user.name},\n\n${message}\n\n${note}${user.suspendedAt ? "While your account is suspended you can't answer in the app. Write to team@pin-gig.com instead." : 'Open the PinGig app and go to My gigs to see it.'}`,
+      `Hi ${user.name},\n\n${message}${/[.!?]$/.test(message) ? '' : '.'}\n\n${note}${user.suspendedAt ? "While your account is suspended you can't answer in the app. Write to team@pin-gig.com instead." : 'Open the PinGig app and go to My gigs to see it.'}`,
     );
   }
 

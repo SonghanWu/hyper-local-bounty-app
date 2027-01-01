@@ -94,8 +94,15 @@ describe('Mails about the next payday name its day', () => {
 
   it('payouts paused at the January payday: February 1', async () => {
     const who = await helper();
-    await (a.orders as any).tellOfPayoutsOff(who, 4000, '2044-01');
+    await (a.orders as any).tellOfPayoutsOff(who, 4000, '2044-01', false);
     expect(mailTo(who)).toContain('we try again on February 1.');
+  });
+
+  it('someone suspended, who cannot open the app, is told whom to write to', async () => {
+    const who = await helper();
+    await a.db.query('UPDATE users SET "suspendedAt" = now() WHERE id = $1', [who.id]);
+    await (a.orders as any).tellOfPayoutsOff(who, 4000, '2044-01', false);
+    expect(mailTo(who)).toContain('Write to team@pin-gig.com instead.');
   });
 
   it.each([

@@ -389,6 +389,11 @@ class LocationService {
     return this.switchedOff || !!(await AsyncStorage.getItem(SWITCHED_OFF).catch(() => '1'));
   }
 
+  /** Being switched on: the phone may still be asking, and the choice changes once it works. */
+  isStarting(): boolean {
+    return !!this.starting;
+  }
+
   /** The server forgets where they are, for now. */
   async forgetPosition() {
     await this.stopTracking();

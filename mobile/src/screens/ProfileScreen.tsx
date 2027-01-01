@@ -75,7 +75,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
   );
 
   const handleUnblock = ({ id, name: who }: BlockedPerson) => {
-    Alert.alert(`Unblock ${who}?`, "You will see each other's gigs again and can message each other.", [
+    Alert.alert(`Unblock ${who}?`, 'Your block no longer hides gigs and messages between you.', [
       { text: 'Cancel', style: 'cancel' },
       {
         text: 'Unblock',
@@ -115,7 +115,8 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
       if (!isLoaded.current) setFailed(inWords(error));
       if (!isLoaded.current && !quietly) showError("Couldn't load your profile", error);
     }
-    setIsLoading(false);
+    // Until the newest answer is here there is nothing to fill the form with
+    if (request === profileAsked.current) setIsLoading(false);
   };
 
   const handleSave = async () => {
