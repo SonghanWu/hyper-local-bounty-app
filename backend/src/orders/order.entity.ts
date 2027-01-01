@@ -188,6 +188,10 @@ export class Order {
   @Column({ type: 'timestamp', nullable: true })
   cancelDeclinedAt: Date | null;
 
+  // The moments above start again after a bank review, for the full time to answer. These are the true ones
+  @Column({ type: 'jsonb', nullable: true })
+  happenedAt: Partial<Record<'doneAt' | 'cancelRequestedAt' | 'disputedAt' | 'cancelDeclinedAt', string>> | null;
+
   @Column({ nullable: true })
   completedAt: Date;
 

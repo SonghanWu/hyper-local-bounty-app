@@ -134,6 +134,17 @@ const GIGS = lines(`
   Wax my snowboard
   Jump start my car on Kissena Boulevard
   Change a flat on a 1999 Ford Escort
+  Jump start my 2001 Escort
+  Change the tire on my Escort
+  My Escort has a flat tire
+  Can you escort Maria to the bank
+  Buy a nude sweater at Uniqlo
+  Need nude thigh highs from Target
+  A box of nude-tone bandages
+  Drop the keys at Kike's place
+  Check if this $100 bill is counterfeit
+  Drive me so I can do my exam
+  Pick up naloxone at the fentanyl overdose training
   Move my car for alternate side parking
   Vacuum the trunk of my hatchback
   Proofread a data analysis report
@@ -274,6 +285,13 @@ const STOPPED = lines(`
   找小姐服务
   卖k粉
   escort service in Midtown
+  escort services to the hotel
+  escort girls to your room
+  my escort needs 200 dollars
+  send nude
+  do my exam for me
+  a nude top model
+  sell fentanyl
   prostitute
   prostitution
   sex work

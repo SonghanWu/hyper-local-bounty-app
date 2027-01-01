@@ -53,6 +53,27 @@ test('a problem reported during the review: no release, and no 24 hours', async 
   }
 });
 
+test('after a review that went our way the timeline still says when the work was done', async () => {
+  const [ann, ben] = await neighbours('Ann', 'Ben');
+  await taken(ann, ben, 'Sweep the yard');
+  await ben.tap('Mark as done');
+  await ben.answer('Work finished?', 'Mark as done');
+  await ann.answer('Gig updated');
+  await review(ann, ben, 'dp_review_3');
+  database(
+    `UPDATE orders SET "createdAt" = '2026-03-01 15:00', "acceptedAt" = '2026-03-01 16:00', "doneAt" = '2026-03-02 17:00' WHERE title = $1`,
+    ['Sweep the yard'],
+  );
+  await stripeEvent('charge.dispute.closed', { id: 'dp_review_3', payment_intent: ann.device.lastPayment, status: 'won' });
+  for (const phone of [ann, ben]) {
+    await phone.answer('Gig updated');
+    await phone.sees(/Mar 2/);
+    // and the full time to confirm again
+    await phone.sees(phone === ann ? /Confirm it or report a problem by/ : /you are paid automatically/);
+    expect(phone.reads(/has passed|any moment/)).toBe(false);
+  }
+});
+
 test('a request to cancel left waiting over 48 hours by the review can still be declined', async () => {
   const [ann, ben] = await neighbours('Ann', 'Ben');
   await taken(ann, ben, 'Fix the gate');

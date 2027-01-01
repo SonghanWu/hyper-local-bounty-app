@@ -187,6 +187,7 @@ describe('Deadlines', () => {
       await bank(order, 'charge.dispute.created');
     }
     passes(30 * 24);
+    const before = await h.order(order.id);
     const push = jest.spyOn(h.get(NotificationsService), 'sendToUser');
     await bank(order, 'charge.dispute.closed', 'won');
     const told = push.mock.calls.map(([, , body]) => body);
@@ -200,6 +201,9 @@ describe('Deadlines', () => {
     expect({ asked: judge.mock.calls.length, moved: moved(order) }).toEqual({ asked: 0, moved: 0 });
     passes(2);
     await h.orders.settleDisputes();
+    // Who settles it reads when it really happened, not when the time to explain started again
+    const { doneAt, disputedAt, cancelRequestedAt, cancelDeclinedAt } = before;
+    expect(judge.mock.calls[0][0]).toMatchObject({ doneAt, disputedAt, cancelRequestedAt, cancelDeclinedAt });
     judge.mockRestore();
     expect((await h.order(order.id)).status).toBe(OrderStatus.CANCELLED);
   });
