@@ -119,7 +119,7 @@ export default function MyOrdersScreen({ navigation }: Props) {
   /** What it is waiting for, if that is this person. The gig's page says by when. */
   const toDo = (order: Order) => {
     if (order.status !== 'ACCEPTED' || order.chargebackAt) return null;
-    if (order.disputedAt || order.cancelDeclinedAt) return 'In dispute: explain what happened in the chat';
+    if (order.disputedAt || order.cancelDeclinedAt) return 'In dispute: explain what happened';
     if (activeTab === 'helping') return order.cancelRequestedAt ? 'The requester wants to cancel: please answer' : null;
     return order.doneAt ? `${order.helper?.name} says it's done: please check` : null;
   };

@@ -89,7 +89,7 @@ function pageOf(gig: Gig, phone: Phone) {
 
 /** The line under it in My gigs: what it waits for from this person, or who the other one is. */
 function lineOf({ state, by, helper }: Gig, phone: Phone) {
-  if (state === 'disputed' || state === 'declined') return 'In dispute: explain what happened in the chat';
+  if (state === 'disputed' || state === 'declined') return 'In dispute: explain what happened';
   if (by !== phone) return state === 'asked' ? 'The requester wants to cancel: please answer' : `For ${nameOf(by)}`;
   if (state === 'done') return `${nameOf(helper!)} says it's done: please check`;
   return helper && state !== 'cancelled' ? `${nameOf(helper)} is your helper` : 'Posted';

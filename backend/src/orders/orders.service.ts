@@ -209,31 +209,32 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private async sweep(): Promise<void> {
     await Promise.all([
       this.oneAtATime('Order deadlines', async () => {
-        await this.expireCancelRequests();
-        await this.payUnansweredOrders();
-        await this.repayOwedHelpers();
-        await this.monthlyHelperPayouts();
-        await this.retryTeamMails();
-        await this.safetyService.mailUnsentReports();
+        await this.step('Cancel requests', () => this.expireCancelRequests());
+        await this.step('Unanswered work', () => this.payUnansweredOrders());
+        await this.step('Owed helpers', () => this.repayOwedHelpers());
+        await this.step('Monthly payouts', () => this.monthlyHelperPayouts());
+        await this.step('Team mails', () => this.retryTeamMails());
+        await this.step('Reports', () => this.safetyService.mailUnsentReports());
       }),
-      this.oneAtATime('Delayed mails', async () => {
-        await this.retryMails();
-      }),
-      this.oneAtATime('Push receipts', () => this.notificationsService.readReceipts()),
+      this.oneAtATime('Delayed mails', () => this.step('Mails', () => this.retryMails())),
+      this.oneAtATime('Push receipts', () => this.step('Push receipts', () => this.notificationsService.readReceipts())),
       // By itself, so that a slow model doesn't hold up anyone's money
       this.oneAtATime('Dispute review', async () => {
-        await this.settleDisputes();
-        await this.remindOfDisputes();
+        await this.step('Disputes', () => this.settleDisputes());
+        await this.step('Dispute reminders', () => this.remindOfDisputes());
       }),
     ]);
+  }
+
+  /** What keeps failing must not hold up what comes after it. */
+  private async step(name: string, work: () => Promise<void>): Promise<void> {
+    await work().catch((error) => this.logger.error(`${name} failed: ${error.message}`));
   }
 
   /** A payday can take longer than the time to the next run. */
   private async oneAtATime(name: string, work: () => Promise<void>): Promise<void> {
     if (this.running.has(name)) return;
-    const run = work()
-      .catch((error) => this.logger.error(`${name} failed: ${error.message}`))
-      .finally(() => this.running.delete(name));
+    const run = work().finally(() => this.running.delete(name));
     this.running.set(name, run);
     await run;
   }
@@ -694,6 +695,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   async findOrderForViewer(orderId: string, viewerId: string): Promise<Order> {
     const order = await this.ordersRepository.findOne({ where: { id: orderId }, relations: ['requester', 'helper'] });
     if (!order) throw new NotFoundException(NOT_AVAILABLE);
+    const isInDispute = order.status === OrderStatus.ACCEPTED && (order.disputedAt || order.cancelDeclinedAt);
+    if (isInDispute && [order.requesterId, order.helperId].includes(viewerId)) {
+      // Decides where the app asks them to explain. Without saying why
+      Object.assign(order, { isChatClosed: await this.isChatClosed(order) });
+    }
     if (order.requesterId === viewerId) {
       const earlierHelpers = await this.findEarlierHelpers(order);
       if (order.helperId) await this.noteShownHelper(order.id, order.helperId);

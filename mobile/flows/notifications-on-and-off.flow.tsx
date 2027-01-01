@@ -76,6 +76,8 @@ test('refused at first, allowed in Settings while the app is away: the next news
   const token = nan.device.pushToken!;
   nan.device.notificationsAllowed = false;
   await newcomer(nan, nan.device.location);
+  // In the same run of the app as the question
+  await nan.sees('Notifications are turned off. Allow them in Settings.');
   const hal = await helperAt(nan.device.location);
   const first = await paidGig(nan, 'Carry a sofa');
   const second = await paidGig(nan, 'Walk the dog');
@@ -87,6 +89,7 @@ test('refused at first, allowed in Settings while the app is away: the next news
   nan.device.notificationsAllowed = true;
   await nan.goTo('active');
   await pushSettles(token, ['Nan']);
+  await nan.doesNotSee('Notifications are turned off. Allow them in Settings.');
   await nan.goTo('background');
   await hal.call('post', `/orders/${second}/accept`);
   await until(() => pushedAbout(token, second).length > 0);

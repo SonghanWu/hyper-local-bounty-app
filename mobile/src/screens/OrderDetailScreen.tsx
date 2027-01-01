@@ -71,6 +71,8 @@ interface OrderDetail {
   };
   /** For the requester: who wrote to them and then dropped out, latest first. */
   earlierHelpers?: Array<{ id: string; name: string }>;
+  /** In a dispute: neither of them can write in the chat. */
+  isChatClosed?: boolean;
 }
 
 const RETRY_MS = 5000;
@@ -519,7 +521,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     : null;
 
   // A held gig is not judged until the bank is done
-  const afterBank = `PinGig settles this after ${isRequester ? 'your' : "the requester's"} bank has decided. You can explain what happened in the chat. Questions: team@pin-gig.com.`;
+  const explain = order.isChatClosed ? 'Email team@pin-gig.com what happened' : 'Explain what happened in the chat';
+  const afterBank = `PinGig settles this after ${isRequester ? 'your' : "the requester's"} bank has decided. ${explain}. Questions: team@pin-gig.com.`;
 
   // What this gig is waiting for, most urgent first
   const notices: Array<{ title: string; body: string; urgent?: boolean }> = [];
@@ -543,7 +546,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       title: 'Problem reported',
       body: order.chargebackAt
         ? afterBank
-        : `Payment is on hold. Explain what happened in the chat by ${hoursAfter(order.disputedAt, 24)}; PinGig then reviews both sides and decides. Questions: team@pin-gig.com.`,
+        : `Payment is on hold. ${explain} by ${hoursAfter(order.disputedAt, 24)}; PinGig then reviews both sides and decides. Questions: team@pin-gig.com.`,
       urgent: true,
     });
   }
@@ -566,7 +569,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       title: 'Cancellation declined',
       body: order.chargebackAt
         ? afterBank
-        : `Explain what happened in the chat by ${hoursAfter(order.cancelDeclinedAt, 24)}; PinGig then reviews both sides and decides. Questions: team@pin-gig.com.`,
+        : `${explain} by ${hoursAfter(order.cancelDeclinedAt, 24)}; PinGig then reviews both sides and decides. Questions: team@pin-gig.com.`,
     });
   }
   if (cancelPending) {
