@@ -2072,7 +2072,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         }
 
         // Suspending cancels what nobody has taken, so this one can't open again
-        if (await manager.existsBy(User, { id: order.requesterId, suspendedAt: Not(IsNull()) })) {
+        // Locked, so a suspension under way is waited for and one to come finds the gig open
+        const owner = await manager.findOne(User, {
+          where: { id: order.requesterId },
+          lock: { mode: 'for_no_key_update' },
+        });
+        if (owner.suspendedAt) {
           notify = await this.refundAndCancel(manager, order, order.requesterId);
           notify.payload.message = `Your helper dropped out of "${order.title}". It was cancelled and the reward refunded, as your account is suspended.`;
         } else {

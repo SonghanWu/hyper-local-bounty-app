@@ -535,9 +535,11 @@ export class Phone {
   }
 
   async pullToRefresh() {
-    const list = this.nodes().find((n) => n.props.refreshControl || isA(n, 'RCTScrollView'));
-    if (!list?.props.refreshControl) throw new Error(`${this.owner} can't pull to refresh here`);
-    list.props.refreshControl.props.onRefresh();
+    const control = () =>
+      this.nodes().find((n) => n.props.refreshControl || isA(n, 'RCTScrollView'))?.props.refreshControl;
+    // Not while the page still loads
+    await this.until(() => !!control(), 'to pull to refresh');
+    control().props.onRefresh();
     await this.settle();
   }
 
