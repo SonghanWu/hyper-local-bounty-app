@@ -4,6 +4,7 @@
  * about their money (a push, an email, or something the app shows), and the
  * team must get its mail, once.
  */
+import { Turnstile } from '../src/common/turnstile';
 import { readFileSync } from 'fs';
 import { join } from 'path';
 import * as ts from 'typescript';
@@ -254,6 +255,8 @@ async function recovers(happens: () => Promise<unknown>, { status, restarts }: {
   channel.push = channel.mail = 'up';
   waiting.filter((w) => w.lives).forEach((w) => w.arrive());
   waiting = waiting.filter((w) => !w.lives);
+  // A new process: what the dead one still waited for holds no place in this one
+  if (waiting.length) (h.orders as any).heldPlaces = new Turnstile(2);
   const stripeCalled = typeof status === 'number' || status === 'none';
   if (stripeCalled && (typeof status !== 'number' || status >= 300)) {
     await happens().catch(() => undefined);
