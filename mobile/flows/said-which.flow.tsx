@@ -189,6 +189,20 @@ test('a map pin has a name for a screen reader', async () => {
   await bo.tap('Map');
   await bo.until(() => bo.hasButton(PIN), 'for the pin');
   expect(bo.hasButton('Gig: Water the plants')).toBe(true);
+  // The pins of the map itself are read by their title, which also brings a bubble
+  const titles = () => bo.elements().filter((n) => PIN.test(n.props.accessibilityLabel ?? '')).map((n) => n.props.title);
+  expect(titles()).toEqual([undefined]);
+});
+
+test('with a screen reader on, the pins of the map itself have that name too', async () => {
+  const spot = somewhere();
+  const ann = await newcomer(phoneFor('Ann', server), spot);
+  const bo = await newcomer(phoneFor('Bo', server), spot);
+  await postGig(ann, 'Walk the dog');
+  const isOn = jest.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(true);
+  await bo.tap('Map');
+  await bo.until(() => bo.elements().some((n) => n.props.title === 'Gig: Walk the dog'), 'for the named pin');
+  isOn.mockRestore();
 });
 
 /** The link called this is at least as high as a finger needs. */

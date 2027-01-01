@@ -9,7 +9,7 @@ import locationService, { isFromNow, turnOnLocation, UserLocation } from '../ser
 import api from '../services/api';
 import { formatDistance } from '../utils/format';
 import { distanceBetween } from '../utils/distance';
-import { Button, Choices, GigRow, Loading, useAnnounce } from '../components/ui';
+import { Button, Choices, GigRow, Loading, useAnnounce, useScreenReader } from '../components/ui';
 import { colors, fonts, radius } from '../theme';
 
 interface Props {
@@ -237,7 +237,8 @@ export default function MapScreen({ navigation }: Props) {
         setIsLoadingLocation(false);
       };
       tryAgain.current = () => {
-        setIsLoadingLocation(true);
+        // A map that is there stays, where they moved it to
+        if (!locationRef.current) setIsLoadingLocation(true);
         locate(true);
       };
       locate();
@@ -319,24 +320,30 @@ export default function MapScreen({ navigation }: Props) {
   );
 
   // Not again for every poll's spinner: each pin is a native view
+  const readsAloud = useScreenReader();
   const pins = useMemo(
     () =>
-      groupBySpot(nearbyOrders).map(({ spot, ids }) => (
-        <Marker
-          key={ids[0]}
-          coordinate={spot}
-          accessibilityLabel={
-            ids.length > 1 ? `${ids.length} gigs here` : `Gig: ${nearbyOrders.find(({ id }) => id === ids[0])?.title}`
-          }
-          pinColor={colors.gold}
-          onPress={() => {
-            // Looking at that one now, and Android moves the map to it
-            movedByHand.current = true;
-            setSelectedIds(ids);
-          }}
-        />
-      )),
-    [nearbyOrders],
+      groupBySpot(nearbyOrders).map(({ spot, ids }) => {
+        const name =
+          ids.length > 1 ? `${ids.length} gigs here` : `Gig: ${nearbyOrders.find(({ id }) => id === ids[0])?.title}`;
+        return (
+          <Marker
+            key={ids[0]}
+            coordinate={spot}
+            accessibilityLabel={name}
+            // react-native-maps keeps the label to itself: the map's own pin is only read out by its title.
+            // That also brings a bubble on a tap, so nobody else gets it
+            title={readsAloud ? name : undefined}
+            pinColor={colors.gold}
+            onPress={() => {
+              // Looking at that one now, and Android moves the map to it
+              movedByHand.current = true;
+              setSelectedIds(ids);
+            }}
+          />
+        );
+      }),
+    [nearbyOrders, readsAloud],
   );
 
   if (isLoadingLocation) {

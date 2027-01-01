@@ -205,3 +205,21 @@ test('iPhone: a map that never found them, and "Allow once" has run out: the but
   await ann.sees('0 gigs within 2 km');
   await ann.doesNotSee('Allow location');
 });
+
+test('iPhone: "Allow once" has run out with the map open: allowing it again keeps the map as they left it', async () => {
+  const ann = await newcomer(phoneFor('Ann', undefined, 'ios'), somewhere());
+  await ann.tap('Map');
+  await ann.sees('0 gigs within 2 km');
+  await ann.goTo('background');
+  Object.assign(ann.device, { locationAllowed: false, locationAsked: 'never' });
+  await ann.goTo('active');
+  const map = () => ann.elements().find((n) => n.props.testID === 'map');
+  await ann.until(() => ann.hasButton('Allow location'), 'for the button');
+  const before = map();
+  expect(before).toBeDefined();
+  await ann.tap('Allow location');
+  await ann.answer('Allow PinGig location?', 'Allow');
+  await ann.until(() => !ann.hasButton('Allow location'), 'for the location');
+  // A new one would start over at their own place, at the first zoom
+  expect(map() === before).toBe(true);
+});

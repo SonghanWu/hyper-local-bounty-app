@@ -308,9 +308,9 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
                         ? 'Practice account: no real money is charged or paid'
                         : (payoutNews ?? "Couldn't check your payout setup")}
                     </Text>
-                    {!!payouts?.review && isOnHold(payouts) && <Text style={styles.cardLabel}>{holdWords(payouts)[1]}</Text>}
+                    {!!payouts?.review && isOnHold(payouts) && <Text style={styles.cardNote}>{holdWords(payouts)[1]}</Text>}
                     {!!payouts?.payoutsEnabled && !payouts.demo && (
-                      <Text style={styles.cardLabel}>Sent to your bank on the 1st of each month, once you have $25 or more.</Text>
+                      <Text style={styles.cardNote}>Sent to your bank on the 1st of each month, once you have $25 or more.</Text>
                     )}
                     {!payouts?.demo && (
                       <Button
@@ -420,6 +420,7 @@ const styles = StyleSheet.create({
     borderRadius: radius.sheet,
   },
   cardLabel: { ...type.small, color: '#C3D5E4' },
+  cardNote: { ...type.small, color: '#C3D5E4', marginBottom: 18 },
   cardStatus: { ...type.heading, fontSize: 22, lineHeight: 28, color: colors.white, marginTop: 2, marginBottom: 18 },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
   // 44 points to tap without a higher line: a hitSlop ends where the line does

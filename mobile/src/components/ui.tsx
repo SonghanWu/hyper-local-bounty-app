@@ -71,7 +71,7 @@ export function Button({
       ) : (
         <>
           {icon && <Ionicons name={icon} size={20} color={text} />}
-          <Text style={[type.strong, { color: text }]}>{label}</Text>
+          <Text style={[type.strong, styles.buttonText, { color: text }]}>{label}</Text>
         </>
       )}
     </Pressable>
@@ -149,6 +149,17 @@ export function useAnnounce(message: string | false | null | undefined) {
   useEffect(() => {
     if (message && Platform.OS === 'ios') AccessibilityInfo.announceForAccessibility(message);
   }, [message]);
+}
+
+/** VoiceOver or TalkBack is on. */
+export function useScreenReader(): boolean {
+  const [isOn, setIsOn] = useState(false);
+  useEffect(() => {
+    AccessibilityInfo.isScreenReaderEnabled().then(setIsOn, () => undefined);
+    const changes = AccessibilityInfo.addEventListener('screenReaderChanged', setIsOn);
+    return () => changes.remove();
+  }, []);
+  return isOn;
 }
 
 /** The keyboard's return key leads to the next field. */
@@ -339,6 +350,8 @@ export function GigRow({
   showStatus?: boolean;
   confirming?: boolean;
 }) {
+  // Two lines of large text end before the time or the name does
+  const isLarge = useLargeText();
   return (
     <Pressable
       accessibilityRole="button"
@@ -355,7 +368,7 @@ export function GigRow({
             {gig.description}
           </Text>
         )}
-        <Text style={[type.small, styles.rowMeta]} numberOfLines={isToDo ? undefined : 2}>
+        <Text style={[type.small, styles.rowMeta]} numberOfLines={isToDo || isLarge ? undefined : 2}>
           {meta}
         </Text>
         {showStatus && <StatusPill status={gig.status} paymentStatus={gig.paymentStatus} confirming={confirming} />}
@@ -376,6 +389,8 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: 8,
   },
+  // On two lines with large text or a long name, and then beside the icon
+  buttonText: { flexShrink: 1, textAlign: 'center' },
   buttonLink: { minHeight: 44, paddingVertical: 8 },
   pressed: { opacity: 0.8 },
   disabled: { opacity: 0.45 },
