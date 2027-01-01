@@ -210,6 +210,16 @@ describe('limits', () => {
     expect(h.mails.filter((m) => m.to === owner.email)).toHaveLength(1);
   });
 
+  it('says so when an id comes again with other words: the gig is still the first one', async () => {
+    const { key } = await connect(await h.user('Owner'));
+    const id = randomUUID();
+    expect((await draft(key, { id })).body.gig.note).toBeUndefined();
+    expect((await draft(key, { id })).body.gig.note).toBeUndefined();
+    const { body } = await draft(key, { id, title: 'Something else entirely' });
+    expect(body.gig).toMatchObject({ id, note: expect.stringContaining('choose a new request_id') });
+    expect(body.gig.title).not.toBe('Something else entirely');
+  });
+
   it('keeps to the reward the owner allowed', async () => {
     const { key } = await connect(await h.user('Owner'), { maxRewardUsd: 50 });
     expect((await draft(key, { rewardAmount: 50.01 })).status).toBe(400);
