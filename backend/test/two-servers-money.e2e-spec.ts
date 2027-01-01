@@ -7,7 +7,6 @@
  * Interleavings are forced, not slept for: the test holds the gig's row lock
  * while both servers queue for it, or holds a Stripe call of one server.
  */
-import { Turnstile } from '../src/common/turnstile';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { CancelAnswer } from '../src/orders/orders.service';
 import { UsersService } from '../src/users/users.service';
