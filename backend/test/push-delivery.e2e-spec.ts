@@ -475,7 +475,9 @@ describe('The right person, once', () => {
   it('a dispute settled twice at the same moment tells each person once and pays once', async () => {
     const [ann, ben] = [await person('Ann'), await person('Ben')];
     const order = await h.disputedOrder(ann, ben);
-    await must(() => delivered.length === 3).catch((e) => { throw new Error(`LEN ${JSON.stringify(delivered)} REQ ${requests.length}`); }); // accepted, done, disputed
+    await until(() => delivered.length === 3);
+    // Accepted, done, disputed
+    expect(delivered.map((p) => [p.to === phone(ann), p.body])).toHaveLength(3);
     delivered = [];
     const results = await Promise.allSettled([
       h.orders.resolveDispute(order.id, 'payout'),

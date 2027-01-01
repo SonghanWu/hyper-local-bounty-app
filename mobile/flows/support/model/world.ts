@@ -98,6 +98,9 @@ export function watchClocks(world: World, hidden: Map<string, Hidden>) {
 export const blocked = (w: World, a: Name, b: Name) => w.blocks.includes(`${a}>${b}`) || w.blocks.includes(`${b}>${a}`);
 export const openTo = (w: World, who: Name) =>
   w.gigs.filter((g) => g.status === 'PENDING' && g.money === 'PAID' && g.by !== who && !blocked(w, who, g.by));
+/** Five to do at a time, and the server refuses the sixth. */
+export const canTakeMore = (w: World, who: Name) =>
+  w.gigs.filter((g) => g.helper === who && g.status === 'ACCEPTED' && !g.done && !g.declined).length < 5;
 export const cancelPending = (g: Gig) => g.status === 'ACCEPTED' && g.asked && !g.declined;
 
 export const price = (amount: number) => `$${Number.isInteger(amount) ? amount : amount.toFixed(2)}`;

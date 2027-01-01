@@ -246,6 +246,8 @@ class Walk {
       BEGIN
         IF OLD."disputedAt" IS NULL THEN NEW."disputedAt" := NEW."disputedAt" + interval '24 hours'; END IF;
         IF OLD."cancelDeclinedAt" IS NULL THEN NEW."cancelDeclinedAt" := NEW."cancelDeclinedAt" + interval '24 hours'; END IF;
+        -- They cancel more in these few minutes than the server allows in a day
+        NEW."paidCancelAt" := NULL;
         RETURN NEW;
       END $$ LANGUAGE plpgsql`);
     database(`CREATE OR REPLACE TRIGGER anything_judge_waits BEFORE UPDATE ON orders
