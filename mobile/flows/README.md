@@ -158,3 +158,4 @@ touch areas and native crashes still need a look on a device.
 | `by-ear-all-the-way` | What changes while someone is elsewhere on the page (a chat message, the gig count on the map, the payout state) is announced; names are not cut at large text; notices and history steps are read in one piece |
 | `two-phones-one-away` | One account on two phones, one without signal: missed messages read out, unsent words after the gig moved on, old buttons, a lost answer, a changed password |
 | `changed-while-waiting` | A gig edit whose answers are slow: saved and left before the page reloaded, then changed on another phone; the form closed while saving |
+| `years-behind-them` | Hundreds of payments, gigs and 1,500 messages: only rows near the screen are drawn, the oldest still open, an old gig waiting for an answer says so, sixty gigs at one pin |

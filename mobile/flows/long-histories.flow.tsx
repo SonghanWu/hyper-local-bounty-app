@@ -53,12 +53,11 @@ test('a helper with 26 finished gigs: every one is listed, and the wallet matche
   await hal.tap('Wallet');
   await hal.sees('Earned: Errand 26');
   for (let i = 0; i < 4; i++) await hal.pullToRefresh();
-  await hal.sees('Earned: Errand 1');
-  expect(rows(hal, /^Earned: /)).toEqual(newestFirst.map((title) => `Earned: ${title}`));
-  expect(rows(hal, /^\+\$/)).toEqual([...sent].reverse().map((amount) => `+${amount}`));
+  expect(await hal.readThrough(/^Earned: /)).toEqual(newestFirst.map((title) => `Earned: ${title}`));
+  expect(await hal.readThrough(/^\+\$/)).toEqual([...sent].reverse().map((amount) => `+${amount}`));
   await ann.tap('Wallet');
   await ann.sees('Paid: Errand 26');
-  expect(rows(ann, /^−\$/)).toEqual(gigs.map((gig) => `−$${gig.reward.toFixed(2)}`).reverse());
+  expect(await ann.readThrough(/^−\$/)).toEqual(gigs.map((gig) => `−$${gig.reward.toFixed(2)}`).reverse());
 
   // An old payment opens its gig, which promised the same amount
   for (const i of [1, 12]) {
