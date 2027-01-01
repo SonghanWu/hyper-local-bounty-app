@@ -119,6 +119,23 @@ describe('Things happen while the judge is thinking', () => {
     expect(h.transfersFor(order)).toHaveLength(1);
   });
 
+  it('a chargeback opens after the ruling, which could not be paid out: the judge looks again at what was said since', async () => {
+    const order = await h.disputedOrder(requester, helper);
+    judge.mockResolvedValueOnce(ruling('payout'));
+    jest.spyOn(h.stripe, 'createTransfer').mockRejectedValueOnce(stripeError('StripeAPIError'));
+    await h.orders.settleDisputes();
+    const bank = (type: string, extra = {}) =>
+      h.webhook(type, { id: 'dp_since', payment_intent: order.paymentIntentId, ...extra });
+    await bank('charge.dispute.created');
+    await h.say(await h.order(order.id), helper, 'I never went there, sorry.');
+    await bank('charge.dispute.closed', { status: 'won' });
+    judge.mockResolvedValueOnce(ruling('refund'));
+    await h.orders.settleDisputes();
+    expect(judge.mock.calls.at(-1)![0].messages.at(-1)!.text).toBe('I never went there, sorry.');
+    expect((await h.order(order.id)).paymentStatus).toBe(OrderPaymentStatus.REFUNDED);
+    expect(h.transfersFor(order)).toEqual([]);
+  });
+
   it('Stripe refuses the ruled payment: the dispute stays open and is paid on a later sweep', async () => {
     const order = await h.disputedOrder(requester, helper);
     judge.mockResolvedValue(ruling('payout'));

@@ -189,6 +189,24 @@ describe('an account is suspended while its app is open', () => {
     await toldWhy(ben.phone, ben.email);
   });
 
+  test('the owner of a gig under way: the helper hears that nobody reads the chat, finishes alone and is paid', async () => {
+    const { ann, ben, id } = await underWay('Water the garden');
+    await ben.phone.tap('Chat with Ann');
+    await moderate('suspend', ann.id);
+    const { message } = await ben.phone.answer('Gig updated');
+    expect(message).toContain("Ann can't use PinGig right now");
+    await thrownOut(ann.phone);
+
+    await ben.phone.type('Type a message', 'I am at the gate');
+    await ben.phone.tap('send');
+    expect((await ben.phone.answer('Message not sent')).message).toContain('would not see this message');
+    await ben.phone.goBack();
+    await ben.phone.tap('Mark as done');
+    await ben.phone.answer('Work finished?', 'Mark as done');
+    await ben.phone.sees(/paid automatically|automatically/i);
+    expect(money(id)).toEqual({ status: 'ACCEPTED', payment: 'PAID' });
+  });
+
   test('typing a message: it is not sent', async () => {
     const { ben, id } = await underWay('Water the plants');
     await ben.phone.tap('Chat with Ann');

@@ -147,6 +147,33 @@ describe('Suspending an account', () => {
     expect(mailed(ann).join()).not.toContain('Open the PinGig app');
   });
 
+  it('tells whoever is on the way to them that nobody reads the messages, once, and how it goes on', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    const done = await h.acceptedOrder(ann, ben);
+    await h.orders.markDone(done.id, ben.id);
+    await settle();
+    await clear();
+    await moderate('suspend', ann.id);
+    await moderate('suspend', ann.id);
+    await settle();
+    expect(mailed(ben)).toEqual([expect.stringMatching(/Ann can't use PinGig right now.*"Carry boxes".*mark it done.*drop out/s)]);
+    expect(mailed(ben)[0]).not.toMatch(/suspend/i);
+    await expect(h.get(ChatService).saveMessage(order.id, ben.id, 'I am at the door')).rejects.toThrow(/can't use PinGig right now/);
+    // Both ways out that it names are open
+    await h.orders.markDone(order.id, ben.id);
+    await moderate('unsuspend', ann.id);
+    await h.get(ChatService).saveMessage(order.id, ben.id, 'Good to have you back');
+    const other = await h.acceptedOrder(ann, ben);
+    await settle();
+    await clear();
+    await moderate('suspend', ann.id);
+    await settle();
+    expect(mailed(ben)).toHaveLength(1);
+    await h.orders.cancelOrder(other.id, ben.id);
+    await settle();
+    await isRefunded(other);
+  });
+
   it('says what could not be cancelled, and finishes when run again', async () => {
     const order = await h.paidOrder(ann);
     const refuse = jest.spyOn(h.stripe, 'refundPaymentIntent').mockRejectedValue(stripeError('StripeInvalidRequestError', 'Not now'));

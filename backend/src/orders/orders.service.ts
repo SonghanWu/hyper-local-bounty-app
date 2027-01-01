@@ -2283,7 +2283,36 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         else failed.push(`${id}: ${error.message}`);
       }
     }
+    for (const { id, requesterId } of taken) {
+      if (requesterId !== userId) continue;
+      await this.tellOwnerIsAway(id).catch((error) => failed.push(`${id}: ${error.message}`));
+    }
     return { removed, reopened, failed, taken };
+  }
+
+  /** The helper writes to someone who can't read it, and may be on their way to a closed door. */
+  private async tellOwnerIsAway(orderId: string): Promise<void> {
+    let update: OrderUpdate | null = null;
+    await surely(this.dataSource, async (manager) => {
+      update = null;
+      const order = await this.lockOrder(manager, orderId);
+      // Otherwise it ends by itself, and there is nothing for the helper to do
+      if (order.status !== OrderStatus.ACCEPTED || order.doneAt || order.disputedAt || order.cancelRequestedAt) return;
+      const owner = await manager.findOneByOrFail(User, { id: order.requesterId });
+      // The command may be run again. Allowed back and suspended anew is new
+      if (!owner.suspendedAt || !(await this.noteOnce(manager, `away ${orderId} ${order.helperId} ${owner.suspendedAt.getTime()}`))) return;
+      update = {
+        to: order.helperId,
+        payload: {
+          orderId,
+          title: order.title,
+          status: 'ACCEPTED',
+          message: `${owner.name} can't use PinGig right now and won't see your messages about "${order.title}". If you can do it without them, mark it done and you get paid. If not, you can drop out.`,
+        },
+      };
+      await this.holdUpdateMail(manager, update);
+    });
+    await this.notifyOrderUpdate(update);
   }
 
   /**

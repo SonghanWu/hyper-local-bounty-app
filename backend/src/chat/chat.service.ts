@@ -113,6 +113,9 @@ export class ChatService {
         if (reader.deletedAt) {
           throw new BadRequestException("They deleted their account, so they can't get messages any more.");
         }
+        if (reader.suspendedAt) {
+          throw new BadRequestException("They can't use PinGig right now, so they would not see this message.");
+        }
         // An id of null would be written as such
         const created = tx.create(ChatMessage, { id: id ?? undefined, orderId, senderId, message });
         // Not save(), which would overwrite a message that has this id
