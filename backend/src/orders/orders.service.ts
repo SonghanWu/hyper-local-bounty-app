@@ -27,6 +27,7 @@ import {
 import { NotificationsService } from '../notifications/notifications.service';
 import { ModerationService } from '../moderation/moderation.service';
 import { MAX_SHIFT_METERS, PUBLIC_SPOT_SQL, publicSpot } from './public-spot';
+import { CHAT_WAS_SHUT } from '../safety/chat-was-shut';
 import { SafetyService, BLOCKED_USER_IDS_SQL } from '../safety/safety.service';
 import { UsersService } from '../users/users.service';
 import { RedisService } from '../redis/redis.service';
@@ -329,13 +330,15 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     if (!order.aiRuling) await this.ordersRepository.update({ id: order.id, chargebackAt: IsNull() }, { aiRuling: ruling });
     if (await this.isSettled(order.id)) return;
     // The chat is closed to both then, and the judge doesn't see what they emailed instead
-    const silenced = await this.isChatClosed(order);
+    const silenced =
+      (await this.isChatClosed(order)) ||
+      (await this.dataSource.query('SELECT 1 FROM team_notices WHERE key = $1', [`${CHAT_WAS_SHUT}${order.id}`])).length > 0;
     const confident =
       ruling.decision !== 'needs_human' && ruling.confidence >= AI_DISPUTE_MIN_CONFIDENCE && !silenced;
     this.logger.warn(
       `AI_DISPUTE order=${order.id} decision=${ruling.decision} confidence=${ruling.confidence} applied=${confident}`,
     );
-    const summary = `Order: ${order.id} ("${order.title}", $${order.rewardAmount})\n${await this.people(order)}\n\nDecision: ${ruling.decision} (confidence ${ruling.confidence})\nReason: ${ruling.reason}${silenced ? '\nNot applied: one is suspended or blocked the other, so the chat is closed and their side may be in an email to the team. Read that first.' : ''}`;
+    const summary = `Order: ${order.id} ("${order.title}", $${order.rewardAmount})\n${await this.people(order)}\n\nDecision: ${ruling.decision} (confidence ${ruling.confidence})\nReason: ${ruling.reason}${silenced ? '\nNot applied: one is or was suspended or blocked by the other, so the chat was closed and their side may be in an email to the team. Read that first.' : ''}`;
     if (!confident) {
       // Nobody else hears of it: if this fails, the next sweep tries again
       await this.tellTeam(
@@ -1066,7 +1069,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       if (order.status !== OrderStatus.ACCEPTED || !order.doneAt || order.disputedAt) {
         throw new BadRequestException('There is no finished work waiting for your answer');
       }
-      if (this.doneExpired(order)) {
+      // Nobody is paid while the bank decides, and the hours start over after it
+      if (!order.chargebackAt && this.doneExpired(order)) {
         throw new BadRequestException(
           'The 72 hours to report a problem are over. Contact team@pin-gig.com if you still need help.',
         );
@@ -2318,7 +2322,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           orderId,
           title: order.title,
           status: 'ACCEPTED',
-          message: `${owner.name} can't use PinGig right now and won't see your messages about "${order.title}". If you can do it without them, mark it done and you get paid. If not, you can drop out.`,
+          message: `${owner.name} can't use PinGig right now and won't see your messages about "${order.title}". ${
+            order.chargebackAt
+              ? 'Their bank is still reviewing the payment, so please wait with the work, or drop out.'
+              : 'If you can do it without them, mark it done and you get paid. If not, you can drop out.'
+          }`,
         },
       };
       await this.holdUpdateMail(manager, update);
