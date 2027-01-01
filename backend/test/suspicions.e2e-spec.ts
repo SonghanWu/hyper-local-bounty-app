@@ -235,16 +235,19 @@ describe('4. Ways out of an accepted gig when Stripe refuses to pay the helper',
         helperOnly: ['working, bank reviewing', 'done, bank reviewing'],
       });
 
-      // Finished work, unpayable: once 72 h are over only the helper, or a refund by hand in Stripe, ends it
-      const id = await make('done', false);
-      await later(id);
-      for (const way of ['requester confirms', 'requester cancels, then time', 'script refund', 'script payout']) {
-        await WAYS[way](id).catch(() => undefined);
+      // Finished work, unpayable: once 72 h are over only the helper, the team, or a refund by hand in Stripe ends it
+      for (const byHand of [true, false]) {
+        const id = await make('done', false);
+        await later(id);
+        for (const way of ['requester confirms', 'requester cancels, then time', 'script payout']) {
+          await WAYS[way](id).catch(() => undefined);
+        }
+        const order = await h.order(id);
+        expect(order.status).toBe(OrderStatus.ACCEPTED);
+        if (byHand) await h.webhook('charge.refunded', { payment_intent: order.paymentIntentId, refunded: true });
+        else await WAYS['script refund'](id);
+        expect((await h.order(id)).status).toBe(OrderStatus.CANCELLED);
       }
-      expect((await h.order(id)).status).toBe(OrderStatus.ACCEPTED);
-      const order = await h.order(id);
-      await h.webhook('charge.refunded', { payment_intent: order.paymentIntentId, refunded: true });
-      expect((await h.order(id)).status).toBe(OrderStatus.CANCELLED);
 
       // The bank's answer releases the held ones
       const held = await make('reported', true);
