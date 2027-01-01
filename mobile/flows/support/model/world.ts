@@ -182,7 +182,7 @@ export function walletOf(w: World, who: Name): string[] {
       if (g.helper === who) {
         if (g.money !== 'PAID_OUT') return [];
         const share = net(g.reward).toFixed(2);
-        const back = g.takenBack ? [`Taken back by the requester's bank: ${g.title} −$${share}`] : [];
+        const back = g.takenBack ? [`${g.onHold ? 'On hold while the bank reviews it' : "Taken back by the requester's bank"}: ${g.title} −$${share}`] : [];
         return [`Earned: ${g.title} +$${share}`, ...back];
       }
       if (g.by !== who || !['PAID', 'PAID_OUT', 'REFUNDED'].includes(g.money)) return [];

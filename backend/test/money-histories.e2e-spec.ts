@@ -644,9 +644,14 @@ describe('Found by the histories', () => {
 
     expect(await gig.dispute('won')).toBe(200);
     expect(gig.held()).toBe(0);
+    for (let i = 0; i < 50 && !told(gig.helper).includes('will return'); i++) await new Promise((r) => setTimeout(r, 100));
+    expect(told(gig.helper)).toContain('The bank decided for us: PinGig will return your payment for');
+    expect(told(gig.helper)).not.toContain('is back in your balance');
     stripe.platformAvailable = balance;
     await h.orders.repayOwedHelpers();
     expect(gig.held()).toBe(1700);
+    for (let i = 0; i < 50 && !told(gig.helper).includes('is back in'); i++) await new Promise((r) => setTimeout(r, 100));
+    expect(told(gig.helper)).toContain('is back in your balance');
   });
 });
 

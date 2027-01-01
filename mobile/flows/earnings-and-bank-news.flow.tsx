@@ -36,7 +36,7 @@ async function wallet(phone: Phone, someLine: string) {
   const rows: Array<[string, number]> = [];
   let title = '';
   for (const line of phone.lines()) {
-    if (/^(Paid|Refunded|Earned|Taken)\b/.test(line)) title = line;
+    if (/^(Paid|Refunded|Earned|Taken|On hold)\b/.test(line)) title = line;
     const amount = line.match(/^([+−])\$(\d+)\.(\d\d)$/);
     if (amount) rows.push([title, (amount[1] === '+' ? 1 : -1) * (Number(amount[2]) * 100 + Number(amount[3]))]);
   }
@@ -284,9 +284,9 @@ test('chargebacks after the work was paid: one lost, one won, one still open, in
 
   const rows = await wallet(ben, 'Earned: Lost one');
   expect(total(rows)).toBe(3863);
-  expect(rows.filter(([line]) => line.startsWith('Taken')).map(([line]) => line).sort()).toEqual([
+  expect(rows.filter(([line]) => /^(Taken|On hold)/.test(line)).map(([line]) => line).sort()).toEqual([
+    'On hold while the bank reviews it: Open one',
     "Taken back by the requester's bank: Lost one",
-    "Taken back by the requester's bank: Open one",
   ]);
   const annRows = await wallet(ann, 'Refunded: Lost one');
   expect(total(annRows)).toBe(-(4545 + 1234));

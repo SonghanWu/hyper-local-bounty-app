@@ -72,7 +72,8 @@ function paymentsFromOrders(orders: any[], userId: string, feePercentage: number
                 fromUserId: userId,
                 toUserId: null,
                 amount,
-                description: `Taken back by the requester's bank: ${o.title}`,
+                // Until the bank has decided it may well come back
+                description: `${o.chargebackAt ? 'On hold while the bank reviews it' : "Taken back by the requester's bank"}: ${o.title}`,
                 createdAt: o.updatedAt,
               },
             ]

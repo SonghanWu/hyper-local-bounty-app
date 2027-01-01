@@ -48,7 +48,7 @@ export class SafetyService {
         'A report must reference a user, an order or a message',
       );
     }
-    if (dto.reportedUserId === reporterId) {
+    if (dto.reportedUserId?.toLowerCase() === reporterId) {
       throw new BadRequestException('You cannot report yourself');
     }
 
@@ -166,7 +166,7 @@ export class SafetyService {
   }
 
   async blockUser(blockerId: string, blockedId: string): Promise<void> {
-    if (blockerId === blockedId) {
+    if (blockerId === blockedId.toLowerCase()) {
       throw new BadRequestException('You cannot block yourself');
     }
     const target = await this.dataSource

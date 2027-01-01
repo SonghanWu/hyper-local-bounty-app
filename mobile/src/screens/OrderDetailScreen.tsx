@@ -54,6 +54,8 @@ interface OrderDetail {
   cancelDeclinedAt?: string | null;
   doneAt?: string | null;
   disputedAt?: string | null;
+  /** When these happened at first, if the time to answer started again after a bank review */
+  happenedAt?: Partial<Record<'doneAt' | 'cancelRequestedAt' | 'disputedAt' | 'cancelDeclinedAt', string>> | null;
   /** PinGig took it down */
   removedAt?: string | null;
   chargebackAt?: string | null;
@@ -709,10 +711,10 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const timeline = [
     { label: 'Posted', at: order.createdAt },
     { label: 'Accepted', at: order.acceptedAt },
-    { label: 'Asked to cancel', at: order.cancelRequestedAt },
-    { label: 'Declined to cancel', at: order.cancelDeclinedAt },
-    { label: 'Marked as done', at: order.doneAt },
-    { label: 'Reported a problem', at: order.disputedAt },
+    { label: 'Asked to cancel', at: order.happenedAt?.cancelRequestedAt ?? order.cancelRequestedAt },
+    { label: 'Declined to cancel', at: order.happenedAt?.cancelDeclinedAt ?? order.cancelDeclinedAt },
+    { label: 'Marked as done', at: order.happenedAt?.doneAt ?? order.doneAt },
+    { label: 'Reported a problem', at: order.happenedAt?.disputedAt ?? order.disputedAt },
     { label: paidBySilence ? 'Completed automatically' : 'Completed', at: order.completedAt },
   ]
     .filter((step) => !!step.at)

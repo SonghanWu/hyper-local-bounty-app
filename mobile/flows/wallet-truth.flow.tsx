@@ -17,7 +17,7 @@ async function wallet(phone: Phone, lastLine: string) {
   const found: Record<string, number> = {};
   let title = '';
   for (const line of phone.lines()) {
-    if (/^(Paid|Refunded|Earned|Taken|Returned)\b/.test(line)) title = line;
+    if (/^(Paid|Refunded|Earned|Taken|On hold|Returned)\b/.test(line)) title = line;
     const amount = line.match(/^([+−])\$(\d+)\.(\d\d)$/);
     if (amount && title) found[title] = (amount[1] === '+' ? 1 : -1) * (Number(amount[2]) * 100 + Number(amount[3]));
   }
@@ -164,7 +164,7 @@ test('chargebacks opened, won and lost: the helper reads what was taken back and
   const rows = await wallet(ben, 'Earned: Won case');
   expect(rows).toEqual({
     'Earned: Open case': 1062,
-    "Taken back by the requester's bank: Open case": -1062,
+    'On hold while the bank reviews it: Open case': -1062,
     'Earned: Won case': 2830,
     'Earned: Lost case': 858,
     "Taken back by the requester's bank: Lost case": -858,

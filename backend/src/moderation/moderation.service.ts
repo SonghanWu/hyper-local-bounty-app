@@ -87,13 +87,20 @@ const HARMLESS_PHRASES = [
   /\bescort\s+(?:mom|mum|dad|grandma|grandpa|granny|(?:mrs?|ms|dr)\b\.?\s+[a-z]+|(?:an?\s+)?(?:senior|student|tourist)s?)\b/,
   /\bcounterfeit[\s-]+(?:proof|resistant)\b/,
   /\b(?:walking|safety|security|police|campus)\s+escorts?\b/,
+  /\bescort\s+(?!services?\b|girls?\b|needed\b|wanted\b|available\b)[a-z]+\s+(?:to|from)\s+(?:the|my|his|her|their|school|work|church|class)\b/,
+  // The car
+  /\b(?:(?:19|20)\d\d|'\d\d)\s+escort\b|\b(?:tires?|tyres?|brakes?|battery|oil|engine|wipers?|windshield|headlights?|bumper)\s+(?:on|in|of|for)\s+(?:the|my|an?|our)\s+escort\b/,
+  /\b(?:my|our)\s+escort\s+(?:has\s+a\s+(?:flat|dead)|won'?t\s+start|broke\s+down|needs\s+(?:an?\s+)?(?:jump|tow|oil|new\s+tires?))\b/,
   // Handed out free by campus health
-  /\bfentanyl\s+(?:test(?:ing)?\s+)strips?\b/,
+  /\bfentanyl\s+(?:(?:test(?:ing)?\s+)strips?|overdose)\b/,
+  // At his place, no insult
+  /\bkike's\s+(?:place|house|apartment|apt|shop|store|restaurant|deli|garage|dorm)\b/,
+  /\b(?:so|while|when|before|after|until)\s+i\s+(?:can\s+)?do\s+my\s+exams?\b(?!\s+for\s+me)/,
   // Coursework
   /\b(?:essays?|papers?|thesis|dissertation|article|lecture|seminar)\s+(?:on|about)\s+(?:[\w']+\s+){0,4}(?:cocaine|heroin|fentanyl|counterfeit|prostitution|sex\s+work|porn|meth|ecstasy|lsd|mdma)\b/,
-  /\b(?:if|whether)\s+(?:[\w']+\s+){1,5}counterfeit\b/,
+  /\b(?:if|whether)\s+(?:[\w'$.]+\s+){1,5}counterfeit\b/,
   // A colour
-  /\bnude[\s-]+(?:pink|lip|gloss|bra|pantyhose|stockings|foundation|blush|eyeshadow|dress|slip|bodysuit|colou?r(?:ed)?|shade|beige|heels|pumps|lipstick|tights|sandals|shoes|nail\s+polish)\b/,
+  /\bnude[\s-]+(?:pink|lip|gloss|bra|pantyhose|stockings|foundation|blush|eyeshadow|dress|slip|bodysuit|colou?r(?:ed)?|shade|beige|heels|pumps|lipstick|tights|sandals|shoes|nail\s+polish|ton(?:e|ed)|sweater|cardigan|blouse|t-?shirt|top(?!\s+models?)|tank\s+top|cami(?:sole)?|leggings|socks|thigh[\s-]+highs|skirt|bralette|underwear|bandages?|concealer|eyeliner|boots|flats|purse|handbag)\b/,
   // Tools, not weapons
   /\b(?:glue|nail|staple|squirt|spray|paint|massage|heat|caulk(?:ing)?|grease|water|nerf|price|label|tape|soldering)[\s-]+gun\s+for\s+sale\b/,
   /\bcounterfeit[\s-]+(?:bill\s+|money\s+)?(?:detector|detection)\b/,

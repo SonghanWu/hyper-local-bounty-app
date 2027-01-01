@@ -355,16 +355,18 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       .andWhere('m.createdAt >= :since', { since: order.acceptedAt ?? new Date(0) })
       .orderBy('m.createdAt', 'ASC')
       .getMany();
+    const first = (what: keyof Order['happenedAt']) =>
+      order.happenedAt?.[what] ? new Date(order.happenedAt[what]) : order[what];
     const input: DisputeCase = {
       kind: order.disputedAt ? 'problem_reported' : 'cancel_declined',
       title: order.title,
       description: order.description ?? null,
       rewardUsd: Number(order.rewardAmount),
       acceptedAt: order.acceptedAt ?? null,
-      doneAt: order.doneAt,
-      disputedAt: order.disputedAt,
-      cancelRequestedAt: order.cancelRequestedAt,
-      cancelDeclinedAt: order.cancelDeclinedAt,
+      doneAt: first('doneAt'),
+      disputedAt: first('disputedAt'),
+      cancelRequestedAt: first('cancelRequestedAt'),
+      cancelDeclinedAt: first('cancelDeclinedAt'),
       messages: messages.map((m) => ({
         from: m.senderId === order.requesterId ? 'requester' : 'helper',
         at: m.createdAt,
@@ -924,6 +926,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       order.disputedAt = null;
       order.cancelRequestedAt = null;
       order.cancelDeclinedAt = null;
+      order.happenedAt = null;
       // Database time, so it compares correctly with chat_messages.createdAt
       order.acceptedAt = (() => 'CURRENT_TIMESTAMP') as any;
 
@@ -1533,12 +1536,16 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             const confirming = !!order.doneAt && !order.disputedAt;
             const cancelling = !!order.cancelRequestedAt && !order.cancelDeclinedAt;
             const inDispute = !!order.disputedAt || !!order.cancelDeclinedAt;
-            if (confirming) order.doneAt = new Date();
-            if (cancelling) order.cancelRequestedAt = new Date();
+            const startAgain = (what: keyof Order['happenedAt']) => {
+              order.happenedAt = { [what]: order[what].toISOString(), ...order.happenedAt };
+              order[what] = new Date();
+            };
+            if (confirming) startAgain('doneAt');
+            if (cancelling) startAgain('cancelRequestedAt');
             // Nobody was given an end to explain by while it was on hold. One that was reviewed waits for the team
             const explaining = inDispute && !order.aiReviewedAt;
-            if (explaining && order.disputedAt) order.disputedAt = new Date();
-            if (explaining && order.cancelDeclinedAt) order.cancelDeclinedAt = new Date();
+            if (explaining && order.disputedAt) startAgain('disputedAt');
+            if (explaining && order.cancelDeclinedAt) startAgain('cancelDeclinedAt');
             const dispute = explaining
               ? `${await this.howToExplain(manager, order)}. PinGig settles this gig after that.`
               : 'PinGig still has to settle this gig.';
@@ -1596,6 +1603,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
               if (!theirAccount && error.code !== 'balance_insufficient') throw error;
               // Stripe gives up after a few days, so the sweep takes it from here
               if (theirAccount) cannotRepay = error;
+              // They wait for it, and it is not their doing. They hear again once it is there
+              else tell(order.helperId, 'COMPLETED', `The bank decided for us: PinGig will return your payment for "${order.title}" to your balance as soon as it can.`);
               await this.claimNotice(manager, `repay ${order.id}`);
               mail = `The chargeback was closed in our favor, but ${theirAccount ? "the helper's Stripe account can't be sent money" : `PinGig's Stripe balance is too low to send the money`}, so they are not paid again yet. PinGig keeps trying and pays them as soon as it can: don't pay them by hand.`;
               break;
