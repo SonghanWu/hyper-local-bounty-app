@@ -5,57 +5,22 @@
  * the same as if nothing had failed.
  */
 import axios from 'axios';
-import { Client } from 'pg';
-import { NotificationsService } from '../src/notifications/notifications.service';
 import { CancelAnswer } from '../src/orders/orders.service';
-import { FakeStripeGateway } from '../src/payments/stripe-gateway';
 import { User } from '../src/users/user.entity';
-import { Harness, HOUR, stripeError } from './harness';
+import { arm, disarm, failEveryStep, install, nothingLocked, onlyTheNoteLost, quiet, sweeps, Trouble } from './fail-once';
+import { Harness, HOUR } from './harness';
 
 jest.setTimeout(120000);
 
-type Target = 'db' | 'stripe';
 let h: Harness;
-let armed: { target: Target; after: boolean; n: number; seen: number; hit: string } | null = null;
-
-const due = (target: Target, what: string) => {
-  if (!armed || armed.target !== target || ++armed.seen !== armed.n) return false;
-  armed.hit = what;
-  return true;
-};
-
-const realQuery = Client.prototype.query as any;
+let restore: () => void;
 
 beforeAll(async () => {
   h = await Harness.start();
-  jest.spyOn(h.get(NotificationsService), 'sendToUser').mockImplementation(async () => undefined as any);
-  (Client.prototype as any).query = function (this: any, ...args: any[]) {
-    const sql = typeof args[0] === 'string' ? args[0] : args[0]?.text;
-    const fails = typeof args[args.length - 1] !== 'function' && due('db', sql);
-    if (!fails) return realQuery.apply(this, args);
-    // Refused by the database: the transaction is aborted, as with any real error
-    if (!armed!.after) return realQuery.call(this, 'SELECT 1/0');
-    // Done, but the connection broke before the answer
-    return realQuery.apply(this, args).then(() => {
-      this.connection.stream.destroy();
-      throw new Error('Connection terminated unexpectedly');
-    });
-  };
-  const stripe = h.stripe as any;
-  for (const name of Object.getOwnPropertyNames(FakeStripeGateway.prototype)) {
-    if (['constructor', 'hear', 'once', 'constructWebhookEvent'].includes(name)) continue;
-    const real = stripe[name];
-    stripe[name] = (...args: any[]) => {
-      if (!due('stripe', name)) return real.apply(stripe, args);
-      const fail = () => {
-        throw stripeError('StripeConnectionError', 'Stripe did not answer');
-      };
-      return armed!.after ? Promise.resolve(real.apply(stripe, args)).then(fail) : Promise.resolve().then(fail);
-    };
-  }
+  restore = install(h);
 });
 afterAll(async () => {
-  (Client.prototype as any).query = realQuery;
+  restore();
   await h.stop();
 });
 
@@ -142,17 +107,6 @@ const operations: Record<string, Op> = {
   },
 };
 
-const sweeps = async () => {
-  // Mails held for later are due
-  await h.db.query(`UPDATE unsent_mails SET since = since - interval '1 hour'`);
-  await h.orders.settleDisputes();
-  await h.orders.expireCancelRequests();
-  await h.orders.payUnansweredOrders();
-  await h.orders.retryTeamMails();
-  await (h.orders as any).retryMails();
-};
-const quiet = () => new Promise((r) => setTimeout(r, 40));
-
 /** Everything that must not depend on the failure. */
 async function outcome(c: Ctx) {
   await quiet();
@@ -170,50 +124,25 @@ async function outcome(c: Ctx) {
   };
 }
 
-async function run(op: Op, trouble: { target: Target; after: boolean; n: number } | null) {
+async function run(op: Op, trouble: Trouble | null) {
   await h.db.query('TRUNCATE users, orders, monthly_payouts, team_notices, unsent_mails CASCADE');
   const c: Ctx = { ann: await h.user('Ann', false), ben: await h.user('Ben'), id: '' };
   await op.setup(c);
   await quiet();
   h.mails.length = 0;
-  armed = trouble && { ...trouble, seen: 0, hit: '' };
+  arm(trouble);
   const done = await op.act(c);
   await quiet();
-  const { hit = '' } = armed ?? {};
-  armed = null;
+  const hit = disarm();
   if (!done) await op.act(c);
-  await sweeps();
-  await sweeps();
+  await sweeps(h);
+  await sweeps(h);
   const result = await outcome(c);
-  // Sent, and then the note of it was lost: once more is better than never
-  if (/unsent_mails|unsentTeamMail|COMMIT/.test(hit)) result.mails = [...new Set(result.mails)];
-  // No lock or transaction is left behind
-  await h.db.query('SELECT id FROM orders WHERE id = $1 FOR UPDATE NOWAIT', [c.id]);
-  const [{ open }] = await h.db.query(
-    `SELECT count(*)::int AS open FROM pg_stat_activity WHERE datname = current_database() AND state LIKE 'idle in%'`,
-  );
-  expect(open).toBe(0);
+  if (onlyTheNoteLost(hit)) result.mails = [...new Set(result.mails)];
+  await nothingLocked(h, [c.id]);
   return { result, hit };
 }
 
 it.each(Object.keys(operations))('%s', async (name) => {
-  const op = operations[name];
-  const { result: clean } = await run(op, null);
-  const wrong: string[] = [];
-  const points: Record<string, number> = {};
-  for (const target of ['db', 'stripe'] as Target[]) {
-    for (const after of [false, true]) {
-      let n = 1;
-      for (; n < 150; n++) {
-        const { result, hit } = await run(op, { target, after, n });
-        if (!hit) break;
-        if (JSON.stringify(result) !== JSON.stringify(clean)) {
-          wrong.push(`${target} #${n} ${after ? 'answer lost' : 'refused'} (${hit.slice(0, 90)}): ${JSON.stringify(result)}`);
-        }
-      }
-      points[`${target} ${after ? 'after' : 'before'}`] = n - 1;
-    }
-  }
-  process.stdout.write(`${name}: ${JSON.stringify(points)}\nclean: ${JSON.stringify(clean)}\n`);
-  expect(wrong).toEqual([]);
+  await failEveryStep(name, (trouble) => run(operations[name], trouble));
 }, 180_000);
