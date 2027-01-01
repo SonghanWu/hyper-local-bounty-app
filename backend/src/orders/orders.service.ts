@@ -75,6 +75,7 @@ const PAYOUTS_WHILE_STOPPING_MS = 5_000;
 /** For everything that keeps failing: a reminder to the team this often. */
 const REMIND_TEAM = '7 days';
 const PAYOUT_RETURNED = 'Your PinGig payout was returned';
+const PAYOUT_CANCELED = 'Your PinGig payout was canceled';
 const PAYOUT_NOT_SENT = 'Your PinGig payout could not be sent';
 const NOT_AVAILABLE = 'This gig is no longer available';
 /** Which helper the requester's gig page last showed, for apps that don't say so when they confirm. */
@@ -194,7 +195,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       );
     this.paymentsService.onPayoutSent = (helper, cents, key) =>
       beforeLeaving(this.tellOfPayout(helper, cents, key));
-    this.paymentsService.onPayoutReturned = (account, payout) => this.handlePayoutReturned(account, payout);
+    this.paymentsService.onPayoutReturned = (account, payout, canceled) =>
+      this.handlePayoutReturned(account, payout, canceled);
     this.paymentsService.onPayoutsOff = (helper, cents, month) => beforeLeaving(this.tellOfPayoutsOff(helper, cents, month));
     this.paymentsService.onAccountGone = (helper, account, found) => beforeLeaving(this.tellOfGoneAccount(helper, account, found));
     this.paymentsService.onTransfersOff = (helper, account) => beforeLeaving(this.tellOfTransfersOff(helper, account));
@@ -1227,7 +1229,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     }
   }
 
-  private async applyPaymentIssue({ kind, paymentIntentId, disputeId, disputedCents, inquiry, refundedCents }: PaymentIssue): Promise<void> {
+  private async applyPaymentIssue(issue: PaymentIssue): Promise<void> {
+    const { paymentIntentId, disputeId, disputedCents, inquiry, wasInquiry, refundedCents } = issue;
     const updates: OrderUpdate[] = [];
     let mail: string | null = null;
     let found: Order | null = null;
@@ -1241,6 +1244,17 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         .getOne();
       if (!order) return;
       found = order;
+      let kind = issue.kind;
+      if (kind === 'chargeback_escalated') {
+        // Decided already: there is no deadline any more
+        if (order.closedDisputeIds.includes(disputeId)) return;
+        const known = order.openDisputeIds.includes(disputeId) || (!!order.chargebackAt && !order.openDisputeIds.length);
+        // Heard of before its opening: this is the opening
+        if (!known) {
+          kind = 'chargeback_opened';
+          await this.noteOnce(manager, `escalated ${disputeId}`);
+        }
+      }
       const open = order.status === OrderStatus.PENDING || order.status === OrderStatus.ACCEPTED;
       const lostAnswer =
         kind === 'chargeback_opened' &&
@@ -1298,8 +1312,21 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
 
       switch (kind) {
+        case 'chargeback_escalated': {
+          const asked =
+            wasInquiry ||
+            (await manager.query('SELECT 1 FROM team_notices WHERE key = $1', [`inquiry ${disputeId}`])).length > 0;
+          if (!asked || !(await this.noteOnce(manager, `escalated ${disputeId}`))) return;
+          mail = "The bank's question (inquiry) is now a chargeback: the bank has taken the money. Send evidence in the Stripe dashboard before its deadline, or it is lost automatically.";
+          if (held) mail += ' The reward stays frozen.';
+          else if (order.stripeTransferReversalId) mail += " The helper's share stays taken back until the bank decides.";
+          else if (order.paymentStatus === OrderPaymentStatus.PAID_OUT) mail += ' The helper was already paid.';
+          else mail += ' The payment is no longer held. If it was refunded, send the refund as evidence.';
+          break;
+        }
         case 'chargeback_opened':
           if (order.openDisputeIds.includes(disputeId)) return;
+          if (inquiry) await this.noteOnce(manager, `inquiry ${disputeId}`);
           order.openDisputeIds = [...order.openDisputeIds, disputeId];
           if (order.chargebackAt) {
             mail = 'The bank opened another chargeback on the same payment. The reward stays frozen until both are decided. Answer this one in the Stripe dashboard too.';
@@ -1562,7 +1589,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       for (const update of updates) await this.holdUpdateMail(manager, update);
     });
     if (!found) {
-      this.logger.warn(`Payment issue ${kind} for unknown payment ${paymentIntentId}`);
+      this.logger.warn(`Payment issue ${issue.kind} for unknown payment ${paymentIntentId}`);
       return;
     }
     if (lateWin) {
@@ -1575,7 +1602,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     updates.forEach((update) => this.notifyOrderUpdate(update));
     if (cannotRepay) await this.paymentsService.tellCannotBePaid(cannotRepay);
     if (mail) {
-      this.logger.warn(`PAYMENT_ISSUE ${kind} order=${found.id}`);
+      this.logger.warn(`PAYMENT_ISSUE ${issue.kind} order=${found.id}`);
       const { id } = found;
       await atMost(NEWS_WAIT_MS, this.sendUnsentTeamMail(id), (e) => this.logger.error(`Team mail for ${id} failed: ${e.message}`));
     }
@@ -1590,6 +1617,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       [key, REMIND_TEAM],
     );
     return claimed.length > 0;
+  }
+
+  /** True the first time only, however long ago that was. */
+  private async noteOnce(manager: EntityManager, key: string): Promise<boolean> {
+    const added = await manager.query('INSERT INTO team_notices (key) VALUES ($1) ON CONFLICT DO NOTHING RETURNING key', [key]);
+    return added.length > 0;
   }
 
   /** Tell the team of something that keeps failing. Saved first, so it still arrives if mail is down now. */
@@ -1651,7 +1684,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
    * closed. Nothing else says so, so an error here makes Stripe send it again
    * until somebody was told.
    */
-  private async handlePayoutReturned(stripeAccountId: string, payout: { id: string; amount: number }): Promise<void> {
+  private async handlePayoutReturned(
+    stripeAccountId: string,
+    payout: { id: string; amount: number },
+    canceled: boolean,
+  ): Promise<void> {
+    const title = canceled ? 'Payout canceled' : 'Payout returned';
     const news = await this.dataSource.transaction(async (manager) => {
       // The same event can reach two servers at once
       await manager.query(`SELECT pg_advisory_xact_lock(hashtext('payout-returned'), hashtext($1))`, [payout.id]);
@@ -1660,26 +1698,27 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       this.logger.warn(`PAYOUT_RETURNED helper=${helper.id} cents=${payout.amount}`);
       const amount = `$${(payout.amount / 100).toFixed(2)}`;
       const next = paydayAfter(new Date().toISOString().slice(0, 7));
-      const message =
-        `Your bank returned your payout of ${amount}. The money is safe in your Stripe balance. ` +
-        `Open Wallet and check your bank details; we pay it out again on ${next}.`;
+      const message = canceled
+        ? `Your payout of ${amount} was canceled before it reached your bank. The money is safe in your Stripe balance; we pay it out again on ${next}.`
+        : `Your bank returned your payout of ${amount}. The money is safe in your Stripe balance. ` +
+          `Open Wallet and check your bank details; we pay it out again on ${next}.`;
       let mail: number | null = null;
       if (helper.deletedAt) {
         await this.tellTeam(
-          "A deleted helper's payout was returned",
-          `The bank returned a payout of ${amount} to a helper who has deleted their account. The money is in their Stripe balance and is paid out again on ${next}, which fails again if the bank account is closed.\n\nStripe account: ${stripeAccountId}\nPayout: ${payout.id}`,
+          `A deleted helper's payout was ${canceled ? 'canceled' : 'returned'}`,
+          `${canceled ? `A payout of ${amount} was canceled for` : `The bank returned a payout of ${amount} to`} a helper who has deleted their account. The money is in their Stripe balance and is paid out again on ${next}${canceled ? '' : ', which fails again if the bank account is closed'}.\n\nStripe account: ${stripeAccountId}\nPayout: ${payout.id}`,
         );
       } else {
-        mail = await this.holdPayoutMail(manager, helper, message, PAYOUT_RETURNED);
+        mail = await this.holdPayoutMail(manager, helper, message, canceled ? PAYOUT_CANCELED : PAYOUT_RETURNED);
         // A push can't be kept for later, so without an email it has to get through now
-        if (!mail) await this.pushReturnedPayout(helper, message);
+        if (!mail) await this.pushReturnedPayout(helper, message, title);
       }
       await this.usersService.noteReturnedPayout(helper.id, payout.id, manager);
       return mail ? { helper, message, mail } : null;
     });
     if (!news) return;
     const push = this.notificationsService
-      .sendToUser(news.helper.id, 'Payout returned', news.message, { type: 'PAYOUT_RETURNED' })
+      .sendToUser(news.helper.id, title, news.message, { type: 'PAYOUT_RETURNED' })
       .catch((error) => this.logger.error(`Payout push failed: ${error.message}`));
     await atMost(NEWS_WAIT_MS, Promise.all([push, this.sendHeld(news.mail)]));
   }
@@ -1810,9 +1849,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /** Fails the webhook if it doesn't get through, so Stripe sends it again. */
-  private async pushReturnedPayout(helper: User, message: string): Promise<void> {
+  private async pushReturnedPayout(helper: User, message: string, title: string): Promise<void> {
     const push = this.notificationsService
-      .sendToUser(helper.id, 'Payout returned', message, { type: 'PAYOUT_RETURNED' })
+      .sendToUser(helper.id, title, message, { type: 'PAYOUT_RETURNED' })
       .then((sent) => sent !== false)
       .catch((error) => {
         this.logger.error(`Payout push failed: ${error.message}`);
