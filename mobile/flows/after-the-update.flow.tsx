@@ -550,3 +550,126 @@ test('logging out against a server too old to forget the phone: logged out all t
   await until(next, () => pushedTo(token).join() === 'Ben', 100);
   expect(pushedTo(token)).toEqual(['Ben']);
 });
+
+// ── Exactly what the installed build (8ef3fcd) leaves ──────────────
+
+// It kept `token` in the Keychain and these, nothing else: no unsent messages,
+// no half-sent gig, and no note that notifications were ever asked about
+const OLD_KEYS = ['user', 'installed', 'push_token', 'push_token_logged_out', 'location_sharing_off'];
+
+async function asTheOldAppLeftIt(phone: Phone) {
+  await phone.closeApp();
+  for (const key of await phone.device.storage.getAllKeys()) {
+    if (!OLD_KEYS.includes(key)) await phone.device.storage.removeItem(key);
+  }
+}
+
+const isOn = (phone: Phone, label: string) => {
+  const found = phone.elements().find((n) => n.props.accessibilityLabel === label && n.props.onValueChange);
+  return !!(found?.props.value ?? found?.props.on);
+};
+const OFF_LINK = 'Notifications are turned off. Allow them in Settings.';
+
+/** Signed up, with sharing switched off and a push address the server knows. */
+async function oldUser(email: string) {
+  const ann = phoneFor('Ann');
+  const address = (ann.device.pushToken = pushAddress());
+  await newcomer(ann, somewhere(), email);
+  await until(ann, () => pushedTo(address).length > 0, 100);
+  await ann.toggle('Share my location');
+  await until(ann, () => !isOn(ann, 'Share my location'));
+  await asTheOldAppLeftIt(ann);
+  await keep(ann, 'location_sharing_off', '1');
+  return { ann, address };
+}
+
+test('updated while logged in: still in, sharing and alerts still off, and logging out forgets the old push address', async () => {
+  const { ann, address } = await oldUser(emailFor('Ann'));
+  expect(await stored(ann, 'push_token')).toBe(address);
+  await ann.openApp();
+  await ann.sees('Gigs near you');
+  await until(ann, () => false, 10);
+  expect(isOn(ann, 'Share my location')).toBe(false);
+  expect(isOn(ann, 'Alerts for new gigs')).toBe(false);
+  expect(ann.device.questions.filter((q) => q === 'notifications')).toEqual([]);
+  await walkTabs(ann);
+  await logOut(ann);
+  await until(ann, () => pushedTo(address).length === 0, 100);
+  expect(pushedTo(address)).toEqual([]);
+  expect(ann.device.keychain.has('token')).toBe(false);
+});
+
+test('the login has expired at the very first start of the new app: log in again, and sharing is still off', async () => {
+  const email = emailFor('Ann');
+  const { ann, address } = await oldUser(email);
+  ann.device.keychain.set('token', 'expired');
+  await ann.openApp();
+  await ann.sees('New to PinGig?');
+  await until(ann, () => pushedTo(address).length === 0, 100);
+  expect(pushedTo(address)).toEqual([]);
+  if (ann.device.dialogs.length) await ann.answer('Please log in again');
+  await logIn(ann, email);
+  await ann.sees('Gigs near you');
+  await until(ann, () => pushedTo(address).length > 0, 100);
+  expect(pushedTo(address)).toEqual(['Ann']);
+  expect(isOn(ann, 'Share my location')).toBe(false);
+  expect(isOn(ann, 'Alerts for new gigs')).toBe(false);
+});
+
+// Android says 'denied' but may ask again after one refusal, and after being switched off in Settings
+test.each(['refused under the old app', 'allowed under the old app, then switched off'])(
+  'notifications %s: at most one question, then the way to Settings, and it stays',
+  async () => {
+    const ann = await newcomer(phoneFor('Ann'));
+    await asTheOldAppLeftIt(ann);
+    const android = ann.device.os === 'android';
+    ann.device.notificationsAllowed = false;
+    ann.device.notificationsAsked = android ? 'once' : 'blocked';
+    ann.device.questions.length = 0;
+    await ann.openApp();
+    await ann.sees('Gigs near you');
+    if (android) await ann.answer('Allow PinGig notifications?', "Don't allow");
+    await ann.sees(OFF_LINK);
+    await ann.closeApp();
+    await ann.openApp();
+    await ann.sees(OFF_LINK);
+    await until(ann, () => false, 10);
+    expect(ann.device.questions).toEqual(android ? ['notifications'] : []);
+    expect(ann.device.dialogs).toEqual([]);
+  },
+);
+
+test('allowed, opened once by the new app, then switched off: Android asks once more, an iPhone not at all', async () => {
+  const ann = await newcomer(phoneFor('Ann'));
+  await asTheOldAppLeftIt(ann);
+  await ann.openApp();
+  await ann.sees('Gigs near you');
+  for (let i = 0; i < 40 && !(await stored(ann, 'notifications_asked')); i++) await ann.rest();
+  await ann.closeApp();
+  ann.device.notificationsAllowed = false;
+  ann.device.notificationsAsked = ann.device.os === 'android' ? 'once' : 'blocked';
+  ann.device.questions.length = 0;
+  await ann.openApp();
+  await ann.sees('Gigs near you');
+  const android = ann.device.os === 'android';
+  if (android) await ann.answer('Allow PinGig notifications?', "Don't allow");
+  await ann.sees(OFF_LINK);
+  await ann.closeApp();
+  await ann.openApp();
+  await ann.sees(OFF_LINK);
+  await until(ann, () => false, 10);
+  expect(ann.device.questions).toEqual(android ? ['notifications'] : []);
+});
+
+test('logged out under the old app with no signal: the new app still tells the server to forget the phone', async () => {
+  const { ann, address } = await oldUser(emailFor('Ann'));
+  ann.device.keychain.delete('token');
+  await ann.device.storage.removeItem('user');
+  await ann.device.storage.removeItem('push_token');
+  await keep(ann, 'push_token_logged_out', address);
+  expect(pushedTo(address)).toEqual(['Ann']);
+  await ann.openApp();
+  await ann.sees('New to PinGig?');
+  await until(ann, () => pushedTo(address).length === 0, 100);
+  expect(pushedTo(address)).toEqual([]);
+});
