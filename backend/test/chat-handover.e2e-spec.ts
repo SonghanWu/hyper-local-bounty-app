@@ -136,3 +136,61 @@ it('with Redis down an agent can still read and write', async () => {
     down.mockRestore();
   }
 });
+
+describe('Who reads what was written before', () => {
+  const say = (id: string, from: { id: string }, text: string) =>
+    h.get(ChatService).saveMessage(id, from.id, text, randomUUID());
+  const read = async (id: string, as: { id: string }) =>
+    (await h.get(ChatService).getMessages(id, as.id)).map((m) => m.message);
+
+  it('a helper who dropped out and came back still has the door code', async () => {
+    const [ann, ben, cat] = await people();
+    const { id } = await h.acceptedOrder(ann, ben);
+    const code = await say(id, ann, 'Flat 4B, the code is 1234');
+    await say(id, ben, 'Thanks');
+    await h.orders.cancelOrder(id, ben.id);
+    await expect(read(id, ben)).rejects.toThrow('involved in');
+
+    await h.orders.acceptOrder(id, ben.id);
+    await say(id, ben, 'Me again');
+    expect(await read(id, ben)).toEqual(['Flat 4B, the code is 1234', 'Thanks', 'Me again']);
+    expect(await read(id, ann)).toEqual(await read(id, ben));
+    // Sent again by Ann's phone, as the answer got lost
+    expect(await h.get(ChatService).getReaders(code)).toEqual([ann.id, ben.id]);
+
+    // Whoever comes next reads none of it
+    await h.orders.cancelOrder(id, ben.id);
+    await h.orders.acceptOrder(id, cat.id);
+    expect(await read(id, cat)).toEqual([]);
+    expect(await h.get(ChatService).getReaders(code)).toEqual([ann.id]);
+    await say(id, ann, 'Hello Cat, the code is 99');
+
+    // and somebody else was here in between: Ben does not get what was for Cat
+    await h.orders.cancelOrder(id, cat.id);
+    await h.orders.acceptOrder(id, ben.id);
+    expect(await read(id, ben)).toEqual([]);
+  });
+
+  it('who settles a dispute reads it too, and the team when one reports the other', async () => {
+    const [ann, ben] = await people();
+    const { id } = await h.acceptedOrder(ann, ben);
+    await say(id, ben, 'Give me 50 more or I leave');
+    await h.orders.cancelOrder(id, ben.id);
+    await h.orders.acceptOrder(id, ben.id);
+    h.mails.length = 0;
+    const report = { orderId: id, reportedUserId: ben.id, reason: 'HARASSMENT' };
+    expect((await h.http('POST', '/reports', { as: ann, body: report })).status).toBe(201);
+    const reported = () => h.mails.some((m) => m.text.includes('Give me 50 more or I leave'));
+    for (let i = 0; i < 40 && !reported(); i++) await new Promise((r) => setTimeout(r, 50));
+    expect(reported()).toBe(true);
+
+    await h.orders.markDone(id, ben.id);
+    await h.orders.disputeOrder(id, ann.id);
+    await h.set(id, { disputedAt: new Date(Date.now() - 25 * 3_600_000) });
+    const judge = jest.spyOn(h.orders.disputeJudge, 'judge');
+    await h.orders.settleDisputes();
+    const mine = judge.mock.calls.map(([c]) => c.messages.map((m) => m.text)).find((texts) => texts.length);
+    judge.mockRestore();
+    expect(mine).toEqual(['Give me 50 more or I leave']);
+  });
+});

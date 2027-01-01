@@ -352,7 +352,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       .createQueryBuilder('m')
       .where('m.orderId = :orderId', { orderId: order.id })
       .andWhere('m.senderId IN (:...ids)', { ids: [order.requesterId, order.helperId] })
-      .andWhere('m.createdAt >= :since', { since: order.acceptedAt ?? new Date(0) })
+      .andWhere('m.createdAt >= :since', { since: order.chatSince ?? new Date(0) })
       .orderBy('m.createdAt', 'ASC')
       .getMany();
     const first = (what: keyof Order['happenedAt']) =>

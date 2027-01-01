@@ -107,7 +107,7 @@ export class SafetyService {
       where: {
         orderId: gig.id,
         senderId: In([reporterId, reportedId]),
-        ...(isCurrent && { createdAt: MoreThanOrEqual(gig.acceptedAt) }),
+        ...(isCurrent && gig.chatSince && { createdAt: MoreThanOrEqual(gig.chatSince) }),
       },
       order: { createdAt: 'DESC' },
       take: REPORTED_MESSAGES,
