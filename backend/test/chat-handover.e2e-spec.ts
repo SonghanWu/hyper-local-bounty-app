@@ -85,6 +85,14 @@ it('tells an agent which words came from an earlier helper', async () => {
   await h.orders.acceptOrder(order.id, cat.id);
   await chat.saveMessage(order.id, cat.id, 'Where is the key?');
   expect(await from()).toEqual(['earlier helper', 'helper']);
+
+  // Nor does the new one know what the other was told
+  await h.set(order.id, { acceptedAt: new Date(Date.now() + 60_000) });
+  await chat.saveMessage(order.id, ann.id, 'The code is 1234');
+  const told = async () => (await agents.getGig(agent, order.id)).messages.filter((m) => m.from === 'owner').map((m: any) => m.to);
+  expect(await told()).toEqual(['earlier helper']);
+  await h.set(order.id, { acceptedAt: new Date(Date.now() - 60_000) });
+  expect(await told()).toEqual([undefined]);
 });
 
 it("an agent's answer to one helper does not reach the next, until it has read the gig again", async () => {

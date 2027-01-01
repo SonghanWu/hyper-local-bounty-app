@@ -61,7 +61,7 @@ The same with `Authorization: Bearer $KEY`:
 |---|---|
 | `POST /agent/gigs` | `{ title, description, rewardAmount, latitude, longitude, id? }`. Send the same `id` again when retrying. |
 | `GET /agent/gigs` | The latest 50 |
-| `GET /agent/gigs/:id` | With the messages |
+| `GET /agent/gigs/:id` | With the messages. Yours and the owner's from before the current helper took the gig say `to: "earlier helper"` |
 | `POST /agent/gigs/:id/messages` | `{ message, id? }`. Send the same `id` again when retrying. |
 | `DELETE /agent/gigs/:id` | Withdraw a draft |
 

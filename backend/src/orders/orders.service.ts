@@ -1110,7 +1110,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /** The requester objects to work the helper marked as done. */
-  async disputeOrder(orderId: string, requesterId: string): Promise<Order> {
+  async disputeOrder(orderId: string, requesterId: string, seenHelperId?: string): Promise<Order> {
     let notify: OrderUpdate;
     await surely(this.dataSource, async (manager) => {
       const order = await this.lockOrder(manager, orderId);
@@ -1119,6 +1119,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
       if (order.status !== OrderStatus.ACCEPTED || !order.doneAt || order.disputedAt) {
         throw new BadRequestException('There is no finished work waiting for your answer');
+      }
+      if (seenHelperId && seenHelperId !== order.helperId) {
+        throw new BadRequestException('Someone else is helping with this gig now. See who it is before you report a problem.');
       }
       // Nobody is paid while the bank decides, and the hours start over after it
       if (!order.chargebackAt && this.doneExpired(order)) {
