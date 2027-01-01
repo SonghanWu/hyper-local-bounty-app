@@ -113,7 +113,12 @@ export default function HomeScreen({ navigation }: Props) {
       return off;
     };
     keepOff().then((off) => setWantsAlerts(!off));
+    // A gig that was on hold or open again goes on: the distance warnings too
+    const handleNews = (news: any) => {
+      if (news?.status === 'ACCEPTED') followMine();
+    };
     websocketService.on('connect', handleConnect);
+    websocketService.on('order_accepted', handleNews);
     const appState = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
       keepOff();
@@ -124,6 +129,7 @@ export default function HomeScreen({ navigation }: Props) {
 
     return () => {
       websocketService.off('connect', handleConnect);
+      websocketService.off('order_accepted', handleNews);
       appState.remove();
       // Cleanup on unmount
       locationService.stopTracking();

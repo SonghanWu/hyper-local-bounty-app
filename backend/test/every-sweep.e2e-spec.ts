@@ -47,6 +47,31 @@ it.each(PARTS)('%s fails every time: all others still run, now and the next time
   expect(ran.sort()).toEqual([...PARTS, ...PARTS].sort());
 });
 
+it('a part that fails for an hour is mailed to the team once a day, and one that works again in between is not', async () => {
+  const sweep = async (times: number) => {
+    for (let i = 0; i < times; i++) await (h.orders as any).sweep();
+  };
+  const told: string[][] = [];
+  const notesMails = () =>
+    jest.spyOn(h.orders as any, 'tellTeam').mockImplementation(async (...mail: any[]) => void told.push(mail));
+  (h.orders as any).failing.clear();
+  await h.db.query(`DELETE FROM team_notices WHERE key LIKE 'failing %'`);
+  watch('payUnansweredOrders');
+  notesMails();
+  await sweep(5);
+  jest.restoreAllMocks();
+  watch();
+  await sweep(1);
+  jest.restoreAllMocks();
+  watch('payUnansweredOrders');
+  notesMails();
+  await sweep(5);
+  expect(told).toEqual([]);
+  await sweep(3);
+  expect(told.map(([subject]) => subject)).toEqual([expect.stringContaining('Unanswered work')]);
+  expect(told[0][1]).toContain('A row it can not read');
+});
+
 it('a part that is still busy is not started again, and holds up only its own kind', async () => {
   const ran = watch();
   let finish!: () => void;

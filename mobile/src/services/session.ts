@@ -9,6 +9,7 @@ import { stillSending } from './chat-outbox';
 import { unfinishedGig } from './unfinished-gig';
 import { unsentMessages } from './unsent-messages';
 import { loginChanged } from './login';
+import { dropAllAlerts } from '../utils/alerts';
 import { me } from './me';
 import { forgetPayer } from './payments';
 import { startedPayment } from './started-payment';
@@ -27,6 +28,7 @@ export async function clearSession({ expired = false } = {}) {
   const stored = owner ? await unsentMessages.all() : [];
   const sending = [...stored, ...stillSending().filter(({ id }) => !stored.some((message) => message.id === id))];
   loginChanged();
+  dropAllAlerts();
   await locationService.stopTracking();
   geofencingService.stopAllMonitoring();
   websocketService.disconnect();

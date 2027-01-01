@@ -86,6 +86,8 @@ const REDIS_WAIT_MS = 1000;
 /** Between two pieces of news in unsentTeamMail. */
 const NEXT_NEWS = '\n\n=====\n\n';
 const CANCEL_SWEEP_MS = numberSetting('CANCEL_SWEEP_SECONDS', 600, { min: 1 }) * 1000;
+/** With a run every ten minutes, about an hour. */
+const FAILS_BEFORE_MAIL = 6;
 /** How long both sides get to explain in the chat before the automatic review. */
 export const AI_DISPUTE_DELAY_MS = numberSetting('AI_DISPUTE_DELAY_HOURS', 24) * 60 * 60 * 1000;
 const AI_DISPUTE_MIN_CONFIDENCE = numberSetting('AI_DISPUTE_MIN_CONFIDENCE', 0.8, { max: 1 });
@@ -232,9 +234,34 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     await payday;
   }
 
+  /** How often each timer has failed since it last worked. */
+  private readonly failing = new Map<string, number>();
+
   /** What keeps failing must not hold up what comes after it. */
   private async step(name: string, work: () => Promise<void>): Promise<void> {
-    await work().catch((error) => this.logger.error(`${name} failed: ${error.message}`));
+    try {
+      await work();
+      this.failing.delete(name);
+    } catch (error) {
+      this.logger.error(`${name} failed: ${error.message}`);
+      const times = (this.failing.get(name) ?? 0) + 1;
+      this.failing.set(name, times);
+      // One bad moment passes by itself; this long it stands still, and nothing else would say so
+      if (times >= FAILS_BEFORE_MAIL) await this.tellOfFailing(name, error.message);
+    }
+  }
+
+  /** Once a day for each, from whichever server notices. */
+  private async tellOfFailing(name: string, reason: string): Promise<void> {
+    await this.dataSource
+      .transaction(async (manager) => {
+        if (!(await this.noteOnce(manager, `failing ${name} ${new Date().toISOString().slice(0, 10)}`))) return;
+        await this.tellTeam(
+          `PinGig's timer "${name}" keeps failing`,
+          `It has failed ${FAILS_BEFORE_MAIL} times in a row, so what it does is not happening now: people may be waiting for money or news.\n\nThe last error: ${reason}\n\nThe server's log has "${name} failed". This mail comes once a day while it goes on.`,
+        );
+      })
+      .catch((error) => this.logger.error(`Could not tell the team that ${name} keeps failing: ${error.message}`));
   }
 
   /** A payday can take longer than the time to the next run. */
