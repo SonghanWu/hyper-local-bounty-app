@@ -52,7 +52,7 @@ api.interceptors.request.use(
 /** Stops here for good if whoever asked has logged out since. */
 const stillAsked = (config?: { login?: number }) => ifStillOn(config?.login ?? currentLogin(), undefined);
 
-let loginChange: Promise<unknown> = Promise.resolve();
+let loginChange = { login: 0, over: Promise.resolve<unknown>(undefined) };
 
 /**
  * For a new password or deleting the account: the server ends the old login
@@ -60,8 +60,9 @@ let loginChange: Promise<unknown> = Promise.resolve();
  * an expired login. Requests within `work` need `changesLogin`.
  */
 export function whileLoginChanges<T>(work: () => Promise<T>): Promise<T> {
+  const login = currentLogin();
   const change = work();
-  loginChange = change.catch(() => undefined);
+  loginChange = { login, over: change.catch(() => undefined) };
   return change;
 }
 
@@ -70,7 +71,8 @@ async function withNewLogin(error: any) {
   const { config, response } = error;
   const sent = config?.headers?.Authorization;
   if (response?.status !== 401 || !sent || config.changesLogin || config.forAnyone || config.again) return null;
-  await loginChange;
+  // A change that was logged out of never ends, and is not the next login's to wait for
+  if (loginChange.login === config.login) await loginChange.over;
   await stillAsked(config);
   const token = await SecureStore.getItemAsync('token');
   return token && sent !== `Bearer ${token}` ? api.request({ ...config, again: true }) : null;

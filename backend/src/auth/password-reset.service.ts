@@ -97,17 +97,15 @@ export class PasswordResetService {
         this.logger.error(`Failed to send password reset to user ${user.id}: ${error.message}`);
         // Mails that never left don't use the day up
         if (counted) await this.rateLimit.giveBack('reset-mail', address);
-        // The code mailed before is still the newest one they have
-        if (user.passwordResetCodeHash) {
-          await this.usersRepository.update(
-            { id: user.id, passwordResetCodeHash: codeHash },
-            {
-              passwordResetCodeHash: user.passwordResetCodeHash,
-              passwordResetSentAt: user.passwordResetSentAt,
-              passwordResetAttempts: user.passwordResetAttempts,
-            },
-          );
-        }
+        // The code mailed before is still the newest one they have. With none, there is nothing to wait for.
+        await this.usersRepository.update(
+          { id: user.id, passwordResetCodeHash: codeHash },
+          {
+            passwordResetCodeHash: user.passwordResetCodeHash,
+            passwordResetSentAt: user.passwordResetSentAt,
+            passwordResetAttempts: user.passwordResetAttempts,
+          },
+        );
       });
     return this.exposeCodes ? { devCode: code } : {};
   }

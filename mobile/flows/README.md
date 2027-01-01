@@ -48,6 +48,7 @@ services. It also fails if the backend logged an error that no screen showed.
 | `blocking` | Blocking and reporting from a gig, the chat and the wallet, on iPhone and Android, then unblocking |
 | `server-trouble` | Restarts, 500, 502 pages, 429 and late answers (`support/server-trouble.ts`): nothing done twice, no programmer's words |
 | `two-phones` | One account on two phones, two accounts on one phone: who gets the notifications, logins that ended elsewhere |
+| `gig-page-waits` | What the gig page asks and says while the bank holds the payment; a day of three gigs with every page checked against the server after each step |
 | `time-and-dates` | Time zones, New Year, "… ago", a wrong phone clock, the 48 and 72 hours running out on screen |
 | `typed-text` | Emoji, Chinese, Arabic, very long text, pasted spaces and line breaks, amounts, words wrongly taken as banned |
 | `round-after-round` | The same two people, gig after gig with roles swapped, taken and dropped again |
@@ -146,3 +147,4 @@ touch areas and native crashes still need a look on a device.
 | `release-review` | Remembered too long: a code mail that fails after "Send a new code" was refused, and a lost answer to a password change before a new code was asked for |
 | `release-services` | Closed while a chat message was on its way and opened after the login ended: the words are back in the field after logging in again |
 | `first-questions` | First start on a phone that has never asked: one question about notifications and one about location, "turned off" only after a no, asked once more at Android's next start, and Settings turned off later |
+| `other-pages-waits` | Logged out while a change was still being saved and an ended login noticed afterwards, a gig title with a sum of money in the wallet, a notification tapped while "Log out?" is asked |
