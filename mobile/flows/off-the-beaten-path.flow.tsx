@@ -197,3 +197,37 @@ test('the bank returns a part of what was paid for a gig nobody did: the request
   await ann.sees(/^\$15\.00 of \$40\.00 is back/);
   ann.putAway();
 });
+
+test('Nearby without signal: the gigs seen before stay, and say that they are old', async () => {
+  const network = await start(Network.start());
+  const [ann] = await neighbours('Ann');
+  const ben = await newcomer(phoneFor('Ben', network), ann.device.location);
+  await paidGig(ann, 'Clean the windows');
+  await ben.pullToRefresh();
+  await ben.sees('Clean the windows');
+
+  const old = "Couldn't refresh. Some of these gigs may be taken.";
+  network.cut();
+  await ben.pullToRefresh();
+  await ben.sees(old);
+  await ben.sees('Clean the windows');
+  await ben.tap('Wallet');
+  await ben.answer("Couldn't load your wallet");
+  await ben.tap('Nearby');
+  await ben.sees('Clean the windows');
+  expect(ben.reads("Couldn't load gigs")).toBe(false);
+
+  // Further away they are of no use
+  await ben.walkTo({ ...ann.device.location, latitude: ann.device.location.latitude + 0.05 });
+  await ben.pullToRefresh();
+  await ben.sees("Couldn't load gigs");
+  expect(ben.reads('Clean the windows')).toBe(false);
+  expect(ben.reads(old)).toBe(false);
+
+  await ben.walkTo(ann.device.location);
+  network.restore();
+  await ben.isLive();
+  await ben.pullToRefresh();
+  await ben.sees('Clean the windows');
+  expect(ben.reads(old)).toBe(false);
+});

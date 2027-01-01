@@ -21,7 +21,7 @@ import { followMyGigs } from '../utils/followGig';
 import { formatRelativeTime } from '../utils/dateFormatter';
 import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
 import { StreetScene } from '../components/loading/LoadingScene';
-import { Button, Choices, GigRow, Message, useLargeText } from '../components/ui';
+import { Button, Choices, GigRow, Message, useAnnounce, useLargeText } from '../components/ui';
 import { colors, fonts, type } from '../theme';
 import { isAnswerLost, isLoginExpired, showError, inWords } from '../utils/showError';
 import { useReload } from '../utils/useReload';
@@ -214,7 +214,9 @@ export default function HomeScreen({ navigation }: Props) {
   };
 
   /** The search the list is from, and its distance; no distance with nothing to show. */
-  const shown = useRef<{ search: number; radius: number | null }>({ search: 0, radius: null });
+  const shown = useRef<{ search: number; radius: number | null; from?: UserLocation; any?: boolean }>({ search: 0, radius: null });
+  /** The last refresh failed, so the list shown is from before. */
+  const [stale, setStale] = useState(false);
   const loadGigs = useCallback(async (location: UserLocation, radius: number, quietly = false) => {
     const search = ++latestSearch.current;
     try {
@@ -223,13 +225,20 @@ export default function HomeScreen({ navigation }: Props) {
       });
       // Of use although a newer search is under way, which may fail
       if (search < shown.current.search || radius !== chosenRadius.current) return;
-      shown.current = { search, radius };
+      shown.current = { search, radius, from: location, any: response.data.orders.length > 0 };
+      setStale(false);
       setGigs(response.data.orders);
       setGigsRadius(radius);
       setLoadError(null);
     } catch (error: any) {
-      // They asked for nothing, and the list they are looking at is still of use
-      if (search !== latestSearch.current || (quietly && shown.current.radius === radius)) return;
+      if (search !== latestSearch.current) return;
+      // The list they are looking at is still of use, if they know that it is old
+      const { from, any } = shown.current;
+      if (shown.current.radius === radius && (quietly || (any && from && distanceBetween(from, location) < SAME_PLACE_METERS))) {
+        if (any) setStale(true);
+        return;
+      }
+      setStale(false);
       shown.current.radius = null;
       setLoadError(inWords(error));
     }
@@ -569,6 +578,8 @@ export default function HomeScreen({ navigation }: Props) {
   const isRough = (currentLocation?.accuracy ?? 0) > ROUGH_METERS;
 
   const ready = !!currentLocation && (isConnected || !!gigs);
+  const staleWords = stale && ready && !loadError && "Couldn't refresh. Some of these gigs may be taken.";
+  useAnnounce(staleWords);
 
   const header = (
     <View style={styles.header}>
@@ -602,6 +613,11 @@ export default function HomeScreen({ navigation }: Props) {
         ListHeaderComponent={
           <>
             {largeText && <View style={styles.headerInList}>{header}</View>}
+            {!!staleWords && (
+              <Text style={[type.small, styles.stale]} accessibilityLiveRegion="polite">
+                {staleWords}
+              </Text>
+            )}
             {ready && (
             <View style={styles.alerts}>
               <View style={styles.setting}>
@@ -716,6 +732,7 @@ const styles = StyleSheet.create({
   link: { fontFamily: fonts.semibold, color: colors.navy, textDecorationLine: 'underline' },
   screen: { flex: 1, backgroundColor: colors.paper },
   header: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16, gap: 14 },
+  stale: { paddingHorizontal: 20, paddingVertical: 10, backgroundColor: colors.paper },
   headerInList: { backgroundColor: colors.paper },
   list: { flex: 1, backgroundColor: colors.white, borderTopWidth: 1, borderTopColor: colors.line },
   listContent: { flexGrow: 1 },
