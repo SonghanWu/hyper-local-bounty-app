@@ -26,6 +26,8 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
   const [code, setCode] = useState('');
   const [codeSent, setCodeSent] = useState(route.params.codeSent !== false);
   const [verifying, setVerifying] = useState(false);
+  /** Deleting the account with the wrong address. */
+  const [leaving, setLeaving] = useState(false);
   const [resending, setResending] = useState(false);
   const [error, setError] = useFormError();
   const insets = useSafeAreaInsets();
@@ -105,6 +107,7 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
 
   // A mistyped address never gets the code and can't be edited: the account goes, and they sign up again
   const startAgain = async () => {
+    setLeaving(true);
     try {
       await whileLoginChanges(async () => {
         await api.delete('/users/me?unverifiedOnly=true', { changesLogin: true }).catch(async (error) => {
@@ -120,6 +123,7 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
         await me().then(rememberMe, () => undefined);
         leave();
       }
+      setLeaving(false);
       return;
     }
     navigation.reset({ index: 1, routes: [{ name: 'Login' }, { name: 'Register' }] });
@@ -151,6 +155,8 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
         <Field
           label="6-digit code"
           style={styles.code}
+          // All six have to fit
+          maxFontSizeMultiplier={1.3}
           value={code}
           onChangeText={(t) => setCode(plainDigits(t).replace(/\D/g, '').slice(0, 6))}
           keyboardType="number-pad"
@@ -160,16 +166,17 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
         />
 
         <FormError message={error} />
-        <Button label="Verify email" onPress={verify} loading={verifying} />
+        <Button label="Verify email" onPress={verify} loading={verifying} disabled={leaving} />
         <Button
           kind="secondary"
           label="Send a new code"
           style={styles.next}
           onPress={resend}
           loading={resending}
+          disabled={leaving}
         />
-        <Button kind="link" label="I'll do this later" style={styles.next} onPress={leave} />
-        <Button kind="link" label="Wrong email address?" style={styles.next} onPress={askToStartAgain} />
+        <Button kind="link" label="I'll do this later" style={styles.next} onPress={leave} disabled={leaving} />
+        <Button kind="link" label="Wrong email address?" style={styles.next} onPress={askToStartAgain} loading={leaving} />
       </ScrollView>
     </KeyboardAvoidingView>
   );

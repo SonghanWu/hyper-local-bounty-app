@@ -67,6 +67,16 @@ describe('A helper with money due whose payouts Stripe has switched off', () => 
     expect(paidTo(helper)).toEqual([]);
   });
 
+  it('closed for good by Stripe: nobody is told to fix it or that it will be tried again', async () => {
+    const helper = await switchedOff();
+    h.stripe.accounts.set(helper.stripeAccountId, { payoutsEnabled: false, review: 'refused' });
+    await h.payments.payOutHelpers(new Date('2038-12-01T10:00:00Z'));
+    expect(to(helper)).toHaveLength(1);
+    expect(to(helper)[0].text).toContain('Stripe has closed payouts for your account');
+    expect(to(helper)[0].text).not.toMatch(/try again|what Stripe needs/);
+    expect(teamOn(helper.stripeAccountId)[0].text).toContain('refused the account for good');
+  });
+
   it('the team’s mail was down: tried again, and the helper hears once', async () => {
     const helper = await switchedOff();
     mailer().mockImplementation(async (address, subject, text) => {

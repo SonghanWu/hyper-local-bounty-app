@@ -198,7 +198,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       beforeLeaving(this.tellOfPayout(helper, cents, key));
     this.paymentsService.onPayoutReturned = (account, payout, canceled) =>
       this.handlePayoutReturned(account, payout, canceled);
-    this.paymentsService.onPayoutsOff = (helper, cents, month) => beforeLeaving(this.tellOfPayoutsOff(helper, cents, month));
+    this.paymentsService.onPayoutsOff = (helper, cents, month, forGood) =>
+      beforeLeaving(this.tellOfPayoutsOff(helper, cents, month, forGood));
     this.paymentsService.onAccountGone = (helper, account, found) => beforeLeaving(this.tellOfGoneAccount(helper, account, found));
     this.paymentsService.onTransfersOff = (helper, account) => beforeLeaving(this.tellOfTransfersOff(helper, account));
   }
@@ -1814,11 +1815,14 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /** Once a month, for the team and the helper. Throws while the team can't be told, to be tried again. */
-  private async tellOfPayoutsOff(helper: User, cents: number, month: string): Promise<void> {
+  private async tellOfPayoutsOff(helper: User, cents: number, month: string, forGood: boolean): Promise<void> {
     const amount = `$${(cents / 100).toFixed(2)}`;
-    const message =
-      `Your payout of ${amount} could not be sent, because Stripe has paused payouts to your bank. ` +
-      `The money is safe in your Stripe balance. Open Wallet to see what Stripe needs from you; we try again on ${paydayAfter(month)}.`;
+    // Nothing they fill in helps then, and Wallet says the same
+    const message = forGood
+      ? `Your payout of ${amount} could not be sent, because Stripe has closed payouts for your account. ` +
+        'The money is still in your Stripe balance. Please write to team@pin-gig.com.'
+      : `Your payout of ${amount} could not be sent, because Stripe has paused payouts to your bank. ` +
+        `The money is safe in your Stripe balance. Open Wallet to see what Stripe needs from you; we try again on ${paydayAfter(month)}.`;
     const news = await this.dataSource.transaction(async (manager) => {
       const claimed = await manager.query(
         `INSERT INTO team_notices (key) VALUES ($1) ON CONFLICT DO NOTHING RETURNING key`,
@@ -1828,7 +1832,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       const who = helper.deletedAt ? 'Deleted account' : `${helper.name} <${helper.email}>`;
       await this.tellTeam(
         'A helper cannot be paid out',
-        `${amount} is due for ${month}, but Stripe has switched off payouts for this account. The money stays in their Stripe balance.\n\n${who}\nStripe account: ${helper.stripeAccountId}`,
+        `${amount} is due for ${month}, but Stripe has switched off payouts for this account. The money stays in their Stripe balance.${forGood ? ' Stripe has refused the account for good, so this needs a look in the Stripe dashboard.' : ''}\n\n${who}\nStripe account: ${helper.stripeAccountId}`,
       );
       return { mail: await this.holdPayoutMail(manager, helper, message, PAYOUT_NOT_SENT) };
     });
