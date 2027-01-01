@@ -375,10 +375,22 @@ export default function HomeScreen({ navigation }: Props) {
             Alert.alert('Gig cancelled', 'It was cancelled while you were paying, so your payment is refunded to your card.');
           } else if (result !== 'paid meanwhile') {
             // Paid from the gig's page meanwhile: they have been told there
-            Alert.alert(
-              'Payment needed',
-              `"${createdOrder.title}" is saved but hidden until you pay. Open it from My gigs to finish paying.`,
-            );
+            // Another phone may have paid or cancelled it while the sheet was open
+            const now = await api
+              .get(`/orders/${createdOrder.id}`, { timeout: 3000 })
+              .then((r) => r.data.order)
+              .catch(() => null);
+            if (login !== currentLogin()) return false;
+            if (now?.status === 'CANCELLED') {
+              Alert.alert('Gig cancelled', `"${createdOrder.title}" was cancelled meanwhile.`);
+            } else if (now && now.paymentStatus !== 'REQUIRES_PAYMENT') {
+              Alert.alert('Gig posted', `Payment received. Your gig is now visible to helpers nearby.${howToHear}`);
+            } else {
+              Alert.alert(
+                'Payment needed',
+                `"${createdOrder.title}" is saved but hidden until you pay. Open it from My gigs to finish paying.`,
+              );
+            }
           }
         } else {
           Alert.alert('Gig posted', `Helpers nearby can see it now.${howToHear}`);

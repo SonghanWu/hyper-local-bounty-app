@@ -116,6 +116,8 @@ export interface DeviceState {
   lastPayment: string;
   /** Stripe's side of a payment. Set by phone.tsx. */
   onPaid: (clientSecret: string) => void;
+  /** The person closes the sheet that 'wait' left open. */
+  closeSheet?: () => void;
 }
 
 jest.mock('./device-state', () => ({
@@ -481,7 +483,11 @@ jest.mock('@stripe/stripe-react-native', () => {
     presentPaymentSheet: async () => {
       if (device.modalOnScreen && device.os === 'ios') device.modalStuck = true;
       device.sheetsShown += 1;
-      if (device.card === 'wait') return new Promise(() => undefined);
+      if (device.card === 'wait') {
+        return new Promise((resolve) => {
+          device.closeSheet = () => resolve({ error: { code: 'Canceled', message: 'Canceled' } });
+        });
+      }
       if (device.card === 'cancel') return { error: { code: 'Canceled', message: 'Canceled' } };
       if (device.card === 'decline') {
         return { error: { code: 'Failed', message: 'Your card was declined.' } };
