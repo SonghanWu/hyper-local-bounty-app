@@ -73,10 +73,12 @@ test('blocked from the chat in the middle of a gig, then unblocked: the talk car
   await chat(ben, 'On the ladder');
   await ann.sees('On the ladder');
 
+  // Typed already: an empty field makes way for the notice as soon as the chat loads again
+  await ben.type('Type a message', 'Can you pass the cloth?');
   await block(ann, 'Ben');
   await ann.sees('In progress');
 
-  await chat(ben, 'Can you pass the cloth?');
+  await ben.tap('send');
   expect((await ben.answer('Message not sent')).message).toBe('You cannot message this user');
   // Still in the field, to send another time
   await ben.sees('Can you pass the cloth?');
