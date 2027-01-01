@@ -65,7 +65,7 @@ class LocationService {
   private readonly takeBack = async () => {
     if (!(await websocketService.stopSharing())) return;
     websocketService.off('connect', this.takeBack);
-    await AsyncStorage.removeItem(SHARED).catch(() => undefined);
+    await this.forgetShared().catch(() => undefined);
   };
   /** Anything that changed while there was no connection. */
   private readonly handleConnect = () => void this.report();
@@ -337,6 +337,10 @@ class LocationService {
    */
   async forgetOwnPosition() {
     if (await AsyncStorage.getItem(SHARED).catch(() => '1')) await this.forgetPosition();
+  }
+
+  forgetShared() {
+    return AsyncStorage.removeItem(SHARED);
   }
 
   /** Opening the app tells the server where to look for gigs for them, unless they have switched that off. */
