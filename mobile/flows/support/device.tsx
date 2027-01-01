@@ -13,7 +13,14 @@ Object.defineProperty(globalThis, 'navigator', { value: { product: 'ReactNative'
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = false;
 
 // The app logs every request and refusal; a failing step prints the screen instead
-for (const level of ['log', 'warn', 'error'] as const) console[level] = () => undefined;
+for (const level of ['log', 'warn'] as const) console[level] = () => undefined;
+
+/** What nobody would see on a phone, but is a mistake in the app. Each test ends by looking here. */
+export const mistakes: string[] = [];
+console.error = (format: unknown, ...rest: unknown[]) => {
+  // Only React writes its warnings this way: a missing key, a state set while drawing
+  if (typeof format === 'string' && /%s|^Warning: /.test(format)) mistakes.push([format, ...rest].join(' ').slice(0, 600));
+};
 
 export interface Dialog {
   title: string;

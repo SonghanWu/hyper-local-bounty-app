@@ -1,3 +1,4 @@
+import { mistakes } from './device';
 import type { Phone } from './phone';
 
 export type { Phone };
@@ -8,6 +9,7 @@ export { database, mailedCode, mailsTo, pushedTo, sentToHelper, stripeEvent } fr
 const phones: Phone[] = [];
 afterEach(async () => {
   for (const phone of phones.splice(0)) await phone.closeApp();
+  expect(mistakes.splice(0)).toEqual([]);
 });
 
 let handingOut = false;
