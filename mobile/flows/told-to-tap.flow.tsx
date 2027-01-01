@@ -410,9 +410,10 @@ test('news of an unpaid gig is tapped while another is being posted, which then 
   ann.device.gpsMs = 3000;
   await ann.tap('Continue to payment');
   ann.device.tapNotification(id);
-  await ann.sees(/^Pay \$/);
   await ann.answer('Could not post your gig');
   ann.device.gpsMs = 0;
+  // An iPhone keeps the form on top, Android shows the gig that was tapped
+  if (ann.device.os === 'ios') await ann.tap('Close');
   ann.device.card = 'pay';
   await ann.tap(/^Pay \$/);
   await ann.until(() => ann.device.dialogs.length > 0, 'an answer to paying');
