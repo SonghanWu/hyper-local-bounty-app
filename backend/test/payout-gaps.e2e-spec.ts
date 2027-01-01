@@ -7,6 +7,7 @@ import { PushReceiptsService } from '../src/notifications/push-receipts.service'
 import { StripeGateway } from '../src/payments/stripe-gateway';
 import { RedisService } from '../src/redis/redis.service';
 import { User } from '../src/users/user.entity';
+import { UsersService } from '../src/users/users.service';
 import { Harness, stripeError } from './harness';
 import { StripeStandIn } from './stripe-stand-in';
 
@@ -351,5 +352,42 @@ describe('A helper whose Stripe account is gone', () => {
     (h.payments as any).gateway.stripe = new Stripe('sk_unit_test', { host: '127.0.0.1', port: stripe.port, protocol: 'http' });
     expect((await row(person)).stripeAccountId).toBe(old);
     expect(stripe.accounts.size).toBe(accounts);
+  });
+});
+
+describe('A helper who deletes their account while the payday is on them', () => {
+  async function deletesMidRun(cents: number) {
+    const helper = await h.user('Gone');
+    await h.completedOrder(await h.user('Rita', false), helper, 40);
+    const account = (await row(helper)).stripeAccountId;
+    h.mails.length = 0;
+    earn(await row(helper), cents);
+    const balance = h.stripe.getAvailableBalanceCents.bind(h.stripe);
+    jest.spyOn(h.stripe, 'getAvailableBalanceCents').mockImplementationOnce(async (id) => {
+      await h.get(UsersService).deleteAccount(helper.id);
+      return balance(id);
+    });
+    const paid = () => h.stripe.payouts.filter((p) => p.accountId === account).map((p) => p.amount);
+    return { helper, paid };
+  }
+
+  it('what is due still reaches their bank, once, and nobody writes to them', async () => {
+    const { helper, paid } = await deletesMidRun(3000);
+    const push = jest.spyOn(h.get(NotificationsService), 'sendToUser');
+    await h.payments.payOutHelpers(new Date('2038-06-01T10:00:00Z'));
+    await h.payments.payOutHelpers(new Date('2038-06-01T10:05:00Z'));
+    expect(paid()).toEqual([3000]);
+    expect(to(helper)).toHaveLength(0);
+    // The push goes nowhere: deleting cleared their token
+    expect((await row(helper)).expoPushToken).toBeNull();
+    push.mockRestore();
+  });
+
+  it('under the minimum it is left for the next run, which pays it all', async () => {
+    const { paid } = await deletesMidRun(500);
+    await h.payments.payOutHelpers(new Date('2038-07-01T10:00:00Z'));
+    expect(paid()).toEqual([]);
+    await h.payments.payOutHelpers(new Date('2038-08-01T10:00:00Z'));
+    expect(paid()).toEqual([500]);
   });
 });
