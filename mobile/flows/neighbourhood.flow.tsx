@@ -57,6 +57,8 @@ interface Gig {
   status: ModelGig['status'];
   money: ModelGig['money'];
   helper: Who | null;
+  /** Who dropped out of it, and can still be blocked from it. */
+  past: Who[];
   done: boolean;
   disputed: boolean;
   asked: boolean;
@@ -159,7 +161,8 @@ function serverDoes(w: World, who: Who, g: Gig, press: Press, shown?: Gig): Who[
         return tell(mine ? g.helper : g.by);
       }
       if (!running) return null;
-      Object.assign(g, { status: 'PENDING', helper: null, asked: false, declined: false, done: false });
+      const past = [...new Set([...g.past, who])].sort();
+      Object.assign(g, { status: 'PENDING', helper: null, past, asked: false, declined: false, done: false });
       forget();
       return tell(g.by);
     }
@@ -598,6 +601,11 @@ class Neighbourhood {
       for (const b of (await api(token, '/users/me/blocks')).data.blocks) blocks.push(`${who}>${nameOf(b.id)}`);
     }
     const gigs: Gig[] = [];
+    const past = new Map<string, string[]>(
+      database('SELECT id, "pastHelperIds" AS past FROM orders WHERE id = ANY($1::uuid[])', [[...found.keys()]]).map(
+        (row: any) => [row.id, row.past],
+      ),
+    );
     for (const o of found.values()) {
       const by = nameOf(o.requesterId)!;
       const { messages } = (await api(this.accounts[by].token, `/chat/${o.id}/messages`)).data;
@@ -609,6 +617,7 @@ class Neighbourhood {
         status: o.status,
         money: o.paymentStatus,
         helper: nameOf(o.helperId),
+        past: PEOPLE.filter((p) => past.get(o.id)?.includes(this.accounts[p].id)),
         done: !!o.doneAt,
         disputed: !!o.disputedAt,
         asked: !!o.cancelRequestedAt,
@@ -786,6 +795,7 @@ class Neighbourhood {
         status: 'PENDING',
         money: s.card === 'pay' && !trouble ? 'PAID' : 'REQUIRES_PAYMENT',
         helper: null,
+        past: [],
         done: false,
         disputed: false,
         asked: false,
