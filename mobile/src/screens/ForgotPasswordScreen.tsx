@@ -51,7 +51,7 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
       return;
     }
     run(async () => {
-      await api.post('/auth/forgot-password', { email: email.trim() });
+      await api.post('/auth/forgot-password', { email: email.trim() }, { signedOut: true });
       // A refusal of the new code says nothing about the old one
       mayBeChanged.current = false;
       setHadCode(false);
@@ -76,7 +76,7 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
     }
     run(async () => {
       try {
-        await api.post('/auth/reset-password', { email: email.trim(), code, newPassword: password });
+        await api.post('/auth/reset-password', { email: email.trim(), code, newPassword: password }, { signedOut: true });
       } catch (error: any) {
         if (isAnswerLost(error)) mayBeChanged.current = true;
         // A code works once, so this one may have done its work already
