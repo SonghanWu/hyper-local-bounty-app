@@ -171,6 +171,29 @@ describe('Who reads what was written before', () => {
     expect(await read(id, ben)).toEqual([]);
   });
 
+  it('a helper who drops out while the chat is being read gets nothing meant for the next', async () => {
+    const [ann, ben, cat] = await people();
+    const { id } = await h.acceptedOrder(ann, cat);
+    await h.orders.cancelOrder(id, cat.id);
+    await h.orders.acceptOrder(id, ben.id);
+    await say(id, ann, 'Hi Ben');
+    const gigs = (h.get(ChatService) as any).ordersRepository;
+    const find = gigs.findOne.bind(gigs);
+    const looked = jest.spyOn(gigs, 'findOne').mockImplementationOnce(async (how) => {
+      const order = await find(how);
+      await h.orders.cancelOrder(id, ben.id);
+      await h.orders.acceptOrder(id, cat.id);
+      await say(id, ann, 'Cat, the code is 1234');
+      return order;
+    });
+    try {
+      expect(await read(id, ben)).toEqual([]);
+    } finally {
+      looked.mockRestore();
+    }
+    expect(await read(id, cat)).toEqual(['Cat, the code is 1234']);
+  });
+
   it('a gig from before drop-outs were written down: nobody reads what may have been for someone else', async () => {
     const [ann, ben, cat] = await people();
     const { id } = await h.acceptedOrder(ann, ben);

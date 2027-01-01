@@ -88,7 +88,8 @@ export default function MyOrdersScreen({ navigation }: Props) {
   const helping = (myOrders ?? []).filter((order) => order.helper?.id === currentUserId);
 
   const emptyState = () => {
-    if (failed) {
+    // With gigs under the other tab the list is there, and the header says that it may be old
+    if (failed && !myOrders?.length) {
       return (
         <Message
           icon="cloud-offline-outline"

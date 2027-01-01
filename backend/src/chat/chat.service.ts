@@ -180,7 +180,8 @@ export class ChatService {
       .limit(MAX_HISTORY);
     if (userId !== order.requesterId) {
       // A helper who took over must not read what was said to the previous one, also if they did since we looked
-      query.andWhere(order.chatSince ? 'm.createdAt >= o.acceptedAt' : 'o.helperId = :userId', { userId });
+      query.andWhere('o.helperId = :userId', { userId });
+      if (order.chatSince) query.andWhere('m.createdAt >= o.acceptedAt');
     }
     return (await query.getMany()).reverse();
   }
