@@ -81,6 +81,8 @@ suite('StripeGateway against stripe-mock', () => {
       detailsSubmitted: expect.any(Boolean),
       requirementsDue: expect.any(Boolean),
       transfersOff: expect.any(Boolean),
+      // None of both, or one of them: the example account changes with Stripe's version
+      review: (await gateway.getAccountStatus('acct_1')).review,
     });
   });
 });

@@ -280,3 +280,23 @@ describe('A login that has ended', () => {
     }
   });
 });
+
+it.each(['/', '/chat'])('the database fails while a login on %s is checked: the phone comes back by itself, not told that it is over', async (namespace) => {
+  const user = await a.user('Ann');
+  const users = a.get(UsersService);
+  const find = jest.spyOn(users, 'findById').mockRejectedValue(new Error('timeout exceeded when trying to connect'));
+  const socket = io(a.url + namespace, { auth: { token: a.token(user) }, forceNew: true, transports: ['websocket'], reconnectionDelay: 300 });
+  const reasons: string[] = [];
+  socket.on('disconnect', (reason) => reasons.push(reason));
+  try {
+    await until(() => reasons.length > 0);
+    expect(reasons[0]).toBe('transport close');
+    find.mockRestore();
+    await until(() => socket.connected);
+    await new Promise((r) => setTimeout(r, 500));
+    expect(socket.connected).toBe(true);
+  } finally {
+    find.mockRestore();
+    socket.disconnect();
+  }
+});

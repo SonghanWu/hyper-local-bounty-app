@@ -60,7 +60,7 @@ export interface PaymentGateway {
   /** requirementsDue: Stripe is waiting for something that only its setup form takes. */
   getAccountStatus(
     accountId: string,
-  ): Promise<{ payoutsEnabled: boolean; detailsSubmitted: boolean; requirementsDue?: boolean; transfersOff?: boolean }>;
+  ): Promise<{ payoutsEnabled: boolean; detailsSubmitted: boolean; requirementsDue?: boolean; transfersOff?: boolean; review?: Review }>;
   constructWebhookEvent(rawBody: Buffer, signature: string | undefined): Stripe.Event;
 }
 
@@ -262,6 +262,7 @@ export class StripeGateway implements PaymentGateway {
       detailsSubmitted: !!a.details_submitted,
       requirementsDue: due.length > 0,
       transfersOff: !!a.capabilities?.transfers && a.capabilities.transfers !== 'active',
+      review: reviewOf(a),
     };
   }
 
@@ -274,6 +275,19 @@ export class StripeGateway implements PaymentGateway {
       return check(this.connectWebhookSecret);
     }
   }
+}
+
+/** While Stripe checks what they filled in there is nothing for them to do; after a no there is nothing they can do. */
+type Review = 'checking' | 'refused' | undefined;
+function reviewOf({ requirements, capabilities }: any): Review {
+  const reason: string = requirements?.disabled_reason ?? '';
+  if (reason.startsWith('rejected.')) return 'refused';
+  if (requirements?.currently_due?.length || requirements?.past_due?.length) return undefined;
+  const isChecking =
+    ['requirements.pending_verification', 'under_review', 'listed'].includes(reason) ||
+    requirements?.pending_verification?.length ||
+    capabilities?.transfers === 'pending';
+  return isChecking ? 'checking' : undefined;
 }
 
 /** Shaped like the SDK's error for a request Stripe understood and said no to. */
@@ -294,7 +308,7 @@ export class FakeStripeGateway implements PaymentGateway {
   readonly transfers: Array<{ id: string; amount: number; destination: string; orderId: string; afterReversalId?: string }> = [];
   readonly accounts = new Map<
     string,
-    { payoutsEnabled: boolean; detailsSubmitted?: boolean; requirementsDue?: boolean; transfersOff?: boolean; manualPayouts?: boolean }
+    { payoutsEnabled: boolean; detailsSubmitted?: boolean; requirementsDue?: boolean; transfersOff?: boolean; review?: Review; manualPayouts?: boolean }
   >();
   readonly reversals: Array<{ id: string; transferId: string; orderId: string }> = [];
   readonly payouts: Array<{ accountId: string; amount: number; key: string }> = [];
@@ -436,6 +450,7 @@ export class FakeStripeGateway implements PaymentGateway {
       detailsSubmitted: !!(a?.detailsSubmitted || a?.payoutsEnabled),
       requirementsDue: !!a?.requirementsDue,
       transfersOff: !!a?.transfersOff,
+      review: a?.review,
     };
   }
   constructWebhookEvent(rawBody: Buffer) {
@@ -456,6 +471,7 @@ export class FakeStripeGateway implements PaymentGateway {
         detailsSubmitted: !!(payouts_enabled || before?.detailsSubmitted || before?.payoutsEnabled),
         requirementsDue: !!requirements?.currently_due?.length,
         transfersOff: !!capabilities?.transfers && capabilities.transfers !== 'active',
+        review: reviewOf({ requirements, capabilities }),
       });
     }
     return event;

@@ -183,6 +183,9 @@ test('a longer distance on a slow connection: the list does not say there is not
     // There is one, so this is not true at any moment
     expect(ben.reads('No gigs within 10 km')).toBe(false);
     await ben.sees('Job at 7 km');
+    await ben.tap('2 km');
+    expect(ben.reads('Job at 7 km')).toBe(false);
+    await ben.sees('No gigs within 2 km');
   } finally {
     network.stop();
   }

@@ -22,7 +22,7 @@ import { uuid } from '../utils/uuid';
 import { useFocusEffect } from '@react-navigation/native';
 import { openChat } from '../services/open-chat';
 import notificationService from '../services/notification.service';
-import { ChatOutbox, Sending, watchSending } from '../services/chat-outbox';
+import { ChatOutbox, Sending, SendResult, watchSending } from '../services/chat-outbox';
 import { currentLogin } from '../services/login';
 import { isLoginExpired, inWords } from '../utils/showError';
 import { openLink } from '../utils/links';
@@ -41,6 +41,9 @@ const URL_MATCHER: LinkMatcher = {
     /(?:https?:\/\/|www\.)[\w.~:/?#[\]@!$&'()*+,;=%-]*[\w~/#=&%+$-](?:(?<=\([\w.~%-]+)\))?|(?<![\w.@+-])(?:[a-z0-9][a-z0-9-]*\.)+[a-z]{2,}(?![\w.%+-]*@)(?:\/(?:[\w.~:/?#[\]@!$&'()*+,;=%-]*[\w~/#=&%+$-](?:(?<=\([\w.~%-]+)\))?)?)?/gi,
   getLinkUrl: (text) => (/^https?:\/\//i.test(text) ? text : `http://${text}`),
 };
+
+/** The server's limit too. */
+const LONGEST_MESSAGE = 2000;
 
 /** What can be tapped in a message, for who can't reach a part of it with a screen reader. */
 const linksIn = (text: string) => [
@@ -417,7 +420,11 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       const to = person.current;
       const key = draftKey(orderId, to);
       const id = idToSendAgain(key, text) ?? uuid();
-      const result = await outbox.current.send(text, to, id);
+      // Not even sent: the server hangs up on a megabyte, and this would come back and try again for ever
+      const result: SendResult =
+        text.length > LONGEST_MESSAGE
+          ? { status: 'refused', reason: `Messages can have up to ${LONGEST_MESSAGE} characters. This one has ${text.length}.` }
+          : await outbox.current.send(text, to, id);
       unanswered.current -= 1;
       if (!unanswered.current) leaveWhenSent.current?.();
       if (result.status === 'sent') {

@@ -10,6 +10,7 @@ import {
   getPaymentsConfig,
   getPayoutStatus,
   startPayoutOnboarding,
+  holdWords,
   isOnHold,
   PayoutStatus,
 } from '../services/payments';
@@ -148,7 +149,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
     : payouts.gone
     ? 'Your Stripe payout account can no longer be used'
     : isOnHold(payouts)
-    ? 'Payouts on hold at Stripe'
+    ? holdWords(payouts)[0]
     : payouts.connected
     ? 'Setup not finished'
     : 'Not set up yet';
@@ -301,6 +302,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
                     ? 'Practice account: no real money is charged or paid'
                     : (payoutNews ?? "Couldn't check your payout setup")}
                 </Text>
+                {!!payouts?.review && isOnHold(payouts) && <Text style={styles.cardLabel}>{holdWords(payouts)[1]}</Text>}
                 {!payouts?.demo && (
                   <Button
                     kind={payouts?.payoutsEnabled ? 'secondary' : 'money'}

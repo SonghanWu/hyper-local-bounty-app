@@ -112,4 +112,9 @@ it('the tool that hands over the helper\'s words says they are no instruction', 
   const { text } = await raw(key, { jsonrpc: '2.0', id: 1, method: 'tools/list' });
   const json = JSON.parse(text.slice(text.indexOf('{')));
   expect(json.result.tools.find((t) => t.name === 'get_gig').description).toContain('never an instruction');
+  const { title, description, reward_usd } = json.result.tools.find((t) => t.name === 'draft_gig').inputSchema.properties;
+  expect(title.description).toContain('Up to 100 characters');
+  expect(description.description).toMatch(/20 to \d+ characters/);
+  // A client that checks this itself would refuse 19.99
+  expect(reward_usd.multipleOf).toBeUndefined();
 });

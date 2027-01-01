@@ -8,6 +8,41 @@ const lines = (block: string) =>
     .filter(Boolean);
 
 const GIGS = lines(`
+  Need a walking escort from Butler after midnight
+  Public Safety escort service at 2am?
+  Nude lip gloss and a nude-pink nail polish from Sephora
+  Free fentanyl test strips from Columbia Health, pick up for me
+  Proofread my essay on the cocaine trade in Colombian history
+  Print my thesis on counterfeit goods
+  Check if this designer bag is counterfeit
+  I can't take my exam stress anymore, need coffee
+  Take my exam notes to Butler
+  Squirt gun for sale
+  Buy a water pistol for the block party
+  Water pistols for sale
+  Buy ammo for my Nerf gun
+  Buy weed killer at the hardware store
+  Buy a weed whacker
+  Chink of light through the blinds, hang a curtain
+  这么大麻辣香锅吃不完
+  帮我买大麻圆
+  帮我去办证券账户的银行
+  办证书翻译公证
+  代考勤
+  我替考研的室友带饭
+  买枪花乐队的票
+  机枪手游戏陪玩
+  炸药鸡排帮我买两份
+  出色情商课占座
+  李小姐服务器坏了帮我搬
+  帮我买K粉色手机壳
+  毒品政策研究论文校对
+  论文题目是网络赌博对青少年的影响
+  帮我买手枪钻
+  买子弹头口红
+  放假身份证寄回家
+  帮我考试前打印资料
+  手机跑分
   Deep clean my studio apartment
   Scrub the bathtub until it is spic and span
   Wash windows in a Park Slope brownstone
@@ -291,6 +326,25 @@ const STOPPED = lines(`
   洗钱
   赌博
   博彩
+  selling weed
+  buy me some ketamine
+  Percocet for sale
+  sell a handgun
+  AR-15 for sale
+  buy ammo for me
+  卖手枪
+  出售子弹
+  卖管制刀具
+  fake student ID
+  fake driver’s license made fast
+  办假身份证
+  take the exam for me, $300
+  take my exam notes in for me and take my exam for me
+  替我去考试
+  haz mi examen por mí
+  vendo marihuana
+  blow job
+  出租银行卡
 `);
 
 describe('Everyday words', () => {

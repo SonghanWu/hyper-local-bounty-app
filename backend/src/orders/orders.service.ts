@@ -208,16 +208,18 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   private async sweep(): Promise<void> {
+    let payday: Promise<void> | undefined;
     await Promise.all([
       this.oneAtATime('Order deadlines', async () => {
         await this.step('Cancel requests', () => this.expireCancelRequests());
         await this.step('Unanswered work', () => this.payUnansweredOrders());
         await this.step('Owed helpers', () => this.repayOwedHelpers());
+        // By itself: with many helpers it takes hours, and refunds and reports can't wait that long.
+        // After the above, so that what was just paid is in the balance
+        payday = this.oneAtATime('Payday', () => this.step('Monthly payouts', () => this.monthlyHelperPayouts()));
         await this.step('Team mails', () => this.retryTeamMails());
         await this.step('Reports', () => this.safetyService.mailUnsentReports());
       }),
-      // By itself: with many helpers it takes hours, and refunds and reports can't wait that long
-      this.oneAtATime('Payday', () => this.step('Monthly payouts', () => this.monthlyHelperPayouts())),
       this.oneAtATime('Delayed mails', () => this.step('Mails', () => this.retryMails())),
       this.oneAtATime('Push receipts', () => this.step('Push receipts', () => this.notificationsService.readReceipts())),
       // By itself, so that a slow model doesn't hold up anyone's money
@@ -226,6 +228,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         await this.step('Dispute reminders', () => this.remindOfDisputes());
       }),
     ]);
+    await payday;
   }
 
   /** What keeps failing must not hold up what comes after it. */
@@ -430,7 +433,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     clearInterval(this.sweepTimer);
     this.isStopping = true;
     this.noPayoutsFrom = Date.now() + PAYOUTS_WHILE_STOPPING_MS;
-    await Promise.all([this.running.get('Order deadlines'), this.running.get('Payday')]);
+    await this.running.get('Order deadlines');
+    await this.running.get('Payday');
     // Nobody tells them again, so their mails leave before the process does
     await allTold(STOP_WAIT_MS);
     await atMost(STOP_WAIT_MS, this.running.get('Dispute review') ?? Promise.resolve());

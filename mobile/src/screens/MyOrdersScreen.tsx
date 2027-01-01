@@ -44,6 +44,8 @@ interface Order {
   };
 }
 
+const HOUR_MS = 60 * 60 * 1000;
+
 type TabType = 'posted' | 'helping';
 
 export default function MyOrdersScreen({ navigation }: Props) {
@@ -117,16 +119,25 @@ export default function MyOrdersScreen({ navigation }: Props) {
   };
 
   /** What it is waiting for, if that is this person. The gig's page says by when. */
-  const toDo = (order: Order) => {
+  const toDo = (order: Order, tab = activeTab) => {
     if (order.status !== 'ACCEPTED') return null;
     if (order.disputedAt || order.cancelDeclinedAt) return 'In dispute: explain what happened';
     if (order.chargebackAt) {
-      if (activeTab === 'posted') return 'Payment on hold: your bank is reviewing it';
+      if (tab === 'posted') return 'Payment on hold: your bank is reviewing it';
       return order.doneAt ? "Payment on hold: the requester's bank is reviewing it" : 'Payment on hold: please pause the work';
     }
-    if (activeTab === 'helping') return order.cancelRequestedAt ? 'The requester wants to cancel: please answer' : null;
-    return order.doneAt ? `${order.helper?.name} says it's done: please check` : null;
+    if (tab === 'helping') return order.cancelRequestedAt ? 'The requester wants to cancel: please answer' : null;
+    if (!order.doneAt) return null;
+    // Nothing to check any more: the helper is paid automatically
+    if (Date.now() >= new Date(order.doneAt).getTime() + 72 * HOUR_MS) return null;
+    return `${order.helper?.name} says it's done: please check`;
   };
+
+  // The list opens on Posted, and an answer under Helping has a deadline
+  const otherTab: TabType = activeTab === 'posted' ? 'helping' : 'posted';
+  const waitingThere = (otherTab === 'posted' ? posted : helping).filter(
+    (order) => !order.chargebackAt && toDo(order, otherTab),
+  ).length;
 
   const describe = (order: Order) => {
     const waiting = toDo(order);
@@ -153,6 +164,13 @@ export default function MyOrdersScreen({ navigation }: Props) {
           value={activeTab}
           onChange={setActiveTab}
         />
+        {waitingThere > 0 && (
+          <Button
+            kind="link"
+            label={`${waitingThere} ${waitingThere === 1 ? 'gig needs' : 'gigs need'} your answer under ${otherTab === 'posted' ? 'Posted' : 'Helping'}`}
+            onPress={() => setActiveTab(otherTab)}
+          />
+        )}
         {!!stale && (
           <Text style={type.small} accessibilityLiveRegion="polite">
             {stale}
