@@ -107,6 +107,30 @@ describe('Through the real Stripe code', () => {
     expect(who.account.pending.usd).toBe(1700);
   });
 
+  it('a server error at Stripe, repeated for a day under the same key, stops neither paying nor the helper nor a refund', async () => {
+    const who = await helper();
+    const requester = await h.user('Rita', false);
+    const gig = await h.orders.createOrder(requester.id, { title: 'Carry boxes', rewardAmount: 20, latitude: 40.8, longitude: -73.9 });
+    const sheet = async () => (await h.http('POST', `/payments/orders/${gig.id}/payment-sheet`, { as: await user(requester.id) })).status;
+    stripe.trouble.push({ route: 'POST /v1/payment_intents', status: 500 });
+    await expect(sheet()).rejects.toThrow('broke the server');
+    expect(await sheet()).toBe(200);
+    await news('payment_intent.succeeded', stripe.pay((await h.order(gig.id)).paymentIntentId));
+
+    await h.orders.acceptOrder(gig.id, who.user.id);
+    await h.orders.markDone(gig.id, who.user.id);
+    stripe.trouble.push({ route: 'POST /v1/transfers', status: 500 });
+    await expect(h.orders.completeOrder(gig.id, requester.id)).rejects.toThrow();
+    await h.orders.completeOrder(gig.id, requester.id);
+    expect(transfersFor(gig.id).map((t) => t.amount)).toEqual([1700]);
+
+    const other = await paid();
+    stripe.trouble.push({ route: 'POST /v1/refunds', status: 500 });
+    await expect(h.orders.cancelOrder(other.id, other.requester.id)).rejects.toThrow();
+    await h.orders.cancelOrder(other.id, other.requester.id);
+    expect(await h.order(other.id)).toMatchObject({ status: 'CANCELLED', paymentStatus: 'REFUNDED' });
+  });
+
   it('leads to the setup form until it is filled in, and from then on to their page at Stripe, where the bank can be changed', async () => {
     const person = await h.user('Hank', false);
     const setUp = async () => (await h.http('POST', '/payments/connect/onboard', { as: await user(person.id) })).body.url;

@@ -59,11 +59,85 @@ test('Profile shows no empty form while the newest answer is on its way', async 
   await ann.until(first.answered, 'the first request');
   await ann.leaveAndReturn();
   await ann.until(second.answered, 'the second request');
-  first();
-  await sleep(500);
+  await sleep(300);
   expect(ann.reads('Save changes')).toBe(false);
-  second();
+  first();
   await ann.sees('Save changes');
+  expect(ann.typedIn('Name')).toBe('Ann');
+  second();
+  await sleep(300);
+  expect(ann.typedIn('Name')).toBe('Ann');
+});
+
+test('Profile opens although the newer of two tries failed', async () => {
+  const { ann } = await annWithGig();
+  const route = /^GET \/users\/me$/;
+  const first = trouble.hold(route);
+  trouble.on(route, { status: 500 });
+  await ann.tap('Profile');
+  await ann.until(first.answered, 'the first request');
+  await ann.leaveAndReturn();
+  await ann.answer("Couldn't load your profile");
+  first();
+  await ann.sees('Save changes');
+  expect(ann.typedIn('Name')).toBe('Ann');
+});
+
+test('a further distance is searched although a reload nobody asked for failed meanwhile', async () => {
+  const there = somewhere();
+  await postGig(await newcomer(phoneFor('Ann'), there), 'Walk the dog');
+  const ben = await newcomer(phoneFor('Ben', trouble), { latitude: there.latitude + 0.0315, longitude: there.longitude });
+  await postGig(ben, 'Mow the lawn');
+  const [{ id }] = await ben.myGigs();
+  const cat = await newcomer(phoneFor('Cat'), there);
+  await setUpPayouts(cat);
+  await ben.tap('Nearby');
+  await ben.tap('1 km');
+  await ben.sees('No gigs within 1 km');
+
+  const route = /^GET \/orders\/nearby/;
+  const first = trouble.hold(route);
+  trouble.on(route, { status: 502 });
+  await ben.tap('5 km');
+  await ben.until(first.answered, 'the search');
+  await cat.call('post', `/orders/${id}/accept`);
+  await ben.until(() => trouble.hits === 2, 'the reload');
+  await sleep(300);
+  first();
+  await ben.sees('Walk the dog');
+});
+
+test('something done to one gig stays under way while another gig is opened and changed', async () => {
+  const { ann } = await annWithGig();
+  await postGig(ann, 'Walk the dog');
+  const gigs = await ann.myGigs();
+  const [lawn, dog] = ['Mow the lawn', 'Walk the dog'].map((title) => gigs.find((gig) => gig.title === title)!.id);
+  await openMyGig(ann, 'Mow the lawn');
+  let end!: () => void;
+  const until = new Promise<void>((resolve) => (end = resolve));
+  const cancels = (id: string) => trouble.on(new RegExp(`^POST /orders/${id}/cancel$`), { status: 500, until });
+  cancels(lawn);
+  await ann.tap('Cancel gig');
+  await ann.answer(/^Cancel this gig/, 'Cancel gig');
+  await ann.until(() => trouble.hits === 1, 'the first cancel');
+
+  ann.device.tapNotification(dog);
+  await ann.sees('Walk the dog');
+  cancels(dog);
+  await ann.tap('Cancel gig');
+  await ann.answer(/^Cancel this gig/, 'Cancel gig');
+  await ann.until(() => trouble.hits === 2, 'the second cancel');
+
+  ann.device.tapNotification(lawn);
+  await ann.sees('Mow the lawn');
+  await ann.sees('Requester');
+  await sleep(300);
+  expect(ann.buttons()).not.toContain('Cancel gig');
+  expect(ann.buttons()).not.toContain('Edit gig');
+  end();
+  await ann.answer('Could not cancel this gig');
+  await ann.answer('Could not cancel this gig');
+  await ann.until(() => ann.buttons().includes('Cancel gig'), 'the buttons');
 });
 
 test('an answer to the helper who wrote does not reach the new one when the phone cannot tell who is helping', async () => {

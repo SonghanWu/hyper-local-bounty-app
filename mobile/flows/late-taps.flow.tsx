@@ -137,16 +137,16 @@ test('news tapped while "Log out?" is up: logging out still ends on the login pa
   expect(ann.canGoBack()).toBe(false);
 });
 
-test('"Payout returned" tapped with a gig half written: the form keeps its words and closes to the Wallet', async () => {
+test('"Payout returned" tapped with a gig half written: the Wallet opens, and the form keeps its words', async () => {
   const [ann] = await neighbours('Ann');
   await ann.tap('Post a gig');
   await ann.type('What do you need done?', 'Paint the shed');
   ann.device.tapNotification({ type: 'PAYOUT_RETURNED' });
-  await ann.rest();
-  await ann.sees('Paint the shed');
-  await ann.tap('Close');
-  await ann.sees('Wallet');
+  await ann.sees('Payouts');
   await ann.doesNotSee('Gigs near you');
+  await ann.tap('Nearby');
+  await ann.tap('Post a gig');
+  await ann.sees('Paint the shed');
 });
 
 test('news tapped with the payment sheet open: the other gig shows, and the unpaid one is not called paid', async () => {

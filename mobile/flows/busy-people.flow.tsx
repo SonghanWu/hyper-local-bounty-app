@@ -247,8 +247,6 @@ test("A helper's message is tapped while the next gig is half written: nothing t
   await ann.type('Reward in dollars', '35');
   const id = (await ann.myGigs())[0].id;
   ann.device.tapNotification({ orderId: id, type: 'NEW_MESSAGE' });
-  for (let i = 0; i < 8; i++) await ann.rest();
-  await ann.tap('Close');
   await ann.tap('Chat with Bo');
   await ann.sees('Which gate?');
   await ann.goHome();

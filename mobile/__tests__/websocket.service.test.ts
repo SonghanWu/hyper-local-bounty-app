@@ -25,7 +25,7 @@ beforeEach(() => {
   sockets.length = 0;
   for (const level of ['log', 'error'] as const) jest.spyOn(console, level).mockImplementation(() => {});
   token.mockResolvedValue('t1');
-  (io as jest.Mock).mockImplementation(() => (sockets.push(new FakeSocket()), sockets[sockets.length - 1]));
+  (io as jest.Mock).mockClear().mockImplementation(() => (sockets.push(new FakeSocket()), sockets[sockets.length - 1]));
 });
 
 async function connect() {
@@ -38,6 +38,18 @@ it('does not connect without a login', async () => {
   token.mockResolvedValue(null);
   expect(await websocketService.connect()).toBe(false);
   expect(io).not.toHaveBeenCalled();
+});
+
+it('a first attempt still under way ends when another one or a log out takes its place', async () => {
+  const first = await connect();
+  const second = await connect();
+  expect(await first.result).toBe(false);
+  second.socket.up();
+  expect(await second.result).toBe(true);
+
+  const third = await connect();
+  websocketService.disconnect();
+  expect(await third.result).toBe(false);
 });
 
 it('connects although the login could not be read at first', async () => {

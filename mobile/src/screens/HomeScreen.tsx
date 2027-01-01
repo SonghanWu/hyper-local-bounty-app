@@ -212,22 +212,24 @@ export default function HomeScreen({ navigation }: Props) {
     return found;
   };
 
-  const hasList = useRef(false);
+  /** The search the list is from, and its distance; no distance with nothing to show. */
+  const shown = useRef<{ search: number; radius: number | null }>({ search: 0, radius: null });
   const loadGigs = useCallback(async (location: UserLocation, radius: number, quietly = false) => {
     const search = ++latestSearch.current;
     try {
       const response = await api.get('/orders/nearby', {
         params: { latitude: location.latitude, longitude: location.longitude, radius },
       });
-      if (search !== latestSearch.current) return;
+      // Of use although a newer search is under way, which may fail
+      if (search < shown.current.search || radius !== chosenRadius.current) return;
+      shown.current = { search, radius };
       setGigs(response.data.orders);
       setGigsRadius(radius);
       setLoadError(null);
-      hasList.current = true;
     } catch (error: any) {
       // They asked for nothing, and the list they are looking at is still of use
-      if (search !== latestSearch.current || (quietly && hasList.current)) return;
-      hasList.current = false;
+      if (search !== latestSearch.current || (quietly && shown.current.radius === radius)) return;
+      shown.current.radius = null;
       setLoadError(inWords(error));
     }
   }, []);
@@ -327,6 +329,13 @@ export default function HomeScreen({ navigation }: Props) {
       console.log('Could not look up the gigs to follow:', error);
     }
   };
+
+  const isPostingNow = useRef(false);
+  isPostingNow.current = isPosting;
+  // A tapped notification opens another screen. Android takes the form off the screen without
+  // telling, and while it counts as open nothing can be paid; an iPhone keeps it on top.
+  // What was typed stays, and posting closes it itself
+  useFocusEffect(useCallback(() => () => void (isPostingNow.current || setShowPostForm(false)), []));
 
   // iOS can't present Stripe's PaymentSheet (or an alert) while our own sheet
   // is still sliding away: the sheet gets stuck and won't open again.
