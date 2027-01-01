@@ -112,10 +112,14 @@ export interface DeviceState {
   storage: any;
   /** This many reads of the Keychain fail, as while the phone is locked. */
   keychainFailures: number;
+  /** Android: entries that can't be decrypted. Reads throw until written over or deleted. */
+  keychainUnreadable: Set<string>;
   /** Stripe's id of the newest payment. */
   lastPayment: string;
   /** Stripe's side of a payment. Set by phone.tsx. */
   onPaid: (clientSecret: string) => void;
+  /** The person closes the sheet that 'wait' left open. */
+  closeSheet?: () => void;
 }
 
 jest.mock('./device-state', () => ({
@@ -157,6 +161,7 @@ jest.mock('./device-state', () => ({
     keychain: new Map(),
     storage: null,
     keychainFailures: 0,
+    keychainUnreadable: new Set(),
     lastPayment: '',
     onPaid: () => undefined,
   },
@@ -176,10 +181,18 @@ jest.mock('expo-secure-store', () => {
       if (device.keychainFailures > 0 && device.keychainFailures--) {
         throw new Error('User interaction is not allowed');
       }
+      if (device.keychainUnreadable.has(key)) throw new Error('Could not decrypt the value');
       return store.get(key) ?? null;
     },
-    setItemAsync: async (key: string, value: string) => void store.set(key, value),
-    deleteItemAsync: async (key: string) => void store.delete(key),
+    // Neither decrypts what was there before
+    setItemAsync: async (key: string, value: string) => {
+      device.keychainUnreadable.delete(key);
+      store.set(key, value);
+    },
+    deleteItemAsync: async (key: string) => {
+      device.keychainUnreadable.delete(key);
+      store.delete(key);
+    },
   };
 });
 
@@ -481,7 +494,11 @@ jest.mock('@stripe/stripe-react-native', () => {
     presentPaymentSheet: async () => {
       if (device.modalOnScreen && device.os === 'ios') device.modalStuck = true;
       device.sheetsShown += 1;
-      if (device.card === 'wait') return new Promise(() => undefined);
+      if (device.card === 'wait') {
+        return new Promise((resolve) => {
+          device.closeSheet = () => resolve({ error: { code: 'Canceled', message: 'Canceled' } });
+        });
+      }
       if (device.card === 'cancel') return { error: { code: 'Canceled', message: 'Canceled' } };
       if (device.card === 'decline') {
         return { error: { code: 'Failed', message: 'Your card was declined.' } };

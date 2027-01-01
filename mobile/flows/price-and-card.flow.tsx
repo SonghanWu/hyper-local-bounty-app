@@ -186,6 +186,29 @@ test('one unpaid gig on two phones: paid on the tablet while the phone still off
   await nearby(ben, ['Errand on two phones']);
 });
 
+for (const [ending, button, question, told, says] of [
+  ['paid', 'Pay $21.00 to publish', 'Payment received', 'Gig posted', /Payment received/],
+  ['cancelled', 'Cancel gig', 'Gig cancelled', 'Gig cancelled', /cancelled meanwhile/],
+] as const) {
+  test(`${ending} on the tablet while the sheet is open on the phone: closing it asks for no payment`, async () => {
+    const { ann, email, location } = await pair();
+    ann.device.card = 'wait';
+    await fillInGig(ann, `Errand ${ending} elsewhere`, '21');
+    for (let i = 0; i < 80 && !ann.device.sheetsShown; i++) await ann.rest();
+
+    const tablet = await secondPhone(email, location);
+    await openMyGig(tablet, `Errand ${ending} elsewhere`);
+    tablet.device.card = 'pay';
+    await tablet.tap(button);
+    if (ending === 'cancelled') await tablet.answer('Cancel this gig?', 'Cancel gig');
+    await tablet.answer(question);
+
+    ann.device.closeSheet!();
+    expect((await ann.answer(told)).message).toMatch(says);
+    await ann.sees('Gigs near you');
+  });
+}
+
 test('paid on one phone, cancelled on the other before Stripe has said so: the money comes back', async () => {
   const { ann, ben, email, location } = await pair();
   ann.device.card = 'cancel';
