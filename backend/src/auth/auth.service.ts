@@ -8,7 +8,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { User } from '../users/user.entity';
 import { UsersService } from '../users/users.service';
-import { normalizePhone, RegisterDto } from './dto/register.dto';
+import { phoneForms, RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import * as bcrypt from 'bcrypt';
 import { ModerationService } from '../moderation/moderation.service';
@@ -56,8 +56,7 @@ export class AuthService {
     }
 
     if (phone) {
-      const existingUser = await this.usersService.findByPhone(phone);
-      if (existingUser) {
+      if ((await this.usersService.findAllByPhone(phoneForms(phone))).length) {
         throw new ConflictException('Phone number already registered. Log in with it instead, or leave it out here.');
       }
     }
@@ -111,7 +110,7 @@ export class AuthService {
     // Before the password is read, so that a change of it meanwhile ends this login too
     const askedAt = Date.now();
     const { identifier, password } = loginDto;
-    const account = (!identifier.includes('@') && (normalizePhone(identifier) as string)) || identifier;
+    const account = (!identifier.includes('@') && phoneForms(identifier)[0]) || identifier;
     const user = await this.rateLimit.login(account, ip, () => this.findByPassword(identifier, password));
     if (!user) throw new UnauthorizedException('Invalid credentials');
     if (user.suspendedAt) {
@@ -132,10 +131,7 @@ export class AuthService {
     // without them: the password tells which one is meant
     const accounts = identifier.includes('@')
       ? await this.usersService.findAllByEmail(identifier.trim())
-      : [
-          await this.usersService.findByPhone(identifier.trim()),
-          await this.usersService.findByPhone(normalizePhone(identifier) as string),
-        ];
+      : await this.usersService.findAllByPhone([identifier.trim(), ...phoneForms(identifier)]);
     for (const account of accounts) {
       if (account && (await bcrypt.compare(password, account.password))) return account;
     }

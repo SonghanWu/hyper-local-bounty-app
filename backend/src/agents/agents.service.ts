@@ -147,6 +147,8 @@ export class AgentsService {
   }
 
   async draftGig(agent: AgentKey, dto: CreateAgentGigDto) {
+    // Optional for the app, and a field that is left out isn't checked
+    if (!dto.description) throw new BadRequestException('description must be at least 20 characters: the helper has nobody else to ask.');
     assertAgentMayAsk(dto.title, dto.description);
     if (dto.rewardAmount > Number(agent.maxRewardUsd)) {
       throw new BadRequestException(
@@ -312,7 +314,10 @@ export class AgentsService {
     return {
       id: order.id,
       state,
-      next: NEXT[state],
+      next:
+        state === 'cancelled' && (order.refundFailedAt || order.paymentStatus === OrderPaymentStatus.PAID)
+          ? 'Cancelled. The owner does not have the money back yet: PinGig arranges that with them.'
+          : NEXT[state],
       title: order.title,
       description: order.description,
       rewardUsd: Number(order.rewardAmount),

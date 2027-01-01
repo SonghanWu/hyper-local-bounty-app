@@ -145,6 +145,15 @@ test('chargebacks opened, won and lost: the helper reads what was taken back and
   const held = await paidGig(ann, 'Lost while working', 15.55);
   await ben.call('post', `/orders/${held}/accept`);
   for (const id of [open, won, lost, held]) await news(ann, id, 'charge.dispute.created', dispute(id));
+  for (const [phone, tab, says] of [
+    [ben, 'Helping', 'Payment on hold: please pause the work'],
+    [ann, 'Posted', 'Payment on hold: your bank is reviewing it'],
+  ] as const) {
+    await phone.goHome();
+    await phone.tap('My gigs');
+    await phone.tap(new RegExp(`^${tab} \\(`));
+    await phone.sees(says);
+  }
   await openMyGig(ben, 'Lost while working', 'Helping');
   await ben.sees('Payment on hold');
   await news(ann, won, 'charge.dispute.closed', { ...dispute(won), status: 'won' });

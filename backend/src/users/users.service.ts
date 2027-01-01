@@ -6,7 +6,7 @@ import {
   UnauthorizedException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, Not, Repository, IsNull } from 'typeorm';
+import { DataSource, EntityManager, In, Not, Repository, IsNull } from 'typeorm';
 import { randomBytes } from 'crypto';
 import * as bcrypt from 'bcrypt';
 import { Subject } from 'rxjs';
@@ -52,8 +52,9 @@ export class UsersService {
     return users.sort((a, b) => Number(b.email === email) - Number(a.email === email));
   }
 
-  async findByPhone(phone: string): Promise<User | null> {
-    return this.usersRepository.findOne({ where: { phone } });
+  /** More than one only for accounts from before the ways to write a number were compared. */
+  async findAllByPhone(forms: string[]): Promise<User[]> {
+    return this.usersRepository.find({ where: { phone: In(forms) }, order: { createdAt: 'ASC' } });
   }
 
   /** Stripe repeats its events. */

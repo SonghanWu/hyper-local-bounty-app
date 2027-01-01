@@ -134,6 +134,30 @@ describe('One phone number, one account', () => {
   });
 });
 
+describe('One phone number with and without its country code', () => {
+  const american = () => `${212 + Math.floor(Math.random() * 700)}5${Math.floor(1e5 + Math.random() * 9e5)}`.replace(/^(...)(......)$/, '$12$2');
+
+  it('an American number is one account, and logs in, with or without +1', async () => {
+    for (const stored of ['', '+1', '1']) {
+      const n = american();
+      expect(n).toMatch(/^[2-9]\d{2}[2-9]\d{6}$/);
+      expect((await register({ phone: stored + n })).status).toBe(201);
+      for (const typed of [n, `+1 ${n}`, `1-${n.slice(0, 3)}-${n.slice(3)}`, `001${n}`]) {
+        expect((await login(typed)).status).toBe(201);
+        expect((await register({ phone: typed })).status).toBe(409);
+      }
+    }
+  });
+
+  it('a foreign number is the same with 00 as with +, and no other', async () => {
+    const n = `4479${Math.floor(1e7 + Math.random() * 9e7)}`;
+    expect((await register({ phone: `+${n}` })).status).toBe(201);
+    expect((await login(`00${n}`)).status).toBe(201);
+    expect((await register({ phone: `00 ${n}` })).status).toBe(409);
+    expect((await login(`+1${n}`)).status).toBe(401);
+  });
+});
+
 describe('One email address, one account', () => {
   it('capitals and spaces make no difference to signing up or logging in', async () => {
     const email = `mia.${randomUUID().slice(0, 8)}@example.org`;
