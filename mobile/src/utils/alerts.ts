@@ -4,6 +4,9 @@ import { Alert, AppState, Platform } from 'react-native';
 // with its question or the only copy of someone's words. So they take turns here.
 // iPhones stack them by themselves, but lose one raised while the app is not on screen.
 
+/** The first button of news that leads back to what it is about. */
+export const LATER = { text: 'Not now', style: 'cancel' as const };
+
 type Args = Parameters<typeof Alert.alert>;
 
 /** What the alert is about, and whether it has to be read even when there is newer. */
@@ -78,8 +81,11 @@ export function alertsOneAtATime() {
   }
   // A new activity took the old one's dialog with it. News and people's words are
   // shown again; questions are not, as their buttons belong to screens that are gone
-  const news = ({ args: [, , buttons] }: Item) => (buttons?.length ?? 0) < 2;
-  const kept = (open ? [open, ...waiting] : []).filter(news);
+  const news = ({ args: [, , buttons] }: Item) => (buttons?.length ?? 0) < 2 || buttons![0] === LATER;
+  const kept = (open ? [open, ...waiting] : [])
+    .filter(news)
+    // So does the way back to what it is about
+    .map((item) => (item.args[2]?.[0] === LATER ? { ...item, args: item.args.slice(0, 2) as unknown as Args } : item));
   open = null;
   waiting = kept.slice(1);
   if (kept.length) display(kept[0]);
@@ -110,6 +116,12 @@ export function keyedAlert(title: string, message: string, { key, lasting, singl
 /** What waits about this is not true any more. */
 export function dropAlerts(key: string) {
   waiting = waiting.filter((item) => item.key !== key || item.lasting);
+}
+
+/** The login it was for is over. What is on screen already stays until it is put away. */
+export function dropAllAlerts() {
+  waiting = [];
+  unseen = [];
 }
 
 /** For tests: what is still to come. */

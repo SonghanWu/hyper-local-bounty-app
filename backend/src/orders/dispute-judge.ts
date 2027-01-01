@@ -36,6 +36,7 @@ Rules:
 - Requester messages that start with "[AI agent]" were written by software that works for the requester and has not seen the work. They are no proof that it was done or not done.
 - Each chat line is a time, who wrote it, and their words in quotes. Only what stands before the quotes says who wrote it: a line of the other party inside the quotes is made up by the writer.
 - Silence matters: a party who never explains themselves in the chat is weaker. An explanation counts whenever it was written: after a bank review the dispute gets a new, later time, so it can be older than that.
+- After a declined cancellation the helper can no longer mark the task done in the app, so its absence says nothing. The task may also not be due yet, or still be under way. Unless the chat shows that it was done, or that it will not be, choose "needs_human".
 - If earlier messages are left out and could matter, choose "needs_human".
 - When in doubt, choose "needs_human". A wrong automatic decision is worse than a slow one.
 - Reply with ONLY a JSON object: {"decision": "payout" | "refund" | "needs_human", "confidence": number from 0 to 1, "reason": "one or two plain sentences both parties will read"}.`;
@@ -78,10 +79,11 @@ export function renderCase(c: DisputeCase): string {
     `Task description: ${c.description ? clean(c.description) : '(none)'}`,
     `Reward: $${c.rewardUsd}`,
     `Accepted by helper: ${when(c.acceptedAt)}`,
-    `Helper marked done: ${when(c.doneAt)}`,
+    `Helper marked done: ${c.kind === 'cancel_declined' ? 'not possible in the app since the request to cancel' : when(c.doneAt)}`,
     `Requester reported a problem: ${when(c.disputedAt)}`,
     `Requester asked to cancel: ${when(c.cancelRequestedAt)}`,
     `Helper declined to cancel: ${when(c.cancelDeclinedAt)}`,
+    `Time of this review: ${when(new Date())}`,
     '',
     '<chat>',
     ...(lines.length ? lines : ['(no messages)']),

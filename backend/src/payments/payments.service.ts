@@ -120,7 +120,7 @@ export class PaymentsService implements OnModuleInit {
   onLateRefundRefused?: (orderId: string, error: Error) => Promise<void>;
   onPayoutSent?: (helper: User, amountCents: number, key: string) => Promise<void>;
   /** A helper has money due, but Stripe has switched their payouts off. */
-  onPayoutsOff?: (helper: User, amountCents: number, month: string) => Promise<void>;
+  onPayoutsOff?: (helper: User, amountCents: number, month: string, forGood: boolean) => Promise<void>;
   /** Throwing keeps the old account id, which is otherwise lost. */
   onAccountGone?: (helper: User, stripeAccountId: string, found: 'at payday' | 'at payment' | 'at setup') => Promise<void>;
   onTransfersOff?: (helper: User, stripeAccountId: string) => Promise<void>;
@@ -574,8 +574,9 @@ export class PaymentsService implements OnModuleInit {
           if (made) this.tellPayoutSent(helper, made, `monthly-${helper.stripeAccountId}-${month}`);
           continue;
         }
-        if (!helper.stripePayoutsEnabled && !(await this.payoutsOn(helper))) {
-          await this.onPayoutsOff?.(helper, available, month);
+        const before = helper.stripePayoutsEnabled ? null : await this.payoutsOn(helper);
+        if (before && !before.on) {
+          await this.onPayoutsOff?.(helper, available, month, before.refused);
           continue;
         }
         const key = `monthly-${helper.stripeAccountId}-${month}`;
@@ -590,7 +591,7 @@ export class PaymentsService implements OnModuleInit {
         const sent = `${key}-${now.getUTCDate()}-${now.getUTCHours()}-${available}`;
         // The last moment to leave it to the next server
         if (isTooLate()) break;
-        let off = false;
+        let off: { refused: boolean } | null = null;
         let theirs = false;
         await this.gw.createPayout(helper.stripeAccountId, available, sent).catch(async (error) => {
           // Made, with the answer lost: the next run would find nothing to pay, and nobody would tell them
@@ -599,13 +600,14 @@ export class PaymentsService implements OnModuleInit {
           theirs = await this.gw.hasPayout(helper.stripeAccountId, key).catch(() => false);
           if (theirs) return;
           // Switched off without our having heard of it
-          off = error.code === 'payouts_not_allowed' && !(await this.payoutsOn(helper));
-          if (!off) throw error;
+          const current = error.code === 'payouts_not_allowed' ? await this.payoutsOn(helper) : null;
+          if (!current || current.on) throw error;
+          off = current;
         });
         // That server tells them
         if (theirs) continue;
         if (off) {
-          await this.onPayoutsOff?.(helper, available, month);
+          await this.onPayoutsOff?.(helper, available, month, off.refused);
           continue;
         }
         paid += 1;
@@ -649,13 +651,13 @@ export class PaymentsService implements OnModuleInit {
   }
 
   /** Asks Stripe how it is now, and remembers it. */
-  private async payoutsOn(helper: User): Promise<boolean> {
+  private async payoutsOn(helper: User): Promise<{ on: boolean; refused: boolean }> {
     const status = await this.gw.getAccountStatus(helper.stripeAccountId);
     if (canBePaid(status) !== helper.stripePayoutsEnabled) {
       await this.savePayoutsEnabled(helper.id, helper.stripeAccountId, canBePaid(status));
     }
     // What is in their balance already can go to the bank even with transfers off
-    return status.payoutsEnabled;
+    return { on: status.payoutsEnabled, refused: status.review === 'refused' };
   }
 
   /** What Stripe said holds for that account only: they may have a new one by now. */

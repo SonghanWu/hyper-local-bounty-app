@@ -135,7 +135,7 @@ describe('A server that dies between noting a mail as told and sending it', () =
 
   const news: Array<[string, (helper: User) => unknown]> = [
     ['payout sent', (u) => h.payments.onPayoutSent!(u, 1500, `key-${u.id}`)],
-    ['payouts off', (u) => h.payments.onPayoutsOff!(u, 1500, '2026-12')],
+    ['payouts off', (u) => h.payments.onPayoutsOff!(u, 1500, '2026-12', false)],
     ['Stripe account gone', (u) => h.payments.onAccountGone!(u, u.stripeAccountId!, 'at payday')],
     ['transfers off', (u) => h.payments.onTransfersOff!(u, u.stripeAccountId!)],
   ];

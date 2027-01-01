@@ -86,6 +86,8 @@ const REDIS_WAIT_MS = 1000;
 /** Between two pieces of news in unsentTeamMail. */
 const NEXT_NEWS = '\n\n=====\n\n';
 const CANCEL_SWEEP_MS = numberSetting('CANCEL_SWEEP_SECONDS', 600, { min: 1 }) * 1000;
+/** With a run every ten minutes, about an hour. */
+const FAILS_BEFORE_MAIL = 6;
 /** How long both sides get to explain in the chat before the automatic review. */
 export const AI_DISPUTE_DELAY_MS = numberSetting('AI_DISPUTE_DELAY_HOURS', 24) * 60 * 60 * 1000;
 const AI_DISPUTE_MIN_CONFIDENCE = numberSetting('AI_DISPUTE_MIN_CONFIDENCE', 0.8, { max: 1 });
@@ -198,7 +200,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       beforeLeaving(this.tellOfPayout(helper, cents, key));
     this.paymentsService.onPayoutReturned = (account, payout, canceled) =>
       this.handlePayoutReturned(account, payout, canceled);
-    this.paymentsService.onPayoutsOff = (helper, cents, month) => beforeLeaving(this.tellOfPayoutsOff(helper, cents, month));
+    this.paymentsService.onPayoutsOff = (helper, cents, month, forGood) =>
+      beforeLeaving(this.tellOfPayoutsOff(helper, cents, month, forGood));
     this.paymentsService.onAccountGone = (helper, account, found) => beforeLeaving(this.tellOfGoneAccount(helper, account, found));
     this.paymentsService.onTransfersOff = (helper, account) => beforeLeaving(this.tellOfTransfersOff(helper, account));
   }
@@ -231,9 +234,34 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     await payday;
   }
 
+  /** How often each timer has failed since it last worked. */
+  private readonly failing = new Map<string, number>();
+
   /** What keeps failing must not hold up what comes after it. */
   private async step(name: string, work: () => Promise<void>): Promise<void> {
-    await work().catch((error) => this.logger.error(`${name} failed: ${error.message}`));
+    try {
+      await work();
+      this.failing.delete(name);
+    } catch (error) {
+      this.logger.error(`${name} failed: ${error.message}`);
+      const times = (this.failing.get(name) ?? 0) + 1;
+      this.failing.set(name, times);
+      // One bad moment passes by itself; this long it stands still, and nothing else would say so
+      if (times >= FAILS_BEFORE_MAIL) await this.tellOfFailing(name, error.message);
+    }
+  }
+
+  /** Once a day for each, from whichever server notices. */
+  private async tellOfFailing(name: string, reason: string): Promise<void> {
+    await this.dataSource
+      .transaction(async (manager) => {
+        if (!(await this.noteOnce(manager, `failing ${name} ${new Date().toISOString().slice(0, 10)}`))) return;
+        await this.tellTeam(
+          `PinGig's timer "${name}" keeps failing`,
+          `It has failed ${FAILS_BEFORE_MAIL} times in a row, so what it does is not happening now: people may be waiting for money or news.\n\nThe last error: ${reason}\n\nThe server's log has "${name} failed". This mail comes once a day while it goes on.`,
+        );
+      })
+      .catch((error) => this.logger.error(`Could not tell the team that ${name} keeps failing: ${error.message}`));
   }
 
   /** A payday can take longer than the time to the next run. */
@@ -1814,11 +1842,14 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   /** Once a month, for the team and the helper. Throws while the team can't be told, to be tried again. */
-  private async tellOfPayoutsOff(helper: User, cents: number, month: string): Promise<void> {
+  private async tellOfPayoutsOff(helper: User, cents: number, month: string, forGood: boolean): Promise<void> {
     const amount = `$${(cents / 100).toFixed(2)}`;
-    const message =
-      `Your payout of ${amount} could not be sent, because Stripe has paused payouts to your bank. ` +
-      `The money is safe in your Stripe balance. Open Wallet to see what Stripe needs from you; we try again on ${paydayAfter(month)}.`;
+    // Nothing they fill in helps then, and Wallet says the same
+    const message = forGood
+      ? `Your payout of ${amount} could not be sent, because Stripe has closed payouts for your account. ` +
+        'The money is still in your Stripe balance. Please write to team@pin-gig.com.'
+      : `Your payout of ${amount} could not be sent, because Stripe has paused payouts to your bank. ` +
+        `The money is safe in your Stripe balance. Open Wallet to see what Stripe needs from you; we try again on ${paydayAfter(month)}.`;
     const news = await this.dataSource.transaction(async (manager) => {
       const claimed = await manager.query(
         `INSERT INTO team_notices (key) VALUES ($1) ON CONFLICT DO NOTHING RETURNING key`,
@@ -1828,7 +1859,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       const who = helper.deletedAt ? 'Deleted account' : `${helper.name} <${helper.email}>`;
       await this.tellTeam(
         'A helper cannot be paid out',
-        `${amount} is due for ${month}, but Stripe has switched off payouts for this account. The money stays in their Stripe balance.\n\n${who}\nStripe account: ${helper.stripeAccountId}`,
+        `${amount} is due for ${month}, but Stripe has switched off payouts for this account. The money stays in their Stripe balance.${forGood ? ' Stripe has refused the account for good, so this needs a look in the Stripe dashboard.' : ''}\n\n${who}\nStripe account: ${helper.stripeAccountId}`,
       );
       return { mail: await this.holdPayoutMail(manager, helper, message, PAYOUT_NOT_SENT) };
     });

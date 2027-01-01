@@ -23,6 +23,12 @@ const located = async (phone: Phone) => {
   return database('SELECT 1 FROM users WHERE id = $1 AND "lastLocationUpdatedAt" IS NOT NULL', [user.id]).length > 0;
 };
 
+/** The server comes to know where they are, or to forget it. */
+async function becomes(phone: Phone, known: boolean) {
+  for (let i = 0; i < 80 && (await located(phone)) !== known; i++) await phone.rest();
+  expect(await located(phone)).toBe(known);
+}
+
 test('a tablet with location refused leaves the phone its alerts for gigs nearby', async () => {
   const email = emailFor('Ann');
   const phone = await newcomer(phoneFor('Ann'), somewhere(), email);
@@ -35,6 +41,17 @@ test('a tablet with location refused leaves the phone its alerts for gigs nearby
   );
   await sleep(1000);
   expect(await located(tablet)).toBe(true);
+});
+
+test('alerts switched off on the phone in hand stay off after the tablet was used', async () => {
+  const email = emailFor('Ann');
+  const phone = await newcomer(phoneFor('Ann'), somewhere(), email);
+  await phone.toggle('Alerts for new gigs');
+  await becomes(phone, false);
+  const tablet = await secondPhone(phone, email);
+  await becomes(tablet, true);
+  await phone.leaveAndReturn();
+  await becomes(phone, false);
 });
 
 test('both phones in one chat: each shows what was typed on the other, and so does the helper\'s', async () => {

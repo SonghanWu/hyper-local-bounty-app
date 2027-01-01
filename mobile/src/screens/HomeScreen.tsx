@@ -106,14 +106,22 @@ export default function HomeScreen({ navigation }: Props) {
     };
     unfinishedGig.read().then((gig) => (posting.current ??= gig));
     tellAboutStartedPayment();
-    locationService.isSwitchedOff().then((off) => {
-      setWantsAlerts(!off);
-      // The server may not have heard of it yet, or got a position from another phone
+    // The server may not have heard of it yet, or got a position from another phone
+    const keepOff = async () => {
+      const off = await locationService.isSwitchedOff();
       if (off) locationService.forgetPosition();
-    });
+      return off;
+    };
+    keepOff().then((off) => setWantsAlerts(!off));
+    // A gig that was on hold or open again goes on: the distance warnings too
+    const handleNews = (news: any) => {
+      if (news?.status === 'ACCEPTED') followMine();
+    };
     websocketService.on('connect', handleConnect);
+    websocketService.on('order_accepted', handleNews);
     const appState = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
+      keepOff();
       locateAgain();
       followMine();
       notificationService.isRefused().then(setRefusesNotifications);
@@ -121,6 +129,7 @@ export default function HomeScreen({ navigation }: Props) {
 
     return () => {
       websocketService.off('connect', handleConnect);
+      websocketService.off('order_accepted', handleNews);
       appState.remove();
       // Cleanup on unmount
       locationService.stopTracking();

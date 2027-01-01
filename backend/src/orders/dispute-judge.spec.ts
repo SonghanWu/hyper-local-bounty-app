@@ -64,6 +64,13 @@ describe('renderCase', () => {
     expect(text).not.toMatch(/of the requester are left out/);
   });
 
+  it('does not hold it against a helper that the app had no "done" for them, and says what time it is', () => {
+    const text = renderCase({ ...base, kind: 'cancel_declined', doneAt: null });
+    expect(text).not.toContain('marked done: never');
+    expect(text).toContain('Helper marked done: not possible in the app');
+    expect(text).toMatch(/Time of this review: \d{4}-/);
+  });
+
   it('says when there are no messages', () => {
     expect(renderCase(base)).toContain('(no messages)');
   });

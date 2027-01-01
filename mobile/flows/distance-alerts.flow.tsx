@@ -160,6 +160,22 @@ test('the helper drops out: the requester is not warned about a gig nobody is co
   expect(warnings(ann)).toEqual([]);
 });
 
+test('dropped by one helper and taken by the next: the requester is warned again, without opening the gig', async () => {
+  const { spot, ann, ben } = await takenGig();
+  const cat = await newcomer(phoneFor('Cat'), spot);
+  await setUpPayouts(cat);
+  await openMyGig(ann, 'Fix the gate');
+  await ann.goHome();
+  await share(ann);
+  const { id } = (await ann.myGigs())[0];
+  await ben.call('post', `/orders/${id}/cancel`);
+  for (let i = 0; i < 10; i++) await ann.rest();
+  await cat.call('post', `/orders/${id}/accept`);
+  for (let i = 0; i < 20; i++) await ann.rest();
+  await walk(ann, north(spot, 900), 600);
+  expect(warnings(ann)).toHaveLength(1);
+});
+
 test('the app closed and opened while helping: the warning still comes, without visiting My gigs first', async () => {
   const { spot, ben } = await takenGig();
   await ben.closeApp();

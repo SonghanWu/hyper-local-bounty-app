@@ -34,6 +34,8 @@ interface Props {
 export default function LoginScreen({ navigation }: Props) {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [isPastHero, setIsPastHero] = useState(false);
+  const heroBottom = useRef(Infinity);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useFormError();
   const insets = useSafeAreaInsets();
@@ -104,13 +106,18 @@ export default function LoginScreen({ navigation }: Props) {
       style={styles.screen}
       behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
     >
-      {focused && <StatusBar style="light" />}
+      {focused && <StatusBar style={isPastHero ? 'dark' : 'light'} />}
       <ScrollView
         contentContainerStyle={styles.scroll}
         keyboardShouldPersistTaps="handled"
         bounces={false}
+        // The clock stands on the white form then
+        scrollEventThrottle={50}
+        onScroll={({ nativeEvent }) => setIsPastHero(nativeEvent.contentOffset.y > heroBottom.current - insets.top)}
       >
-        <View style={[styles.hero, { minHeight: heroHeight, paddingTop: insets.top + 16 }]}>
+        <View
+          onLayout={({ nativeEvent }) => (heroBottom.current = nativeEvent.layout.height)}
+          style={[styles.hero, { minHeight: heroHeight, paddingTop: insets.top + 16 }]}>
           <StreetMap />
           <View style={styles.brand}>
             <Image source={require('../../assets/logo.png')} style={styles.logo} />

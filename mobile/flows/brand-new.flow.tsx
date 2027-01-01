@@ -43,6 +43,10 @@ test('Android: an email mistyped at sign-up is seen, and they start again with t
 
   await ann.tap('Wrong email address?');
   await ann.answer('Start again?', 'Start again');
+  // Something is seen to happen until it is done
+  const isBusy = () => ann.elements().some(({ props }) => props.accessibilityState?.busy);
+  await ann.until(() => isBusy() || ann.reads('Create your account'), 'for a sign that it works');
+  expect(isBusy()).toBe(true);
   await ann.sees('Create your account');
   expect(accounts(typo)).toBe(0);
   // The form is already there: no "Create account" to tap first
