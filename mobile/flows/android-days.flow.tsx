@@ -484,6 +484,7 @@ test('an edit saved on a slow day: back closes the form and the page; reopened i
   await ann.sees('New words');
   await ann.type(TITLE_FIELD, 'Newest words');
   await ann.tap('Save changes');
+  await ann.savedChanges();
   await ann.sees('Newest words');
   await ann.doesNotSee(TITLE_FIELD);
 });

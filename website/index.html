@@ -82,7 +82,9 @@
     .steps li:nth-child(1) .shot { background: #ff9a8b; }
     .steps li:nth-child(2) .shot { background: #5b3aa6; }
     .steps li:nth-child(3) .shot { background: #2fb5a5; }
-    .chat { height: 100%; padding: 16px 14px; font-size: 15px; line-height: 1.4; }
+    /* The chat is words: its box grows with them and never cuts a message */
+    .shot:has(.chat) { height: auto; min-height: 400px; }
+    .chat { min-height: 372px; padding: 16px 14px; font-size: 15px; line-height: 1.4; }
     .chat p { width: fit-content; max-width: 86%; padding: 9px 13px; border-radius: 14px; margin-top: 10px; background: #fff; }
     .chat p.me { margin-left: auto; background: var(--navy); color: #fff; }
     .chat b { display: block; border-bottom: 1px solid var(--line); padding-bottom: 12px; }

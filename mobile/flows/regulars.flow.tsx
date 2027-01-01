@@ -492,6 +492,7 @@ test('edited while the other is looking, then taken: the new words are everywher
   await ann.type('What do you need done?', 'Carry two chairs');
   await ann.type('Details (optional)', 'Third floor, no lift');
   await ann.tap('Save changes');
+  await ann.savedChanges();
   await ann.sees('Third floor, no lift');
   gig.title = 'Carry two chairs';
 
@@ -515,6 +516,7 @@ test('edited while the other is looking, then taken: the new words are everywher
   await ben.tap('Edit gig');
   await ben.type('What do you need done?', 'Hang two mirrors');
   await ben.tap('Save changes');
+  await ben.savedChanges();
   await ben.sees('Hang two mirrors');
   his.title = 'Hang two mirrors';
   await ben.tap(/^Pay /);

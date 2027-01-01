@@ -313,6 +313,7 @@ test('the requester always has the door: My gigs, after editing, from far away, 
   await ann.tap('Edit gig');
   await ann.type('What do you need done?', 'Mow the back lawn');
   await ann.tap('Save changes');
+  await ann.savedChanges();
   await ann.sees('Mow the back lawn');
   await toldExactly(ann, home);
   await openNearbyGig(ben, 'Mow the back lawn');

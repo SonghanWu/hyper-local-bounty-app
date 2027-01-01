@@ -150,6 +150,7 @@ test('Four gigs posted back to back: one reworded, one cancelled open, one cance
   await ann.tap('Edit gig');
   await ann.type(TITLE_FIELD, 'Gig one, reworded');
   await ann.tap('Save changes');
+  await ann.savedChanges();
   await ann.sees('Gig one, reworded');
 
   await ann.answer(await cancel(ann, 'Gig two'));

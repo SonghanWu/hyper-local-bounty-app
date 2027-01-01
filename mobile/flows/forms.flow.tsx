@@ -142,6 +142,7 @@ test('a reward of a few cents, an empty title, then an edit that empties it: sai
   expect(ann.reads('By the gate')).toBe(true);
   await ann.type('What do you need done?', 'Sweep');
   await ann.tap('Save changes');
+  await ann.savedChanges();
   await ann.sees('By the gate');
 });
 
