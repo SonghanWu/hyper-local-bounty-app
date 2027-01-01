@@ -7,7 +7,7 @@
 import fs from 'fs';
 import { database, Network, phoneFor, stripeEvent, type Phone } from './support';
 import type { Tapped } from './support/device';
-import { chat, emailFor, logIn, logOut, neighbours, newcomer, openMyGig, somewhere } from './support/people';
+import { chat, emailFor, fillInGig, logIn, logOut, neighbours, newcomer, openMyGig, somewhere } from './support/people';
 import { paidGig, setUpPayouts } from './support/seed';
 
 const jwt = require('../../backend/node_modules/jsonwebtoken');
@@ -374,14 +374,27 @@ test('a new gig half written when news is tapped: the gig opens, and the words a
   await ann.type(TITLE_FIELD, 'Half written: fix the gate');
   await ann.type('Reward in dollars', '35');
   ann.device.tapNotification(id);
-  await settle(ann);
-  // The form is still in front; closing it shows what they tapped
-  await ann.tap('Close');
   await showsGig(ann, id);
   await backToTabs(ann);
   await ann.tap('Post a gig');
   await ann.sees('Half written: fix the gate');
   await ann.sees('35');
+});
+
+test('a new gig half written when news of an unpaid one is tapped: that one can be paid', async () => {
+  const { ann } = await pair();
+  ann.device.card = 'cancel';
+  await fillInGig(ann, unique('Not paid yet'));
+  await ann.answer('Payment needed');
+  const [{ id }] = await ann.myGigs();
+  await ann.goHome();
+  await ann.tap('Post a gig');
+  await ann.type(TITLE_FIELD, 'Half written: fix the gate');
+  ann.device.tapNotification(id);
+  ann.device.card = 'pay';
+  await ann.tap(/^Pay \$/);
+  await ann.until(() => ann.device.dialogs.length > 0, 'an answer to paying');
+  await ann.doesNotSee(/^Pay \$/);
 });
 
 test('a gig half reworded when news about that gig is tapped: the words stay, and there is still only one page', async () => {

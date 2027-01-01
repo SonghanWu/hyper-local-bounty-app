@@ -328,6 +328,13 @@ export default function HomeScreen({ navigation }: Props) {
     }
   };
 
+  const isPostingNow = useRef(false);
+  isPostingNow.current = isPosting;
+  // A tapped notification opens another screen. Android takes the form off the screen without
+  // telling, and while it counts as open nothing can be paid; an iPhone keeps it on top.
+  // What was typed stays, and posting closes it itself
+  useFocusEffect(useCallback(() => () => void (isPostingNow.current || setShowPostForm(false)), []));
+
   // iOS can't present Stripe's PaymentSheet (or an alert) while our own sheet
   // is still sliding away: the sheet gets stuck and won't open again.
   const closePostForm = () =>
