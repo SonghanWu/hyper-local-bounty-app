@@ -99,9 +99,9 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const [stale, setStale] = useState(false);
   useAnnounce(stale && STALE);
   const [currentUserId, setCurrentUserId] = useState('');
-  /** The gig something is being done to. A tapped notification can put another one here meanwhile. */
-  const [processingId, setProcessingId] = useState('');
-  const isProcessing = processingId === orderId;
+  /** The gigs something is being done to. A tapped notification can put another one here meanwhile. */
+  const [processing, setProcessing] = useState<string[]>([]);
+  const isProcessing = processing.includes(orderId);
   const [payments, setPayments] = useState<PaymentsConfig | null>(null);
 
   const [showEditForm, setShowEditForm] = useState(false);
@@ -213,7 +213,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     return () => appState.remove();
   }, [orderId, tappedAt]);
 
-  const finished = () => setProcessingId((id) => (id === orderId ? '' : id));
+  const started = () => setProcessing((ids) => [...ids, orderId]);
+  const finished = () => setProcessing((ids) => ids.filter((id) => id !== orderId));
   const isStillThere = () => onScreen.current && shownId.current === orderId && navigation.isFocused();
   /** By the time the server answers, they may be looking at another gig. */
   const tell = (title: string, message = '') =>
@@ -237,7 +238,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       {
         text: 'Accept',
         onPress: async () => {
-          setProcessingId(orderId);
+          started();
           try {
             const response = await api.post(`/orders/${orderId}/accept`, {
               // What they are saying yes to
@@ -273,7 +274,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
 
   const handlePay = async () => {
     if (!order) return;
-    setProcessingId(orderId);
+    started();
     const result = await payForOrder(order.id, isStillThere, order.title);
     if (result === 'paid' || result === 'confirming') {
       await loadOrderDetail();
@@ -308,7 +309,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         {
           text: 'Complete',
           onPress: async () => {
-            setProcessingId(orderId);
+            started();
             try {
               // Who they are saying yes to
               const response = await api.post(`/orders/${orderId}/complete`, { helperId: order.helper?.id });
@@ -362,7 +363,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         text: dropsOut ? 'Drop out' : 'Cancel gig',
         style: 'destructive',
         onPress: async () => {
-          setProcessingId(orderId);
+          started();
           try {
             const response = await api.post(`/orders/${orderId}/cancel`, { outcome });
             if (response.data.success) {
@@ -396,7 +397,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       {
         text: action,
         onPress: async () => {
-          setProcessingId(orderId);
+          started();
           let failed = false;
           try {
             // Another helper may have taken over while the question was up
@@ -444,7 +445,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
           text: approve ? 'Agree' : 'Decline',
           style: approve ? 'destructive' : 'default',
           onPress: async () => {
-            setProcessingId(orderId);
+            started();
             let failed = false;
             try {
               await api.post(`/orders/${orderId}/cancel-request/${answer}`);
@@ -462,7 +463,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   };
 
   const handleEditOrder = async (_: GigDraft, changed: Partial<GigDraft>): Promise<boolean> => {
-    setProcessingId(orderId);
+    started();
     let saved = false;
     try {
       // Whether the form said that saving opens the gig again

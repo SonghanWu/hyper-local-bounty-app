@@ -25,7 +25,7 @@ beforeEach(() => {
   sockets.length = 0;
   for (const level of ['log', 'error'] as const) jest.spyOn(console, level).mockImplementation(() => {});
   token.mockResolvedValue('t1');
-  (io as jest.Mock).mockImplementation(() => (sockets.push(new FakeSocket()), sockets[sockets.length - 1]));
+  (io as jest.Mock).mockClear().mockImplementation(() => (sockets.push(new FakeSocket()), sockets[sockets.length - 1]));
 });
 
 async function connect() {

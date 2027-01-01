@@ -101,7 +101,10 @@ export class ServerTrouble {
       this.hits += 1;
       if (fault.status && !fault.afterDoingIt) {
         request.resume();
-        return void request.on('end', () => fail(fault.status!));
+        return void request.on('end', async () => {
+          await fault.until;
+          fail(fault.status!);
+        });
       }
     }
     const headers = { ...request.headers, 'x-forwarded-for': this.from ?? request.socket.remoteAddress };
