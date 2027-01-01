@@ -40,9 +40,9 @@ test('after a chargeback the wallet no longer counts the money as earned, until 
   const dispute = { id: `dp_${id}`, payment_intent: paymentIntentId };
   await stripeEvent('charge.dispute.created', dispute);
   await ben.tap('Wallet');
-  await ben.sees("Taken back by the requester's bank: Disputed job");
+  await ben.sees('On hold while the bank reviews it: Disputed job');
   await stripeEvent('charge.dispute.closed', { ...dispute, status: 'won' });
   await ben.pullToRefresh();
-  await ben.doesNotSee("Taken back by the requester's bank: Disputed job");
+  await ben.doesNotSee(/^(Taken back|On hold)/);
   await ben.sees('Earned: Disputed job');
 });

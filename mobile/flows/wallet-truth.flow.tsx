@@ -164,7 +164,7 @@ test('chargebacks opened, won and lost: the helper reads what was taken back and
   const rows = await wallet(ben, 'Earned: Won case');
   expect(rows).toEqual({
     'Earned: Open case': 1062,
-    "Taken back by the requester's bank: Open case": -1062,
+    'On hold while the bank reviews it: Open case': -1062,
     'Earned: Won case': 2830,
     'Earned: Lost case': 858,
     "Taken back by the requester's bank: Lost case": -858,

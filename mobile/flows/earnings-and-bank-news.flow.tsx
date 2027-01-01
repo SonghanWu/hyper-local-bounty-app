@@ -284,9 +284,9 @@ test('chargebacks after the work was paid: one lost, one won, one still open, in
 
   const rows = await wallet(ben, 'Earned: Lost one');
   expect(total(rows)).toBe(3863);
-  expect(rows.filter(([line]) => line.startsWith('Taken')).map(([line]) => line).sort()).toEqual([
+  expect(rows.filter(([line]) => /^(Taken|On hold)/.test(line)).map(([line]) => line).sort()).toEqual([
+    'On hold while the bank reviews it: Open one',
     "Taken back by the requester's bank: Lost one",
-    "Taken back by the requester's bank: Open one",
   ]);
   const annRows = await wallet(ann, 'Refunded: Lost one');
   expect(total(annRows)).toBe(-(4545 + 1234));

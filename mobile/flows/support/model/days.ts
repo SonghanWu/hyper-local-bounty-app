@@ -566,7 +566,7 @@ export class Days {
     await phone.pullToRefresh();
     const history = () => {
       const lines = phone.lines();
-      const titles = lines.filter((line) => /^(Paid|Earned|Refunded|Taken back by the requester's bank): /.test(line));
+      const titles = lines.filter((line) => /^(Paid|Earned|Refunded|Taken back by the requester's bank|On hold while the bank reviews it): /.test(line));
       const amounts = lines.filter((line) => /^[+−]\$/.test(line));
       return titles.map((title, i) => `${title} ${amounts[i]}`).sort();
     };

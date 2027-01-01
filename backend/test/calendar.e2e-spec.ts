@@ -203,7 +203,9 @@ describe('Deadlines', () => {
     await h.orders.settleDisputes();
     // Who settles it reads when it really happened, not when the time to explain started again
     const { doneAt, disputedAt, cancelRequestedAt, cancelDeclinedAt } = before;
-    expect(judge.mock.calls[0][0]).toMatchObject({ doneAt, disputedAt, cancelRequestedAt, cancelDeclinedAt });
+    expect(judge).toHaveBeenCalledWith(
+      expect.objectContaining({ doneAt, disputedAt, cancelRequestedAt, cancelDeclinedAt }),
+    );
     judge.mockRestore();
     expect((await h.order(order.id)).status).toBe(OrderStatus.CANCELLED);
   });

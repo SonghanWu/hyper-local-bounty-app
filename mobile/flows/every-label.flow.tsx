@@ -437,8 +437,8 @@ test('money that came back: refunded, never paid for, and taken back by the bank
   await ben.sees('+$170.00');
   await stripeEvent('charge.dispute.created', { id: `dp_${done}`, payment_intent: gig.paymentIntentId });
   await ben.pullToRefresh();
-  await ben.sees("Taken back by the requester's bank: Paid out job");
-  await ben.tap("Taken back by the requester's bank: Paid out job");
+  await ben.sees('On hold while the bank reviews it: Paid out job');
+  await ben.tap('On hold while the bank reviews it: Paid out job');
   await ben.sees('Requester');
   await ben.goBack();
   await ann.tap('Wallet');
