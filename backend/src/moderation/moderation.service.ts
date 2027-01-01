@@ -41,7 +41,7 @@ const HARMLESS_PHRASES = [
   /大麻[烦袋绳花将雀]|办证明|(?<=[a-z])k\s*粉|办证件|枪手队/,
   // The term starts inside another word: "disinfectant", "sick note", "test of time"
   /(?<=[消病])毒品|(?<=[放请病休产事])假证明|现代考|古代考|时代考验|代考古|(?<=[支救])援交/,
-  /(?<=[颜肤气脸角景特])色情|(?<=[个弹次业定针时])性服务|(?<=[水胶喷钉焊])枪(?:手|支架)/,
+  /(?<=[颜肤气脸角景特])色情|(?<![一二两三四五几每这整\d])个性服务|(?<=一次|弹|稳定)性服务|(?<=[水胶喷钉焊])枪(?:手|支架)/,
   // Nail gun staples, labour cost, wallet
   /[买卖]枪钉|砍人工|洗钱[包币]/,
   /\b(?:en|du|le|un|de)\s+retard\b/,

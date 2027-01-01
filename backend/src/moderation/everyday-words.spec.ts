@@ -1,9 +1,9 @@
-import { ModerationService } from "./moderation.service";
+import { ModerationService } from './moderation.service';
 
 const service = new ModerationService();
 const lines = (block: string) =>
   block
-    .split("\n")
+    .split('\n')
     .map((l) => l.trim())
     .filter(Boolean);
 
@@ -245,6 +245,9 @@ const STOPPED = lines(`
   援交
   卖淫
   性服务
+  24小时性服务
+  上门专业性服务
+  提供两个性服务
   小姐服务
   毒品
   卖毒品
@@ -270,12 +273,12 @@ const STOPPED = lines(`
   博彩
 `);
 
-describe("Everyday words", () => {
+describe('Everyday words', () => {
   it.each([
     ...GIGS,
     ...CHAT,
     // Allowed in a name field only
-    ...NAMES.filter((n) => !n.startsWith("Kike")),
+    ...NAMES.filter((n) => !n.startsWith('Kike')),
   ])('allows "%s"', (text) => {
     expect(service.findViolation(text)).toBeNull();
   });
@@ -286,8 +289,6 @@ describe("Everyday words", () => {
 
   it.each(STOPPED)('still stops "%s"', (text) => {
     // "\u200B" in the table stands for a zero-width space
-    expect(
-      service.findViolation(text.replace("\\u200B", "\u200B")),
-    ).not.toBeNull();
+    expect(service.findViolation(text.replace('\\u200B', '\u200B'))).not.toBeNull();
   });
 });
