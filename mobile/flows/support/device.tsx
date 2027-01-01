@@ -545,6 +545,8 @@ jest.mock('@stripe/stripe-react-native', () => {
       return null;
     },
     initPaymentSheet: async (options: { paymentIntentClientSecret: string; returnURL?: string }) => {
+      // StripeSdkImpl+PaymentSheet.swift lets go of the sheet that is up, so nobody hears how it ends
+      if (device.os === 'ios') device.closeSheet = undefined;
       returnURL = options.returnURL;
       clientSecret = options.paymentIntentClientSecret;
       return {};
@@ -555,7 +557,10 @@ jest.mock('@stripe/stripe-react-native', () => {
       device.payerKnown = true;
       if (device.card === 'wait') {
         return new Promise((resolve) => {
-          device.closeSheet = () => resolve({ error: { code: 'Canceled', message: 'Canceled' } });
+          device.closeSheet = () => {
+            device.closeSheet = undefined;
+            resolve({ error: { code: 'Canceled', message: 'Canceled' } });
+          };
         });
       }
       if (device.card === 'cancel') return { error: { code: 'Canceled', message: 'Canceled' } };

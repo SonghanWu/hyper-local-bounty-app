@@ -1249,7 +1249,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           `Stripe refused to move money for order ${order.id}`,
           `PinGig heard "${kind}" for "${order.title}" ($${order.rewardAmount}), but could not act on it: ${error.message}\n\n${
             issue.kind === 'chargeback_won' ? 'The helper has not been paid again yet. ' : ''
-          }Stripe repeats the event for a few days, and PinGig tries again each time. If that does not help, settle it in the Stripe dashboard.\n\nStripe payment: ${issue.paymentIntentId}`,
+          }Stripe repeats the event for a few days, and PinGig tries again each time. ${
+            issue.kind === 'chargeback_won'
+              ? 'Do not send them the money by hand meanwhile: PinGig does not see such a transfer and would pay again. If it still fails after that,'
+              : 'If that does not help,'
+          } settle it in the Stripe dashboard.\n\nStripe payment: ${issue.paymentIntentId}`,
         );
       }
       throw error;
