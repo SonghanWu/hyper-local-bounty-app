@@ -49,6 +49,8 @@ export interface DeviceState {
   locationCanAskAgain: boolean;
   /** The phone's location switch. */
   locationOn: boolean;
+  /** Android: Google's better accuracy, which the phone asks to switch on. GPS works without. */
+  betterAccuracy: boolean;
   /** Apps following the phone as it moves. */
   watchers: Set<(position: unknown) => void>;
   /** Milliseconds until a watch is running, as on a phone that is busy. */
@@ -74,7 +76,7 @@ export interface DeviceState {
   /** What the person does on Stripe's sheet. */
   /** 'wait': the sheet stays open, untouched. */
   /** 'redirect': pays on a web page that comes back to the app by its returnURL. */
-  card: 'pay' | 'cancel' | 'decline' | 'wait' | 'redirect';
+  card: 'pay' | 'cancel' | 'decline' | 'wait' | 'redirect' | 'no connection';
   /** Send the app to the background or back. Set by phone.tsx. */
   appState: (state: 'background' | 'inactive' | 'active') => void;
   /** A link that opens the app, as from a web page. Set by phone.tsx. */
@@ -134,6 +136,8 @@ export interface DeviceState {
   onPaid: (clientSecret: string) => void;
   /** The person closes the sheet that 'wait' left open. */
   closeSheet?: () => void;
+  /** Android takes the sheet down with PinGig's other screens when the app is opened by its icon or a notification (singleTask). */
+  dropSheet?: () => void;
 }
 
 jest.mock('./device-state', () => ({
@@ -142,6 +146,7 @@ jest.mock('./device-state', () => ({
     questions: [],
     locationCanAskAgain: true,
     locationOn: true,
+    betterAccuracy: true,
     watchers: new Set(),
     watchStartsAfter: 0,
     channels: [],
@@ -238,7 +243,7 @@ jest.mock('expo-location', () => {
   let waiting: Array<(on: boolean) => void> = [];
   let shown: unknown;
   const answer = (on: boolean) => {
-    if (on) device.locationOn = true;
+    if (on) device.locationOn = device.betterAccuracy = true;
     waiting.splice(0).forEach((done) => done(on));
     setTimeout(() => device.appState('active'), 10);
   };
@@ -261,8 +266,9 @@ jest.mock('expo-location', () => {
       );
     });
   const switchedOn = async (options: { mayShowUserSettingsDialog?: boolean }) => {
-    if (device.locationOn) return;
-    if (device.os === 'android' && options.mayShowUserSettingsDialog !== false) return askToSwitchOn();
+    const android = device.os === 'android';
+    if (device.locationOn && (!android || device.betterAccuracy || options.mayShowUserSettingsDialog === false)) return;
+    if (android && options.mayShowUserSettingsDialog !== false) return askToSwitchOn();
     throw new Error('Location services are turned off');
   };
 
@@ -568,10 +574,13 @@ jest.mock('@stripe/stripe-react-native', () => {
       device.payerKnown = true;
       if (device.card === 'wait') {
         return new Promise((resolve) => {
-          device.closeSheet = () => {
-            device.closeSheet = undefined;
-            resolve({ error: { code: 'Canceled', message: 'Canceled' } });
+          const end = (code: string, message: string) => () => {
+            device.closeSheet = device.dropSheet = undefined;
+            resolve({ error: { code, message } });
           };
+          device.closeSheet = end('Canceled', 'Canceled');
+          // PaymentSheetContract.kt, parseResult without a result
+          if (device.os === 'android') device.dropSheet = end('Failed', 'Failed to retrieve a PaymentSheetResult.');
         });
       }
       if (device.card === 'cancel') return { error: { code: 'Canceled', message: 'Canceled' } };
@@ -579,6 +588,14 @@ jest.mock('@stripe/stripe-react-native', () => {
         // Errors.swift and Errors.kt: both keep them apart, and only an iPhone's differ
         const words = 'Your card was declined.';
         return { error: { code: 'Failed', message: device.os === 'ios' ? 'card_declined: see the API docs' : words, localizedMessage: words } };
+      }
+      if (device.card === 'no connection') {
+        // APIConnectionException.kt and STPError: the sheet fails to load and closes
+        const message =
+          device.os === 'ios'
+            ? 'The Internet connection appears to be offline.'
+            : 'IOException during API request to Stripe (https://api.stripe.com/v1/elements/sessions): Unable to resolve host "api.stripe.com": No address associated with hostname. Please check your internet connection and try again. If this problem persists, let us know at support@stripe.com.';
+        return { error: { code: 'Failed', message, localizedMessage: message } };
       }
       if (device.card === 'redirect' && device.os === 'ios') {
         // The library closes its web page once the app hands it the returnURL

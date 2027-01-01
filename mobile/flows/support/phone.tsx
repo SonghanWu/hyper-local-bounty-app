@@ -14,7 +14,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import App from '../../App';
 import api from '../../src/services/api';
 import { interruptedEdits, newGigWords } from '../../src/services/interrupted-edits';
-import locationService from '../../src/services/location.service';
+import locationService, { forgetAccuracyAnswer } from '../../src/services/location.service';
 import geofencingService from '../../src/services/geofencing.service';
 import websocketService from '../../src/services/websocket.service';
 import { alertsWaiting, forgetAlerts } from '../../src/utils/alerts';
@@ -200,6 +200,7 @@ export class Phone {
       watchSubscription: null,
       switchedOff: false,
     });
+    forgetAccuracyAnswer();
     geofencingService.stopAllMonitoring();
     forgetDrafts();
     dropDraftsAside();

@@ -23,7 +23,7 @@ export function CleanText(opts: { min?: number; max: number; message?: string; o
   return applyDecorators(
     Transform(({ value }) => (opts.oneLine ? oneLine(value) : cleanText(value))),
     IsString(),
-    MinLength(opts.min ?? 0, { message: opts.message }),
+    MinLength(opts.min ?? 0, { message: opts.message ?? (opts.min === 1 ? ({ property }) => `The ${property} is empty. Use words people can read.` : undefined) }),
     MaxLength(opts.max, { message: opts.message }),
   );
 }
