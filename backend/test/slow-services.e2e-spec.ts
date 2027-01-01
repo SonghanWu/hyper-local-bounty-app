@@ -118,6 +118,21 @@ describe('Push and mail never answer', () => {
     expect(kept.map((m: any) => m.message).join()).toContain('Your bank returned your payout of $34.00');
   });
 
+  it('many reports, and news for the team about many gigs: everyone else can still use the app', async () => {
+    const gigs = [];
+    for (let i = 0; i < 12; i++) gigs.push(await h.acceptedOrder(ann, ben));
+    mailHangs();
+    for (let i = 0; i < 12; i++) {
+      const report = { reportedUserId: ben.id, reason: 'SPAM', details: `No. ${i}` };
+      waiting.push(post(ann, '/reports', report).catch(() => undefined));
+      const { id, paymentIntentId } = gigs[i];
+      waiting.push(h.webhook('charge.dispute.created', { id: `dp_${id}`, payment_intent: paymentIntentId }).catch(() => undefined));
+    }
+    for (let i = 0; i < 100 && !held.length; i++) await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(await quick(h.http('GET', '/orders/nearby?latitude=40.8&longitude=-73.9', { as: await h.user('Cat') }))).toBe('ok');
+  });
+
   it('signing up finishes while the mail service hangs (the app gives up after 15 s)', async () => {
     mailHangs();
     const email = `slow_${ann.id.slice(0, 8)}@test.com`;

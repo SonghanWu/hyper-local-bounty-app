@@ -159,8 +159,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /** Settles disputes automatically when configured (see makeDisputeJudge). */
   disputeJudge: DisputeJudge | null = makeDisputeJudge();
 
-  /** Each holds a database connection while its mail goes out. */
-  private readonly heldPlaces = new Turnstile(3);
+  /** Each holds a database connection while its mail goes out. With those of money, agents and reports, fewer than there are. */
+  private readonly heldPlaces = new Turnstile(2);
 
   constructor(
     @InjectRepository(Order)
@@ -1778,6 +1778,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
   /** A repeated Stripe event changes nothing, so news that could not be mailed waits for the sweep. */
   private async sendUnsentTeamMail(id: string): Promise<void> {
+    await this.heldPlaces
+      .run(() => this.mailTeamAbout(id))
+      .catch((error) => this.logger.error(`News for the team about order ${id} is left to the sweep: ${error.message}`));
+  }
+
+  private async mailTeamAbout(id: string): Promise<void> {
     // Two servers must not both send it, but the gig itself stays usable: mail can be slow
     await this.dataSource.transaction(async (manager) => {
       const [{ mine }] = await manager.query(`SELECT pg_try_advisory_xact_lock(hashtext('team-mail'), hashtext($1)) AS mine`, [id]);
@@ -1822,8 +1828,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     const news = await this.dataSource.transaction(async (manager) => {
       // The same event can reach two servers at once
       await manager.query(`SELECT pg_advisory_xact_lock(hashtext('payout-returned'), hashtext($1))`, [payout.id]);
-      const helper = await this.usersService.findByStripeAccount(stripeAccountId);
-      if (!helper || (await this.usersService.knowsReturnedPayout(helper.id, payout.id))) return null;
+      // On this same connection: many at once would otherwise each wait for a second one
+      const helper = await manager.findOneBy(User, { stripeAccountId });
+      if (!helper || (await manager.existsBy(User, { id: helper.id, returnedPayoutId: payout.id }))) return null;
       this.logger.warn(`PAYOUT_RETURNED helper=${helper.id} cents=${payout.amount}`);
       const amount = `$${(payout.amount / 100).toFixed(2)}`;
       const next = paydayAfter(new Date().toISOString().slice(0, 7));
@@ -2671,7 +2678,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     // One address that is always refused must not hold up the others, but if mail is down they all fail
     let isFromTheStart = !this.lastMailTried;
     for (let failures = 0; failures < 3 && !this.isStopping; ) {
-      const next = await this.sendNextUnsentMail({ id: MoreThan(this.lastMailTried) });
+      const next = await this.heldPlaces.run(() => this.sendNextUnsentMail({ id: MoreThan(this.lastMailTried) })).catch((error) => {
+        this.logger.error(`Could not send kept mail: ${error.message}`);
+        return null;
+      });
       this.lastMailTried = next?.id ?? 0;
       if (!next && isFromTheStart) return;
       isFromTheStart ||= !next;

@@ -79,7 +79,7 @@ export function gigState(order: Order): GigState {
 @Injectable()
 export class AgentsService {
   /** Sending holds one database connection and needs more: many at once would leave none for the rest of the app. */
-  private readonly sending = new Turnstile(3);
+  private readonly sending = new Turnstile(2);
 
   constructor(
     @InjectRepository(AgentKey) private readonly keys: Repository<AgentKey>,
