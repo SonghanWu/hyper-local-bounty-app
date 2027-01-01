@@ -3,7 +3,6 @@
  * live connections, redraws, GPS and storage.
  */
 import { Network, phoneFor, type Phone } from './support';
-import { LATE_MS } from './support/device';
 import { accept, chat, emailFor, logIn, logOut, newcomer, openMyGig, openNearbyGig, PASSWORD, somewhere } from './support/people';
 import { finishedGig, paidGig, setUpPayouts } from './support/seed';
 import { PIN } from './support/pin';
@@ -194,12 +193,14 @@ async function until(done: () => boolean, what: string) {
 }
 
 /** Wait until nothing is on its way, so what comes next is counted alone. */
+// On a slow network (FLOW_LATE_MS) what follows an answer starts later
+const QUIET_MS = 300 + 1.5 * Number(process.env.FLOW_LATE_MS ?? 0);
 async function quiet(meter: Meter) {
   let count = -1;
   await until(() => [...meter.inFlight.values()].every((n) => n <= 0), 'for the answers');
   while (count !== meter.requests.length) {
     count = meter.requests.length;
-    await sleep(300 + 1.5 * LATE_MS);
+    await sleep(QUIET_MS);
   }
 }
 
