@@ -131,7 +131,7 @@ it('what is said about the money of a practice gig says that none moves, in the 
   await h.http('POST', `/orders/${done}/complete`, { as: testerA });
   const off = await taken();
   await h.http('POST', `/orders/${off}/cancel`, { as: testerA });
-  await h.http('POST', `/orders/${off}/cancel-request/accept`, { as: testerB });
+  await h.http('POST', `/orders/${off}/cancel-request/approve`, { as: testerB });
   expect((await h.order(off)).status).toBe('CANCELLED');
   await new Promise((r) => setTimeout(r, 500));
   spies.forEach((spy) => spy.mockRestore());
