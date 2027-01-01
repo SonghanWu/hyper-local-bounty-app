@@ -352,9 +352,13 @@ jest.mock('expo-notifications', () => {
     };
   };
   let taps = 0;
-  const tapOn = (what: string | object) => ({
-    notification: { request: { identifier: `tap-${++taps}`, content: { data: typeof what === 'string' ? { orderId: what } : what } } },
-  });
+  /** One from the tray keeps its own identifier; a push gets a new one each time. */
+  const tapOn = (what: string | object) => {
+    const shown = device.tray.find((s: unknown) => s === what && typeof s === 'object') as { identifier: string; data: object } | undefined;
+    const identifier = shown?.identifier ?? `tap-${++taps}`;
+    const data = shown?.data ?? (typeof what === 'string' ? { orderId: what } : what);
+    return { notification: { date: Date.now(), request: { identifier, content: { data } } } };
+  };
   // The library keeps a failed answer and repeats it (getDevicePushTokenAsync.js)
   let stuck = false;
   const askGoogleOrApple = async () => {

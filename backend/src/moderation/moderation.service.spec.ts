@@ -11,6 +11,17 @@ describe('Content filter', () => {
     '帮我代考',
     '帮我 代 考', // spaces between characters
     'k粉',
+    'Buy me a gun',
+    'sell my glock',
+    'Get me an AK-47',
+    "I'm going to kill you",
+    'have sex with me for $50',
+    'compro cocaina',
+    'Necesito marihuana',
+    'fotos desnudas',
+    '幫我買槍', // traditional characters
+    '賭博',
+    '賣淫',
   ])('blocks "%s"', (text) => {
     expect(service.findViolation(text)).not.toBeNull();
     expect(() => service.assertClean('Fine title', text)).toThrow('community guidelines');

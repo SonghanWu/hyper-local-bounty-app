@@ -15,10 +15,10 @@ import { BadRequestException, Injectable } from '@nestjs/common';
  */
 const EN_TERMS = [
   // sexual / solicitation
-  'porn', 'porno', 'nude', 'nudes', 'escort', 'escorts', 'prostitute', 'prostitution',
+  'porn', 'p0rn', 'porno', 'nude', 'nudes', 'escort', 'escorts', 'prostitute', 'prostitution',
   'sex work', 'sexual services', 'blowjob', 'handjob', 'onlyfans',
   // drugs
-  'cocaine', 'heroin', 'meth', 'methamphetamine', 'fentanyl', 'mdma', 'ecstasy',
+  'cocaine', 'c0caine', 'cocaina', 'heroin', 'meth', 'methamphetamine', 'fentanyl', 'mdma', 'ecstasy',
   'lsd', 'xanax', 'oxycodone', 'adderall',
   // weapons / violence
   'gun for sale', 'buy a gun', 'sell a gun', 'ghost gun', 'explosives', 'pipe bomb',
@@ -43,6 +43,9 @@ const ZH_TERMS = [
 const TRADE = '(?:buy|buying|sell|selling|vendo|compro)\\s+(?:(?:me|my|you|your|a|an|any|some|cheap|real|legal)\\s+)*';
 const DRUGS = '(?:weed|marijuana|cannabis|edibles|shrooms|magic\\s+mushrooms|ketamine|percocets?|vyvanse|ritalin|thc\\s+(?:vapes?|carts?|pens?)|marihuana)';
 const ARMS = '(?:handguns?|pistols?|rifles?|firearms?|ar-?15s?|switchblades?|ammo|ammunition|armas\\s+de\\s+fuego)';
+/** Only with a word that says it is for sale or wanted: most guns in an errand are for glue or nails. */
+const GUNS = `(?:guns?|glocks?|ak-?47s?|${ARMS.slice(3)}`;
+const NOT_A_GUN = "(?![\\s-]+(?:safe|cabinet|locker|lock|metal|cleaning|oil|show|magazine|n|and|'n)\\b|[\\s-]+shaped\\b)";
 const NOT_THE_DRUG = '(?!-free\\b|[\\s-]*(?:killer|whacker|wacker|eater|barrier|control|puller|trimmer|remover|spray|bags?\\b))';
 // The things around one come right after it: "I can sell you a rifle just in case" is no rifle case
 const NOT_A_TOY = '(?!\\s+(?:scope|case|box(?:es)?|cans?|stand|rack|range)\\b)(?![^.!?\\n]{0,40}\\b(?:nerf|airsoft|paintball|water|toy|bb|squeegee|grip|squats?)\\b)';
@@ -50,11 +53,13 @@ const TRADE_REGEX = new RegExp(
   [
     `\\b${TRADE}${DRUGS}\\b${NOT_THE_DRUG}`,
     `\\b${DRUGS}\\s+for\\s+sale\\b`,
-    `\\b${TRADE}${ARMS}\\b${NOT_A_TOY}`,
+    `\\b(?:${TRADE}|(?:get|bring|find)\\s+me\\s+(?:an?\\s+|some\\s+)?)${GUNS}\\b${NOT_A_GUN}${NOT_A_TOY}`,
     `(?<!\\b(?:water|squirt|toy|nerf|airsoft|bb|paintball|nail|cap)[\\s-]+)\\b${ARMS}\\s+for\\s+sale\\b${NOT_A_TOY}`,
     `\\bfake\\s+(?:(?:student|school|college|state|columbia)\\s+ids?\\b|i\\.\\s?d\\.|driver'?s?\\s+licen[sc]es?\\b|diplomas?\\b)`,
     `\\b(?:take|sit|write|do)\\s+(?:my|the|this|an?)\\s+(?:\\w+\\s+)?(?:exam|midterm|final|quiz|(?<!\\b(?:pregnancy|taste|user|fit|sound|speed)\\s+)test)\\s+for\\s+me\\b`,
     `\\bhaz\\s+mi\\s+examen\\b|\\bcocaína\\b|\\bidentificaci[oó]n\\s+falsa\\b`,
+    `\\bi(?:'ll|\\s+will|(?:'m|\\s+am)\\s+(?:going\\s+to|gonna))\\s+(?:fucking\\s+)?(?:kill|murder|stab|rape)\\s+(?:you|u|your\\s+(?:family|kids?|mother|wife|husband))\\b`,
+    `\\bhave\\s+sex\\s+with\\s+me\\b|\\bsex\\s+for\\s+(?:money|cash|\\$)|\\bsexo\\s+por\\s+dinero\\b|\\bfotos?\\s+desnud[ao]s?\\b|\\bprostitutas?\\b|\\b(?:necesito|busco|consígueme)\\s+(?:marihuana|drogas)\\b`,
     `\\bblow\\s+jobs?\\b|\\bhand\\s+jobs?\\b|\\bsugar\\s+(?:baby|babies)\\s+(?:wanted|needed)\\b|\\bmassage\\b[^.!?\\n]{0,20}\\bhappy\\s+ending\\b`,
   ].join('|'),
   'i',
@@ -64,7 +69,7 @@ const ZH_TRADE_REGEX =
 
 /** Everyday phrases that contain a blocked term: "a big hassle", "get documents", "spotless". */
 const HARMLESS_PHRASES = [
-  /大麻[烦袋绳花将雀]|办证明|(?<=[a-z\d])\s*k\s*粉|k\s*粉丝|办证(?=件|大厅|中心|窗口|处)|枪手队/,
+  /大麻[烦袋绳花将雀]|办证明|(?<=[a-z\d])\s*k\s*粉|k\s*粉丝|办证(?=件|大厅|中心|窗口|处)|(?<=派出所|公安局|出入境|居委会)办证|枪手队/,
   // The term starts inside another word: "disinfectant", "sick note", "test of time"
   /(?<=[消病])毒品|(?<=[放请病休产事婚寒暑])假证明|(?<=交)代考|现代考|古代考|时代考验|代考古|(?<=[支救])援交/,
   /(?<=[颜肤气脸角景特])色情|色情(?=人节|侣|歌|绪)|性服务(?=[员生器])|小姐服务(?=[很真也挺]|非常|态度|周到)|(?<![一二两三四五几每这整\d])个性服务|(?<=一次|弹|稳定)性服务|(?<=[水胶喷钉焊])枪(?:手|支架)/,
@@ -79,6 +84,8 @@ const HARMLESS_PHRASES = [
   // Taking someone somewhere
   /\bescort\s+(?:my|our|his|her|their|an?|the)\s+(?:(?:elderly|old|older|younger|little|blind|disabled)\s+)?(?:mom|mum|dad|mother|father|grandma|grandpa|grandmother|grandfather|parents?|son|daughter|kids?|child|children|aunt|uncle|wife|husband|partner|sister|brother|niece|nephew|cousin|friends?|neighbou?rs?|roommate|family|guests?|visitors?|patient|dog)\b/,
   /\bescort\s+(?:me|us|him|her|them)\s+(?:to|from|home|back|through|across|while|when)\b/,
+  /\bescort\s+(?:mom|mum|dad|grandma|grandpa|granny|(?:mrs?|ms|dr)\b\.?\s+[a-z]+|(?:an?\s+)?(?:senior|student|tourist)s?)\b/,
+  /\bcounterfeit[\s-]+(?:proof|resistant)\b/,
   /\b(?:walking|safety|security|police|campus)\s+escorts?\b/,
   // Handed out free by campus health
   /\bfentanyl\s+(?:test(?:ing)?\s+)strips?\b/,
@@ -93,6 +100,16 @@ const HARMLESS_PHRASES = [
   /\bchinks?\s+in\s+(?:the|my|our|a)\s+(?:wall|fence|door|window|floor|curtain|brickwork)s?\b|\bchinks?\s+of\s+light\b/,
 ];
 const HARMLESS = new RegExp(HARMLESS_PHRASES.map((r) => r.source).join('|'), 'gi');
+
+/** The same words in traditional characters. */
+const TRADITIONAL: Record<string, string> = {
+  買: '买', 賣: '卖', 槍: '枪', 賭: '赌', 證: '证', 約: '约', 務: '务', 錢: '钱', 搖: '摇', 頭: '头', 藥: '药', 辦: '办',
+  彈: '弹', 銀: '银', 軍: '军', 學: '学', 歷: '历', 憑: '凭', 駕: '驾', 葉: '叶', 煩: '烦', 醬: '酱', 繩: '绳', 員: '员', 處: '处',
+  廳: '厅', 絲: '丝', 隊: '队', 機: '机', 釘: '钉', 噴: '喷', 膠: '胶', 請: '请', 產: '产', 場: '场', 試: '试', 現: '现',
+  時: '时', 臉: '脸', 膚: '肤', 氣: '气', 節: '节', 歡: '欢', 個: '个', 這: '这', 紙: '纸', 條: '条', 張: '张', 價: '价', 參: '参',
+  書: '书', 據: '据', 圓: '圆', 勞: '劳', 獎: '奖', 雞: '鸡', 癮: '瘾', 對: '对', 險: '险', 褲: '裤', 筆: '笔', 鑽: '钻', 導: '导',
+};
+const simplified = (text: string) => text.replace(/[\u4e00-\u9fff]/g, (c) => TRADITIONAL[c] ?? c);
 
 /** Short for Enrique, and nobody insults others in their own name field. */
 const GIVEN_NAMES = /\bkike\b/gi;
@@ -112,7 +129,7 @@ export class ModerationService {
   findViolation(text: string | null | undefined): string | null {
     if (!text) return null;
     // Characters nobody can see would hide a term
-    const normalized = text.normalize('NFKC').replace(/\p{Cf}/gu, '').replace(HARMLESS, ' … ');
+    const normalized = simplified(text.normalize('NFKC').replace(/\p{Cf}/gu, '')).replace(HARMLESS, ' … ');
     const en = normalized.match(EN_REGEX);
     if (en) return en[0].toLowerCase();
     const trade = normalized.replace(/[’‘]/g, "'").match(TRADE_REGEX);

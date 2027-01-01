@@ -92,6 +92,22 @@ test('the helper: nothing within reach, one warning when away, again only five m
   expect(warnings(ben)).toEqual([]);
 });
 
+test('tapping the warning opens the gig, and so does tapping the next one', async () => {
+  const { spot, ben } = await takenGig('Oil a door');
+  await share(ben);
+  const tapTheWarning = async () => {
+    warnings(ben);
+    const [shown] = ben.device.tray.filter((n) => typeof n !== 'string' && n.identifier.startsWith('far:'));
+    ben.device.tapNotification(shown as any);
+    await ben.sees('Chat with Ann');
+  };
+  await walk(ben, north(spot, 800));
+  await tapTheWarning();
+  await ben.goHome();
+  await walk(ben, north(spot, 900), 600);
+  await tapTheWarning();
+});
+
 test('accepted from 1.5 km away and walking there: no warning on the way', async () => {
   const spot = somewhere();
   const ann = await newcomer(phoneFor('Ann'), spot);

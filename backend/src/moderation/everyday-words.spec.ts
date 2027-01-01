@@ -8,6 +8,22 @@ const lines = (block: string) =>
     .filter(Boolean);
 
 const GIGS = lines(`
+  Buy me a glue gun
+  Sell my gun safe
+  Buy Guns N' Roses tickets for me
+  Buy a gun-metal grey paint
+  Get me a water gun for my son
+  Get me some gum
+  Get weeds out of my yard
+  Escort Grandma to church
+  Escort Mrs. Lee to the pharmacy
+  Escort a senior across campus
+  Install a counterfeit-proof lock
+  I'll kill the lights when you leave
+  帮我去派出所办证
+  這麼大麻煩你了
+  幫我去辦證件
+  買槍花樂隊的票
   Sell my rifle scope for me
   Buy an ammo box at the surplus store
   Help me sell weed-free soil

@@ -68,8 +68,10 @@ export default function App() {
 
   const openTapped = (response: Notifications.NotificationResponse | null) => {
     const { identifier, content } = response?.notification.request ?? {};
-    if (!identifier || identifier === handledTap.current) return;
-    handledTap.current = identifier;
+    // The next distance warning about the same gig has the same identifier
+    const tap = `${identifier} ${response?.notification.date}`;
+    if (!identifier || tap === handledTap.current) return;
+    handledTap.current = tap;
     // Or it is opened again when Android starts the screens over, as after a change of the text size
     notificationService.forgetLastResponse();
     const { orderId, type } = content?.data ?? {};
