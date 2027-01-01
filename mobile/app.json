@@ -167,6 +167,7 @@
     "scheme": "pingig",
     "plugins": [
       "expo-font",
+      "./plugins/left-to-right",
       [
         "@stripe/stripe-react-native",
         {

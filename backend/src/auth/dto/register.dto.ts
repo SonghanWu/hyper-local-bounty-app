@@ -20,7 +20,7 @@ export const normalizePhone = (value: unknown) => {
   if (typeof value !== 'string') return value;
   const digits = value
     .normalize('NFKC')
-    .replace(/[\u0660-\u0669\u06f0-\u06f9]/g, (digit) => String(digit.charCodeAt(0) & 15))
+    .replace(/[\u0660-\u0669\u06f0-\u06f9\u0e50-\u0e59]/g, (digit) => String(digit.charCodeAt(0) & 15))
     .replace(/[^\d+]/g, '');
   return /\d/.test(digits) ? digits : '';
 };

@@ -69,6 +69,15 @@ describe('Addresses, keys and logs', () => {
     expect(config.android.config.googleMaps.apiKey).toBe('made-up-maps-key');
   });
 
+  it('a phone set to Arabic does not turn the English screens around', async () => {
+    const { plugins } = config;
+    expect(plugins).toContain('./plugins/left-to-right');
+    const { mods } = require('../plugins/left-to-right')({ name: 'PinGig', slug: 'pingig' });
+    const application = { $: { 'android:supportsRtl': 'true' } };
+    await mods.android.manifest({ modRequest: {}, modResults: { manifest: { application: [application] } } });
+    expect(application.$['android:supportsRtl']).toBe('false');
+  });
+
   it('an Android store build without a maps key stops instead of shipping a map that crashes', () => {
     expect(() => configWith({ ...androidStoreBuild, GOOGLE_MAPS_ANDROID_API_KEY: undefined })).toThrow(/maps/i);
   });
