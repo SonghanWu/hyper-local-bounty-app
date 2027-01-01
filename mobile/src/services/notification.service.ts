@@ -92,6 +92,10 @@ class NotificationService {
       const { status } = await Notifications.requestPermissionsAsync();
       await AsyncStorage.setItem(ASKED, '1').catch(() => undefined);
       return status === 'granted';
+    } catch (error) {
+      // Never shown, so it can still be asked
+      this.question = undefined;
+      throw error;
     } finally {
       this.isAsking = false;
     }
