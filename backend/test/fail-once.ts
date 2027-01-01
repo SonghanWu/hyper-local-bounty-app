@@ -3,6 +3,7 @@
  * once: before it is done, or done with the answer lost.
  */
 import { Client } from 'pg';
+import { allTold } from '../src/common/before-leaving';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { FakeStripeGateway } from '../src/payments/stripe-gateway';
 import { Harness, stripeError } from './harness';
@@ -74,7 +75,11 @@ export const sweeps = async (h: Harness) => {
   await h.orders.retryTeamMails();
   await (h.orders as any).retryMails();
 };
-export const quiet = () => new Promise((r) => setTimeout(r, 40));
+/** Nothing is on its way any more: a mail of the setup would count as one of the operation's. */
+export const quiet = async () => {
+  await new Promise((r) => setTimeout(r, 40));
+  await allTold(5000);
+};
 
 /** Sent, and then the note of it was lost: once more is better than never. */
 export const onlyTheNoteLost = (hit: string) => /unsent_mails|unsentTeamMail|COMMIT/.test(hit);
