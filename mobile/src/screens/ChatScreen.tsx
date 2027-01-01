@@ -548,6 +548,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         }}
         keyboardAvoidingViewProps={{ keyboardVerticalOffset: headerHeight }}
         isSendButtonAlwaysVisible
+        timeTextStyle={{ left: styles.theirSmallText, right: styles.mySmallText }}
         // It works out "Today" once, and would keep saying so after midnight
         renderDay={(props) => <Day key={new Date().toDateString()} {...props} />}
         isUsernameVisible
@@ -562,6 +563,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
               renderTicks={() => (pending ? <Text style={styles.sending}>Sending…</Text> : null)}
               wrapperStyle={{ left: styles.theirs, right: styles.mine }}
               textStyle={{ left: styles.theirText, right: styles.myText }}
+              // Its own grey can hardly be read on white
+              usernameStyle={styles.theirSmallText}
               // It would take "$150" and "1200 Main St" for phone numbers, and a tap would call them
               messageTextProps={{ matchers: [URL_MATCHER], phone: false, onPress: (_message, url) => openLink(url) }}
               onLongPressMessage={() => copyOrShare(text)}
@@ -619,6 +622,8 @@ const styles = StyleSheet.create({
   mine: { backgroundColor: colors.navy, borderRadius: radius.control, padding: 2 },
   theirText: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 22, color: colors.text },
   myText: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 22, color: colors.white },
+  theirSmallText: { fontFamily: fonts.regular, fontSize: 12, color: colors.muted },
+  mySmallText: { fontFamily: fonts.regular, fontSize: 12, color: colors.white },
   sending: { fontFamily: fonts.regular, fontSize: 12, color: colors.white, paddingRight: 8 },
   unsent: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 20, paddingBottom: 8 },
   // Without an end it would push the words being typed, and Send, under the keyboard
