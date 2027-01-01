@@ -72,6 +72,12 @@ describe('A chat that takes no messages', () => {
     expect(await chat(order.id)).toBeNull();
     await h.db.getRepository(UserBlock).insert({ blockerId: helper.id, blockedId: requester.id });
     expect(await chat(order.id)).toBe('No message can be sent in this chat.');
+    // PinGig is about to decide, and asked them to explain in this chat
+    for (const since of ['disputedAt', 'cancelDeclinedAt']) {
+      await h.db.query(`UPDATE orders SET "${since}" = now() WHERE id = $1`, [order.id]);
+      expect(await chat(order.id)).toMatch(/Email team@pin-gig.com what happened with this gig\.$/);
+      await h.db.query(`UPDATE orders SET "${since}" = NULL WHERE id = $1`, [order.id]);
+    }
     await h.db.getRepository(User).update(helper.id, { deletedAt: new Date() });
     expect(await chat(order.id)).toMatch(/deleted their account/);
   });

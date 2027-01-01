@@ -15,7 +15,8 @@ const ODD = [
 ];
 /** The field's own limit. */
 const MAX = 2000;
-const CLOSED = 'No message can be sent in this chat.';
+/** More follows when a decision is near: where to explain instead. */
+const CLOSED = /^No message can be sent in this chat\./;
 
 export function chatMove(days: Days, who: Name, g: Gig, peer: Name): Move {
   const phone = days.phones[who];

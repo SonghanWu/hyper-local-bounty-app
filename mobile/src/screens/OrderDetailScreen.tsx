@@ -141,6 +141,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       }
     } catch (error: any) {
       if (shownId.current !== orderId || !onScreen.current) return;
+      // A later request has been answered already
+      if (request < shown.current) return;
       const gone = error.response?.status === 404;
       // Said once, even if the gig was being loaded twice
       if (gone) shownId.current = '';
@@ -148,7 +150,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         // What is on screen may be out of date, so keep trying
         if (onScreen.current) retry.current = setTimeout(() => loadOrderDetail({ quietly: true }), RETRY_MS);
         if (loadedId.current === orderId) setStale(true);
-        return setIsLoading(false);
+        // Nothing to show yet: still loading, not "not found"
+        return setIsLoading(loadedId.current !== orderId);
       }
       if (gone && quietly && !mayBeGone) {
         Alert.alert('No longer available', 'This gig was taken by someone else or cancelled.');
