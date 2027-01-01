@@ -5,6 +5,7 @@ import geofencingService from './geofencing.service';
 import { API_BASE_URL } from '../../config/api.config';
 import { isLoginExpired } from '../utils/showError';
 import api from './api';
+import { currentLogin } from './login';
 
 const BACKEND_URL = API_BASE_URL; // Backend server URL
 /** An answer that takes longer is lost: the connection probably dropped. */
@@ -42,6 +43,7 @@ class WebSocketService {
    * and 'connect' listeners hear when it succeeds.
    */
   async connect(): Promise<boolean> {
+    const login = currentLogin();
     try {
       const token = await SecureStore.getItemAsync('token');
 
@@ -49,6 +51,9 @@ class WebSocketService {
         console.error('❌ No auth token found');
         return false;
       }
+
+      // Logged out meanwhile
+      if (login !== currentLogin()) return false;
 
       this.disconnect();
       const socket = io(BACKEND_URL, {
