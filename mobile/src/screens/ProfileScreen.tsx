@@ -311,7 +311,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
                 autoComplete="name"
                 textContentType="name"
               />
-              <Field label="Email" value={email} editable={false} hint="Email can't be changed." />
+              <Field label="Email" value={email} editable={false} textContentType="username" hint="Email can't be changed." />
 
               <Text style={type.strong}>Tell me about new gigs within</Text>
               <Text style={[type.small, styles.radiusHint]}>
