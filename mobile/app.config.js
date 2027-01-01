@@ -15,6 +15,9 @@ module.exports = ({ config }) => {
   if (EAS_BUILD_PLATFORM === 'android' && EAS_BUILD_PROFILE === 'production' && !GOOGLE_MAPS_ANDROID_API_KEY) {
     throw new Error('GOOGLE_MAPS_ANDROID_API_KEY is not set: the app would crash when the map opens');
   }
+  if (EAS_BUILD_PLATFORM === 'android' && EAS_BUILD_PROFILE === 'production' && !GOOGLE_SERVICES_JSON) {
+    throw new Error('GOOGLE_SERVICES_JSON is not set: no notification would reach an Android phone');
+  }
   return {
     ...config,
     android: {

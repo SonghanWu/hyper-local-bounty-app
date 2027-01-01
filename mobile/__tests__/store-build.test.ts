@@ -90,6 +90,9 @@ describe('Addresses, keys and logs', () => {
 describe('Notifications and links', () => {
   it('the Android app has the Firebase file without which it gets no push token', () => {
     expect(config.android.googleServicesFile).toBeTruthy();
+    const without = { ...androidStoreBuild, GOOGLE_MAPS_ANDROID_API_KEY: 'k', GOOGLE_SERVICES_JSON: undefined };
+    expect(() => configWith(without)).toThrow(/notification/);
+    expect(configWith({ ...without, EAS_BUILD_PLATFORM: 'ios' }).android.googleServicesFile).toBeUndefined();
   });
 
   it('the Android notification icon is white on a transparent background', async () => {
