@@ -385,8 +385,8 @@ async function history(seed: number, log: string[]) {
         if (back === charged && !o.refundFailedAt) must(shownBack, "the requester's wallet misses the refund");
         else if (!back) must(!shownBack, "the requester's wallet shows a refund that never came");
         const sum = paid.reduce((s: number, t: any) => s + (t.type === 'REFUND' ? Math.round(t.amount * 100) : 0), 0);
-        // To the cent what Stripe returned. A failed refund is told in words instead
-        if (!gig.refundFailed) must(sum === back, `the requester's wallet shows ${sum} back, Stripe returned ${back}`);
+        // To the cent what Stripe returned
+        must(sum === back, `the requester's wallet shows ${sum} back, Stripe returned ${back}`);
       }
       for (const person of helpers) {
         const account = (await userNow(person.id)).stripeAccountId;
@@ -562,6 +562,19 @@ describe('Found by the histories', () => {
     expect((await h.order(gig.id)).refundFailedAt).not.toBeNull();
     expect(gig.mail()).toContain('still owed the other $10.00');
     expect(gig.mail()).not.toContain('after the helper was paid');
+  });
+
+  it('a second part lost at the bank after a failed refund: the team reads what is owed now, not the whole rest again', async () => {
+    const gig = await paidOut();
+    await h.orders.cancelOrder(gig.id, gig.requester.id);
+    expect(await post(h, { type: 'refund.failed', object: stripe.failRefund(gig.intent.id) })).toBe(200);
+    for (const [n, cents] of [[1, 999], [2, 501]]) {
+      await gig.dispute('created', n, cents);
+      expect(await gig.dispute('lost', n, cents)).toBe(200);
+    }
+    expect(gig.mail()).toContain('still owed the other $10.01');
+    expect(gig.mail()).toContain('still owed the other $5.00');
+    expect(gig.mail()).not.toContain('$14.99');
   });
 
   it('records a chargeback although the helper’s account is gone', async () => {
