@@ -391,6 +391,15 @@ export class Phone {
     }, 'to get back to the first tab');
   }
 
+  /** The keyboard's return key, while typing in this field. Says what the key promised. */
+  async pressReturn(label: string): Promise<string | undefined> {
+    const field = () => this.nodes().find((n) => isA(n, 'TextInput') && n.props.accessibilityLabel === label);
+    await this.until(() => !this.isCovered() && !!field(), `to type in ${label}`);
+    const key = field()!.props.returnKeyType;
+    fireEvent(field()!, 'submitEditing', { nativeEvent: { text: field()!.props.value } });
+    return key;
+  }
+
   async type(label: Match, text: string) {
     const field = () =>
       this.nodes().find(

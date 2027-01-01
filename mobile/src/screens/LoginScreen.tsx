@@ -7,6 +7,7 @@ import {
   StyleSheet,
   Text,
   useWindowDimensions,
+  TextInput,
   View,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -21,7 +22,7 @@ import { inWords } from '../utils/showError';
 import { justSentOne } from '../utils/verifyEmail';
 import notificationService from '../services/notification.service';
 import StreetMap from '../components/StreetMap';
-import { Button, Field, FormError } from '../components/ui';
+import { Button, Field, FormError, goOn, useFormError } from '../components/ui';
 import { colors, fonts, radius, type } from '../theme';
 
 type LoginScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'Login'>;
@@ -34,13 +35,14 @@ export default function LoginScreen({ navigation }: Props) {
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useFormError();
   const insets = useSafeAreaInsets();
   const focused = useIsFocused();
   const heroHeight = Math.max(260, Math.round(useWindowDimensions().height * 0.4));
 
   /** The keyboard's "go" gets past the busy button, and each extra try counts against them. */
   const trying = useRef(false);
+  const passwordField = useRef<TextInput>(null);
 
   // Back from "Forgot password?": what was wrong before says nothing about the new one
   useEffect(() => {
@@ -127,6 +129,7 @@ export default function LoginScreen({ navigation }: Props) {
             autoComplete="username"
             textContentType="username"
             keyboardType="email-address"
+            {...goOn(passwordField)}
           />
           <Field
             label="Password"
@@ -137,6 +140,7 @@ export default function LoginScreen({ navigation }: Props) {
             textContentType="password"
             onSubmitEditing={handleLogin}
             returnKeyType="go"
+            ref={passwordField}
           />
           <FormError message={error} />
           <Button label="Log in" onPress={handleLogin} loading={loading} />

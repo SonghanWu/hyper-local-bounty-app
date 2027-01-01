@@ -1,5 +1,5 @@
-import React, { useState } from 'react';
-import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, View } from 'react-native';
+import React, { useRef, useState } from 'react';
+import { KeyboardAvoidingView, Platform, Pressable, ScrollView, StyleSheet, Text, TextInput, View } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useHeaderHeight } from '@react-navigation/elements';
 import { rememberMe } from '../services/me';
@@ -11,7 +11,7 @@ import { inWords } from '../utils/showError';
 import notificationService from '../services/notification.service';
 import { isMixed } from '../utils/password';
 import { openLink, PRIVACY_URL, TERMS_URL } from '../utils/links';
-import { Button, Field, FormError } from '../components/ui';
+import { Button, Field, FormError, goOn, useFormError } from '../components/ui';
 import { colors, fonts, type } from '../theme';
 
 type RegisterScreenNavigationProp = NativeStackNavigationProp<RootStackParamList, 'Register'>;
@@ -29,9 +29,15 @@ export default function RegisterScreen({ navigation }: Props) {
   const [password, setPassword] = useState('');
   const [confirmPassword, setConfirmPassword] = useState('');
   const [loading, setLoading] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useFormError();
+
+  const emailField = useRef<TextInput>(null);
+  const phoneField = useRef<TextInput>(null);
+  const confirmField = useRef<TextInput>(null);
 
   const handleRegister = async () => {
+    // The keyboard's "go" gets past the busy button
+    if (loading) return;
     if (!name || !password || !email.trim()) {
       setError('Enter your name, email and a password.');
       return;
@@ -107,6 +113,7 @@ export default function RegisterScreen({ navigation }: Props) {
           onChangeText={setName}
           autoComplete="name"
           textContentType="name"
+          {...goOn(emailField)}
         />
         <Field
           label="Email"
@@ -117,6 +124,8 @@ export default function RegisterScreen({ navigation }: Props) {
           autoComplete="email"
           textContentType="emailAddress"
           keyboardType="email-address"
+          ref={emailField}
+          {...goOn(phoneField)}
         />
         <Field
           label="Phone (optional)"
@@ -125,6 +134,7 @@ export default function RegisterScreen({ navigation }: Props) {
           autoComplete="tel"
           textContentType="telephoneNumber"
           keyboardType="phone-pad"
+          ref={phoneField}
         />
         <Field
           label="Password"
@@ -134,6 +144,7 @@ export default function RegisterScreen({ navigation }: Props) {
           secret
           autoComplete="new-password"
           textContentType="newPassword"
+          {...goOn(confirmField)}
         />
         <Field
           label="Confirm password"
@@ -142,6 +153,9 @@ export default function RegisterScreen({ navigation }: Props) {
           secret
           autoComplete="new-password"
           textContentType="newPassword"
+          ref={confirmField}
+          returnKeyType="go"
+          onSubmitEditing={handleRegister}
         />
 
         <Text style={[type.small, styles.terms]}>

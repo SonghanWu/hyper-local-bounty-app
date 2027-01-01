@@ -14,7 +14,7 @@ import { colors, radius, type } from '../theme';
 import { formSheet } from '../utils/formSheet';
 import { parseReward } from '../utils/reward';
 import { interruptedEdits, KeptEdit, TypedGig } from '../services/interrupted-edits';
-import { Button, Field, FormError } from './ui';
+import { Button, Field, FormError, useFormError } from './ui';
 
 export interface GigDraft {
   title: string;
@@ -63,7 +63,7 @@ export default function GigFormSheet({
   const [title, setTitle] = useState('');
   const [description, setDescription] = useState('');
   const [reward, setReward] = useState('');
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useFormError();
   const opened = useRef<Partial<GigDraft>>({});
   /** Fields sent without a clear answer: the server may have them, so they are always sent again. */
   const unsure = useRef(new Set<string>());
@@ -163,7 +163,7 @@ export default function GigFormSheet({
       <KeyboardAvoidingView style={styles.overlay} behavior="padding">
         <View style={styles.sheet}>
           <View style={styles.header}>
-            <Text accessibilityRole="header" style={[type.title, styles.heading]}>{heading}</Text>
+            <Text accessibilityRole="header" maxFontSizeMultiplier={1.6} style={[type.title, styles.heading]}>{heading}</Text>
             <Pressable
               accessibilityRole="button"
               accessibilityLabel="Close"

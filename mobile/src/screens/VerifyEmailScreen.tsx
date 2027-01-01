@@ -8,7 +8,7 @@ import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../navigation/types';
 import api, { authApi, whileLoginChanges } from '../services/api';
 import { clearSession } from '../services/session';
-import { Button, Field, FormError } from '../components/ui';
+import { Button, Field, FormError, useFormError } from '../components/ui';
 import { colors, fonts, type } from '../theme';
 import { inWords, isAnswerLost, showError } from '../utils/showError';
 import { plainDigits } from '../utils/digits';
@@ -27,7 +27,7 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
   const [codeSent, setCodeSent] = useState(route.params.codeSent !== false);
   const [verifying, setVerifying] = useState(false);
   const [resending, setResending] = useState(false);
-  const [error, setError] = useState<string | null>(null);
+  const [error, setError] = useFormError();
   const insets = useSafeAreaInsets();
   const headerHeight = useHeaderHeight();
 
