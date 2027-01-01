@@ -125,7 +125,7 @@ async function waitUntilPaid(orderId: string): Promise<PayResult | null> {
 export async function payForOrder(orderId: string, isStillThere: () => boolean, title: string): Promise<PayResult> {
   const login = currentLogin();
   let sheetUp = false;
-  await startedPayment.forget();
+  triedAgain.add(orderId);
   try {
     const { data } = await api.post(`/payments/orders/${orderId}/payment-sheet`);
     if (!data.publishableKey) throw new Error('Payments are not configured');
@@ -177,6 +177,9 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean, 
   }
 }
 
+/** Gigs they went on to pay since this start, so there is nothing left to say about the time before. */
+const triedAgain = new Set<string>();
+
 /**
  * A phone short of memory can close the app while they are over at their bank. The
  * sheet is gone then, and so is whoever waited for it: tell them how it ended.
@@ -185,13 +188,14 @@ export async function tellAboutStartedPayment(): Promise<void> {
   const started = await startedPayment.read();
   if (!started) return;
   const login = currentLogin();
+  triedAgain.delete(started.id);
   const isPaid = await waitUntilPaid(started.id);
   const order = await api
     .get(`/orders/${started.id}`)
     .then(({ data }) => data.order)
     .catch(() => null);
   // Offline, so the next start asks again; or they logged out, or went on to pay it meanwhile
-  if (!order || login !== currentLogin() || (await startedPayment.read())?.id !== started.id) return;
+  if (!order || login !== currentLogin() || triedAgain.has(started.id)) return;
   await startedPayment.forget();
   if (order.status !== 'PENDING') return;
   if (isPaid) {
