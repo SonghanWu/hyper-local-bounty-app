@@ -254,7 +254,8 @@ describe.each(SEEDS)('A random neighbourhood, seed %d', (seed) => {
     return gigs.filter(
       (g) =>
         g.status === 'PENDING' &&
-        ['PAID', 'NOT_REQUIRED'].includes(g.paymentStatus) &&
+        // Without a card payment only between demo accounts
+        (g.paymentStatus === 'PAID' || (g.paymentStatus === 'NOT_REQUIRED' && !!g.demoGroup)) &&
         g.requesterId !== viewer.id &&
         (g.demoGroup !== null) === isDemo &&
         !blocks.some(([a, b]) => (a === viewer.id && b === g.requesterId) || (b === viewer.id && a === g.requesterId)),

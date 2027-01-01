@@ -94,7 +94,14 @@ export default function MyOrdersScreen({ navigation }: Props) {
           problem
           body={failed}
         >
-          <Button label="Try again" onPress={loadMyOrders} />
+          <Button
+            label="Try again"
+            onPress={() => {
+              setMyOrders(null);
+              setFailed(null);
+              loadMyOrders();
+            }}
+          />
         </Message>
       );
     }

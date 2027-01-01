@@ -131,9 +131,9 @@ test('the first load of Profile fails: no made-up distance is shown as theirs, a
     await ann.tap('Profile');
     await ann.answer("Couldn't load your profile");
     const litWithoutData = chosen(ann);
-    // Saving what is on screen changes nothing on the server
-    await ann.tap('Save changes');
-    await ann.answer('Name missing');
+    // Nothing to save either, only a way to ask again
+    expect(ann.buttons()).not.toContain('Save changes');
+    expect(ann.buttons()).toContain('Try again');
     network.restore();
     await ann.tap('My gigs');
     await ann.tap('Profile');

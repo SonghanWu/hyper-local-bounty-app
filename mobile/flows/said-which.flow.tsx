@@ -229,6 +229,13 @@ test('an old list of my gigs and a cancelled chat are read out', async () => {
   await isAnnounced(ann, "Couldn't refresh. This may be out of date.");
 
   await openMyGig(ann, 'Walk the dog');
+  // The same on a gig's page, until the next try works
+  server.on(/^GET \/orders\/[\w-]+$/, { status: 500 });
+  await ann.goTo('background');
+  await ann.goTo('active');
+  await isAnnounced(ann, "Couldn't refresh. This may be out of date.");
+  await ann.until(() => !ann.reads("Couldn't refresh. This may be out of date."), 'the page to be right again');
+
   await ann.tap('Cancel gig');
   await ann.answer('Cancel this gig?', 'Cancel gig');
   await ann.answer('Cancellation requested');

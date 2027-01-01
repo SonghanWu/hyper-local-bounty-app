@@ -8,7 +8,7 @@ import {
 import { JwtService } from '@nestjs/jwt';
 import { User } from '../users/user.entity';
 import { UsersService } from '../users/users.service';
-import { normalizePhone, phoneForms, RegisterDto } from './dto/register.dto';
+import { loginName, normalizePhone, phoneForms, RegisterDto } from './dto/register.dto';
 import { LoginDto } from './dto/login.dto';
 import * as bcrypt from 'bcrypt';
 import { ModerationService } from '../moderation/moderation.service';
@@ -118,7 +118,7 @@ export class AuthService {
     // Before the password is read, so that a change of it meanwhile ends this login too
     const askedAt = Date.now();
     const { identifier, password } = loginDto;
-    const account = (!identifier.includes('@') && phoneForms(identifier)[0]) || identifier;
+    const account = loginName(identifier);
     const user = await this.rateLimit.login(account, ip, () => this.findByPassword(identifier, password));
     if (!user) throw new UnauthorizedException('Invalid credentials');
     if (user.suspendedAt) {

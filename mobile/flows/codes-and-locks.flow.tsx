@@ -73,6 +73,30 @@ test('locked out by wrong passwords, typed in capitals and with spaces: a new pa
   expect((await phone.call('get', '/users/me')).user.id).toBe(account(email)[0].id);
 });
 
+test('locked out of a login by phone number: a new password lets that in too, and the old complaint is gone', async () => {
+  const email = emailFor('Pia');
+  const phone = await newcomer(phoneFor('Pia', server), somewhere(), email);
+  const number = `212555${String(Math.floor(Math.random() * 10_000)).padStart(4, '0')}`;
+  database('UPDATE users SET phone = $1 WHERE email = $2', [number, email.toLowerCase()]);
+  await logOut(phone);
+
+  for (let i = 0; i < 10; i++) {
+    await logIn(phone, number, `Wrong${i}pass`);
+    await phone.sees('Invalid credentials');
+  }
+  await logIn(phone, number);
+  await phone.sees('Too many attempts. Try again in 15 minutes.');
+
+  await resetPassword(phone, email);
+  await phone.sees('Forgot password?');
+  expect(phone.reads(/Too many attempts/)).toBe(false);
+  // The wrong password went with the complaint about it
+  await phone.tap('Log in');
+  await phone.sees('Enter your email or phone and your password.');
+  await logIn(phone, number, NEW_PASSWORD);
+  await phone.sees('Gigs near you');
+});
+
 test('the code ran out while it was being typed: after a new one, the old complaint is gone', async () => {
   const { phone, email } = await unverified('Eve');
   const first = await mailedCode(email);
@@ -90,6 +114,9 @@ test('the code ran out while it was being typed: after a new one, the old compla
   await phone.answer('Code sent');
   expect(phone.reads(/code has expired/)).toBe(false);
 
+  // And its digits are not in the way of the new ones
+  await phone.tap('Verify email');
+  await phone.sees(/6-digit code from/);
   for (let i = 0; i < 50 && mailsTo(email) === mails; i++) await phone.rest();
   await phone.type('6-digit code', await mailedCode(email));
   await phone.tap('Verify email');

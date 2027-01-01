@@ -282,9 +282,10 @@ test('forgot password with every detour, and the other phone of this person afte
   await phone.tap('Change password');
   await phone.answer('Password changed');
 
-  // The old password is still in the field
+  // The old password is gone from the field, and so is what was said about it
+  expect(phone.reads('Invalid credentials')).toBe(false);
   await phone.tap('Log in');
-  await phone.sees('Invalid credentials');
+  await phone.sees('Enter your email or phone and your password.');
   await phone.type('Password', NEW_PASSWORD);
   await phone.tap('Log in');
   await phone.sees('Gigs near you');

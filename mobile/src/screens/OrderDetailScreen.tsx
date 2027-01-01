@@ -20,7 +20,7 @@ import { formatTimestamp } from '../utils/dateFormatter';
 import { formatMoney } from '../utils/format';
 import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
 import { NewStamps } from '../components/Stamps';
-import { Button, Coin, Loading, Message, StatusPill, useLargeText } from '../components/ui';
+import { Button, Coin, Loading, Message, StatusPill, useAnnounce, useLargeText } from '../components/ui';
 import { colors, fonts, radius, type } from '../theme';
 import { cameBack, helperShare } from '../utils/reward';
 import { inWords, isLoginExpired, showError } from '../utils/showError';
@@ -80,6 +80,7 @@ interface OrderDetail {
 }
 
 const RETRY_MS = 5000;
+const STALE = "Couldn't refresh. This may be out of date.";
 const HOUR_MS = 60 * 60 * 1000;
 /** For a deadline: "Dec 25, 2026, 5:37 PM" */
 const hoursAfter = (since: string | null | undefined, hours: number) =>
@@ -94,6 +95,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const largeText = useLargeText();
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [isLoading, setIsLoading] = useState(true);
+  const [stale, setStale] = useState(false);
+  useAnnounce(stale && STALE);
   const [currentUserId, setCurrentUserId] = useState('');
   /** The gig something is being done to. A tapped notification can put another one here meanwhile. */
   const [processingId, setProcessingId] = useState('');
@@ -125,6 +128,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       if (response.data.success) {
         setCurrentUserId(userId);
         setOrder(response.data.order);
+        setStale(false);
         loadedId.current = orderId;
         if (navigation.isFocused() && AppState.currentState !== 'background') notificationService.clearShownAbout(orderId, 'gig');
         // It may have been ended by the other person, or by the 48-hour timeout
@@ -142,6 +146,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       if (!gone && !isLoginExpired(error) && (quietly || loadedId.current === orderId)) {
         // What is on screen may be out of date, so keep trying
         if (onScreen.current) retry.current = setTimeout(() => loadOrderDetail({ quietly: true }), RETRY_MS);
+        if (loadedId.current === orderId) setStale(true);
         return setIsLoading(false);
       }
       if (gone && quietly && !mayBeGone) {
@@ -158,6 +163,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     shownId.current = orderId;
     loadedId.current = '';
     setOrder(null);
+    setStale(false);
     setShowEditForm(false);
     loadOrderDetail();
     getPaymentsConfig().then(setPayments).catch(() => {});
@@ -774,6 +780,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         ]}
       >
         <View style={styles.top}>
+          {stale && <Text style={type.small} accessibilityLiveRegion="polite">{STALE}</Text>}
           <View style={styles.statusRow}>
             <View>
               <StatusPill status={order.status} paymentStatus={order.paymentStatus} confirming={confirming} />

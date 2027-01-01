@@ -37,6 +37,10 @@ export const phoneForms = (phone: string): string[] => {
   return abroad ? [`+${abroad}`, `00${abroad}`] : [number];
 };
 
+/** What a login's wrong passwords are counted under, however the number was typed. */
+export const loginName = (identifier: string): string =>
+  (!identifier.includes('@') && phoneForms(identifier)[0]) || identifier;
+
 export class RegisterDto {
   // Email is required: it's how accounts are verified (no SMS costs).
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))

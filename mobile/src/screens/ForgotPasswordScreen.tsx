@@ -55,6 +55,8 @@ export default function ForgotPasswordScreen({ navigation, route }: Props) {
       // A refusal of the new code says nothing about the old one
       mayBeChanged.current = false;
       setHadCode(false);
+      // Only the newest one works
+      setCode('');
       setCodeSent(true);
     });
   };

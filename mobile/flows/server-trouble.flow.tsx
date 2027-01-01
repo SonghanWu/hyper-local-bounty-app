@@ -121,6 +121,12 @@ test('the profile met a busy server: it comes back by itself, and a refused save
   server.on(/^GET \/users\/me$/, { status: 500 });
   await ann.tap('Profile');
   await ann.answer("Couldn't load your profile");
+  // Not an empty name to be saved, and a way on that is right there
+  expect(ann.buttons()).not.toContain('Save changes');
+  expect(ann.buttons()).toContain('Log out');
+  await ann.tap('Try again');
+  await ann.sees('Save changes');
+  expect(ann.reads("Couldn't load your profile")).toBe(false);
 
   // Later, with the server fine again
   await ann.tap('Nearby');
