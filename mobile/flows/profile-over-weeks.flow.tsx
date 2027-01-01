@@ -229,6 +229,8 @@ test('blocked and unblocked three times in the middle of a gig: the chat and the
   await accept(ben);
   await openMyGig(ann, 'Carry boxes');
   await ben.tap('Chat with Ann');
+  // Loaded after the block, it would open as closed
+  await ben.type('Type a message', '');
 
   for (const round of [1, 2, 3]) {
     await ann.tap('Report or block');
