@@ -1304,7 +1304,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   private async applyPaymentIssue(issue: PaymentIssue): Promise<void> {
-    const { paymentIntentId, disputeId, disputedCents, inquiry, wasInquiry, refundedCents, failedCents } = issue;
+    const { paymentIntentId, disputeId, disputedCents, inquiry, wasInquiry, refundedCents, failedCents, refundId } = issue;
     const updates: OrderUpdate[] = [];
     let mail: string | null = null;
     let found: Order | null = null;
@@ -1655,13 +1655,19 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           mail = 'Part of the payment was refunded in Stripe. The app still uses the full reward for this order.';
           break;
         case 'refund_failed':
-          // Stripe can report it more than once
-          if (order.refundFailedAt) return;
           // Old news: the money got back another way since
-          if (order.bankReturnedAt || (await this.paymentsService.isRefunded(order))) return;
-          order.refundFailedAt = new Date();
+          if (await this.paymentsService.isRefunded(order)) return;
+          // Stripe can report it more than once, and the team may have tried again with another one
+          const isNews = refundId ? await this.noteOnce(manager, `refund failed ${refundId}`) : !order.refundFailedAt;
+          if (!isNews) return;
           // PinGig has that money again, so a later chargeback can be about it
           if (order.refundedCents && failedCents) order.refundedCents = Math.max(0, order.refundedCents - failedCents);
+          if (order.bankReturnedAt) break;
+          if (order.refundFailedAt) {
+            mail = "Another refund did not reach the requester's card. Arrange another way to return the money.";
+            break;
+          }
+          order.refundFailedAt = new Date();
           order.returnedAt = null;
           mail = "The refund did not reach the requester's card. Arrange another way to return the money.";
           if (await manager.existsBy(User, { id: order.requesterId, deletedAt: Not(IsNull()) })) {

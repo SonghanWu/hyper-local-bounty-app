@@ -134,7 +134,11 @@ export default function MyOrdersScreen({ navigation }: Props) {
       if (tab === 'posted') return 'Payment on hold: your bank is reviewing it';
       return order.doneAt ? "Payment on hold: the requester's bank is reviewing it" : 'Payment on hold: please pause the work';
     }
-    if (tab === 'helping') return order.cancelRequestedAt ? 'The requester wants to cancel: please answer' : null;
+    if (tab === 'helping') {
+      // After that it is cancelled without an answer
+      const canAnswer = !!order.cancelRequestedAt && serverNow() < new Date(order.cancelRequestedAt).getTime() + 48 * HOUR_MS;
+      return canAnswer ? 'The requester wants to cancel: please answer' : null;
+    }
     if (!order.doneAt) return null;
     // Nothing to check any more: the helper is paid automatically
     if (serverNow() >= new Date(order.doneAt).getTime() + 72 * HOUR_MS) return null;
