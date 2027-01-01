@@ -200,6 +200,12 @@ describe('an account is suspended while its app is open', () => {
     await ben.phone.type('Type a message', 'I am at the gate');
     await ben.phone.tap('send');
     expect((await ben.phone.answer('Message not sent')).message).toContain('would not see this message');
+    // What they typed is kept for them. Without it, the chat says so before anything is typed
+    await ben.phone.type('Type a message', '');
+    await ben.phone.goBack();
+    await ben.phone.tap('Chat with Ann');
+    await ben.phone.sees("They can't use PinGig right now, so no message can be sent.");
+    expect(ben.phone.hasButton('send')).toBe(false);
     await ben.phone.goBack();
     await ben.phone.tap('Mark as done');
     await ben.phone.answer('Work finished?', 'Mark as done');
@@ -378,6 +384,7 @@ describe('a gig under way with a suspended person', () => {
   test('suspended requester: the helper finishes and is paid after 72 hours', async () => {
     const { ann, ben, id } = await underWay('Paint a gate');
     await moderate('suspend', ann.id);
+    await ben.phone.answer('Gig updated');
     await ben.phone.tap('Mark as done');
     await ben.phone.answer('Work finished?', 'Mark as done');
     await ben.phone.sees(/you are paid automatically/);

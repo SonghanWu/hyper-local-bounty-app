@@ -1,7 +1,9 @@
 import { ChatService } from '../src/chat/chat.service';
 import { MailService } from '../src/mail/mail.service';
 import { OrderStatus } from '../src/orders/order.entity';
+import { CancelAnswer } from '../src/orders/orders.service';
 import { User } from '../src/users/user.entity';
+import { UsersService } from '../src/users/users.service';
 import { Harness, HOUR } from './harness';
 
 /** What the server tells people and the team, in the states that are easy to miss. */
@@ -52,6 +54,42 @@ describe('A dispute between two, one of whom blocked the other', () => {
     // The judge sees the chat only, never the email
     await h.orders.settleDisputes();
     expect((await h.order(order.id)).status).toBe(OrderStatus.ACCEPTED);
+  });
+});
+
+describe('A dispute with someone who is suspended, so their chat is shut', () => {
+  const judged = async (order: { id: string }, column: 'disputedAt' | 'cancelDeclinedAt') => {
+    await h.set(order.id, { [column]: new Date(Date.now() - 25 * HOUR) });
+    await h.db.query('UPDATE orders SET "aiReviewedAt" = now() WHERE "aiReviewedAt" IS NULL AND id <> $1', [order.id]);
+    await h.orders.settleDisputes();
+    await settle();
+  };
+
+  it('a helper whose work is done: told to email, and no refund by the judge on what the owner alone could write', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    await h.orders.markDone(order.id, ben.id);
+    await h.get(UsersService).suspend(ben.id);
+    await settle();
+    h.mails.length = 0;
+    await h.say(await h.order(order.id), ann, 'Nothing was carried [fake:refund]');
+    await h.orders.disputeOrder(order.id, ann.id);
+    await settle();
+    expect(mailed(ben)[0]).toContain('Email team@pin-gig.com what happened');
+    await judged(order, 'disputedAt');
+    expect((await h.order(order.id)).status).toBe(OrderStatus.ACCEPTED);
+    expect(teamAbout(order).at(-1)!.text).toMatch(/one is suspended.*resolve-dispute/s);
+  });
+
+  it('an owner suspended after they asked to cancel: the helper is told to email, and the team decides', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    await h.orders.cancelOrder(order.id, ann.id);
+    await h.say(await h.order(order.id), ben, 'I bought the paint already [fake:payout]');
+    await h.orders.answerCancelRequest(order.id, ben.id, CancelAnswer.DECLINE);
+    await h.get(UsersService).suspend(ann.id);
+    await judged(order, 'cancelDeclinedAt');
+    expect((await h.order(order.id)).status).toBe(OrderStatus.ACCEPTED);
+    expect(h.transfersFor(order)).toEqual([]);
+    expect(await h.get(ChatService).whyClosed(order.id, ben.id)).toContain("can't use PinGig right now");
   });
 });
 

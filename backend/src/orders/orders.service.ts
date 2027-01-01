@@ -327,16 +327,14 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     const ruling: DisputeRuling = order.aiRuling ?? (await this.disputeJudge.judge(input));
     if (!order.aiRuling) await this.ordersRepository.update({ id: order.id, chargebackAt: IsNull() }, { aiRuling: ruling });
     if (await this.isSettled(order.id)) return;
-    const [winner, loser] =
-      ruling.decision === 'refund' ? [order.requesterId, order.helperId] : [order.helperId, order.requesterId];
     // The chat is closed to both then, and the judge doesn't see what they emailed instead
-    const silenced = await this.safetyService.isBlockedEitherWay(winner, loser);
+    const silenced = await this.isChatClosed(order);
     const confident =
       ruling.decision !== 'needs_human' && ruling.confidence >= AI_DISPUTE_MIN_CONFIDENCE && !silenced;
     this.logger.warn(
       `AI_DISPUTE order=${order.id} decision=${ruling.decision} confidence=${ruling.confidence} applied=${confident}`,
     );
-    const summary = `Order: ${order.id} ("${order.title}", $${order.rewardAmount})\n${await this.people(order)}\n\nDecision: ${ruling.decision} (confidence ${ruling.confidence})\nReason: ${ruling.reason}${silenced ? '\nNot applied: one blocked the other, so they were asked to email their side to the team. Read that first.' : ''}`;
+    const summary = `Order: ${order.id} ("${order.title}", $${order.rewardAmount})\n${await this.people(order)}\n\nDecision: ${ruling.decision} (confidence ${ruling.confidence})\nReason: ${ruling.reason}${silenced ? '\nNot applied: one is suspended or blocked the other, so the chat is closed and their side may be in an email to the team. Read that first.' : ''}`;
     if (!confident) {
       // Nobody else hears of it: if this fails, the next sweep tries again
       await this.tellTeam(
@@ -1093,9 +1091,16 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     return order.chargebackAt ? 'PinGig settles this after the bank has decided' : 'PinGig then reviews both sides and decides';
   }
 
-  /** The chat is closed to both once one has blocked the other. */
+  /** To both, once one has blocked the other or can't log in. */
+  private async isChatClosed({ requesterId, helperId }: Order, manager = this.dataSource.manager): Promise<boolean> {
+    return (
+      (await manager.existsBy(User, { id: In([requesterId, helperId]), suspendedAt: Not(IsNull()) })) ||
+      (await this.safetyService.isBlockedEitherWay(requesterId, helperId, manager))
+    );
+  }
+
   private async howToExplain(manager: EntityManager, order: Order): Promise<string> {
-    const where = (await this.safetyService.isBlockedEitherWay(order.requesterId, order.helperId, manager))
+    const where = (await this.isChatClosed(order, manager))
       ? 'Email team@pin-gig.com what happened'
       : 'Explain what happened in the chat';
     return order.chargebackAt ? where : `${where} within 24 hours`;

@@ -193,6 +193,9 @@ export class ChatService {
     if (await this.ordersRepository.manager.existsBy(User, { id: otherUserId, deletedAt: Not(IsNull()) })) {
       return 'They deleted their account, so no message can be sent.';
     }
+    if (await this.ordersRepository.manager.existsBy(User, { id: otherUserId, suspendedAt: Not(IsNull()) })) {
+      return "They can't use PinGig right now, so no message can be sent.";
+    }
     // Without saying who blocked whom
     if (await this.safetyService.isBlockedEitherWay(userId, otherUserId)) {
       return 'No message can be sent in this chat.';
