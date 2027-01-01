@@ -201,7 +201,7 @@ export class Order {
 
   // Runs whenever an order is sent to the app
   toJSON() {
-    const { closedDisputeIds, pastHelperIds, openDisputeIds, bankReturnedAt, unsentTeamMail, aiClaimedAt, aiRuling, agentKeyId, ...rest } = this;
+    const { closedDisputeIds, pastHelperIds, openDisputeIds, unsentTeamMail, aiClaimedAt, aiRuling, agentKeyId, ...rest } = this;
     return { ...rest, postedByAgent: !!agentKeyId };
   }
 }
