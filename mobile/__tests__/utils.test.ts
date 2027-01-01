@@ -10,7 +10,7 @@ describe('A typed reward', () => {
   ])('%j is $%d', (text, amount) => expect(parseReward(text)).toBe(amount));
 
   // Never guess: "1,000" read as 1 or "20 or 30" as 20 would charge the wrong amount
-  it.each(['٢٠', '۲۰', '２０', '٢٠٫٠٠'])('%j, from another number keyboard, is 20', (text) => expect(parseReward(text)).toBe(20));
+  it.each(['٢٠', '۲۰', '２０', '๒๐', '٢٠٫٠٠'])('%j, from another number keyboard, is 20', (text) => expect(parseReward(text)).toBe(20));
 
   it.each(['', ' ', '0', '0.00', '-5', '+5', 'abc', '20abc', '20 or 30', '20-30', '1,000', '1.000', '1.2.3', '12.345', '1e2', '0x10', 'NaN', 'Infinity', '.5', '€20', '$', '2 0'])(
     '%j is not an amount',
@@ -39,6 +39,16 @@ describe('Relative times', () => {
     [DAY - 1, '23 hours ago'], [DAY, '1 day ago'], [7 * DAY - 1, '6 days ago'], [7 * DAY, 'Dec 16, 2026'],
   ])('%d seconds ago: %s', (seconds, text) => {
     expect(formatRelativeTime(new Date(NOW.getTime() - seconds * 1000).toISOString())).toBe(text);
+  });
+
+  it('a phone whose clock is a day ahead or behind says the same', () => {
+    const { heardTime } = require('../src/utils/serverClock');
+    for (const off of [DAY, -DAY]) {
+      const server = new Date(NOW.getTime() - off * 1000);
+      heardTime(server.toUTCString());
+      expect(formatRelativeTime(new Date(server.getTime() - 5 * MINUTE * 1000).toISOString())).toBe('5 min ago');
+    }
+    heardTime(NOW.toUTCString());
   });
 });
 

@@ -5,7 +5,7 @@ import { InjectRepository } from '@nestjs/typeorm';
 import { In, Repository } from 'typeorm';
 import { Expo, ExpoClientOptions, ExpoPushMessage } from 'expo-server-sdk';
 import { User } from '../users/user.entity';
-import { demoGroupOf } from '../orders/review-demo';
+import { DemoGroup, demoGroupOf } from '../orders/review-demo';
 import { PushReceiptsService } from './push-receipts.service';
 
 /** The library itself waits forever, and lets only six requests wait at once. */
@@ -121,6 +121,7 @@ export class NotificationsService {
     orderLocation: { latitude: number; longitude: number },
     requesterId: string, // Don't notify the order creator
     droppedBy?: string, // The gig is open again: news to all but the helper who left
+    demoGroup: DemoGroup | null = null, // Whose gig it is: only they can open it
   ): Promise<void> {
     try {
       // Find nearby users (filtered by each user's notificationRadius)
@@ -135,8 +136,7 @@ export class NotificationsService {
       );
       const blockedIds = new Set(blockRows.map((r) => r.id));
       const usersToNotify = nearbyUsers.filter(
-        // Demo accounts can't open real gigs
-        (user) => user.id !== requesterId && user.id !== droppedBy && !blockedIds.has(user.id) && !demoGroupOf(user.email),
+        (user) => user.id !== requesterId && user.id !== droppedBy && !blockedIds.has(user.id) && demoGroupOf(user.email) === demoGroup,
       );
 
       if (usersToNotify.length === 0) {

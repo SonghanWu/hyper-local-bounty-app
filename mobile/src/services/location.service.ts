@@ -148,7 +148,7 @@ class LocationService {
     await this.forgetShared().catch(() => undefined);
   };
   /** Anything that changed while there was no connection. */
-  private readonly handleConnect = () => void this.report();
+  private readonly handleConnect = () => void this.reportStillHere();
 
   /**
    * Request location permissions from user
@@ -369,6 +369,15 @@ class LocationService {
     return websocketService.updateLocation(latitude, longitude);
   }
 
+  /** Nothing new for a while. With the phone's location off, they may have gone anywhere. */
+  private async reportStillHere() {
+    const { watchSubscription, latest } = this;
+    const isOn = await this.isSwitchedOnHere();
+    if (this.watchSubscription !== watchSubscription || this.latest !== latest) return;
+    if (isOn) await this.report();
+    else this.nextReport = setTimeout(() => this.reportStillHere(), STILL_HERE_MS);
+  }
+
   /** Tell the server where the phone is. */
   private async report() {
     clearTimeout(this.nextReport);
@@ -382,7 +391,7 @@ class LocationService {
     if (!success && this.lastUpdateTime === now) this.lastUpdateTime = before;
     // Switched off or on again meanwhile, or a newer position is waiting already
     if (!this.isTracking || this.watchSubscription !== watchSubscription || this.latest !== latest) return;
-    if (success) this.reportIn(STILL_HERE_MS);
+    if (success) this.nextReport = setTimeout(() => this.reportStillHere(), STILL_HERE_MS);
     else if (websocketService.getConnectionStatus()) this.reportIn(this.updateInterval);
   }
 

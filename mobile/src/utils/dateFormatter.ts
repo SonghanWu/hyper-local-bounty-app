@@ -1,3 +1,5 @@
+import { serverNow } from './serverClock';
+
 /** The day in the phone's own time zone, e.g. "Dec 25, 2026". */
 export const formatDate = (dateString: string): string => {
   const date = new Date(dateString);
@@ -30,8 +32,8 @@ export const formatTimestamp = (dateString: string): string => {
  */
 export const formatRelativeTime = (dateString: string): string => {
   const date = new Date(dateString);
-  const now = new Date();
-  const diffMs = now.getTime() - date.getTime();
+  // The phone's own clock may be a day off
+  const diffMs = serverNow() - date.getTime();
   const diffMinutes = Math.floor(diffMs / 60000);
   const diffHours = Math.floor(diffMs / 3600000);
   const diffDays = Math.floor(diffMs / 86400000);

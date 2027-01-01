@@ -69,6 +69,19 @@ describe('Addresses, keys and logs', () => {
     expect(config.android.config.googleMaps.apiKey).toBe('made-up-maps-key');
   });
 
+  it('a phone set to Arabic does not turn the English screens around, and unfolding one does not start them over', async () => {
+    expect(config.plugins).toContain('./plugins/android-manifest');
+    const { mods } = require('../plugins/android-manifest')({ name: 'PinGig', slug: 'pingig' });
+    const activity = {
+      $: { 'android:name': '.MainActivity', 'android:configChanges': 'keyboard|screenSize' },
+      'intent-filter': [{ action: [{ $: { 'android:name': 'android.intent.action.MAIN' } }], category: [{ $: { 'android:name': 'android.intent.category.LAUNCHER' } }] }],
+    };
+    const application = { $: { 'android:name': '.MainApplication', 'android:supportsRtl': 'true' }, activity: [activity] };
+    await mods.android.manifest({ modRequest: {}, modResults: { manifest: { application: [application] } } });
+    expect(application.$['android:supportsRtl']).toBe('false');
+    expect(activity.$['android:configChanges']).toBe('keyboard|screenSize|smallestScreenSize');
+  });
+
   it('an Android store build without a maps key stops instead of shipping a map that crashes', () => {
     expect(() => configWith({ ...androidStoreBuild, GOOGLE_MAPS_ANDROID_API_KEY: undefined })).toThrow(/maps/i);
   });

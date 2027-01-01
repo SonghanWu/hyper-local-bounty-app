@@ -2,10 +2,12 @@
  * Found reading the whole release in one piece: something remembered from one
  * step that the next step no longer means.
  */
+import { AccessibilityInfo } from 'react-native';
 import { phoneFor } from './support';
 import { Faulty } from './support/faults';
 import { emailFor, logOut, newcomer, PASSWORD, somewhere } from './support/people';
 
+const announced = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
 let network: Faulty;
 beforeEach(async () => {
   network = await Faulty.start();
@@ -26,6 +28,7 @@ test('"Send a new code" refused as too soon: a code mail that fails afterwards i
   await cat.tap('Send a new code');
   await cat.answer('Could not resend');
   await cat.sees(/We couldn't send a code to/);
+  if (cat.device.os === 'ios') expect(announced).toHaveBeenCalledWith(expect.stringMatching(/^We couldn't send a code to/));
 });
 
 test('a new code asked for after a lost answer: a wrong one is called wrong', async () => {

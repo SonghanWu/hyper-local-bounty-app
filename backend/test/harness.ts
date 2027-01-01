@@ -1,3 +1,4 @@
+import { allTold } from '../src/common/before-leaving';
 import { Logger, Type } from '@nestjs/common';
 import { NestFactory } from '@nestjs/core';
 import { JwtService } from '@nestjs/jwt';
@@ -150,6 +151,8 @@ export class Harness {
   async acceptedOrder(requester: User, helper: User, reward = 20): Promise<Order> {
     const { id } = await this.paidOrder(requester, reward);
     await this.orders.acceptOrder(id, helper.id);
+    // The mail about it, as nobody here has push: it would end up in what a test does next
+    await allTold(500);
     return this.order(id);
   }
 

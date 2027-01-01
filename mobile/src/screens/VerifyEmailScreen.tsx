@@ -8,7 +8,7 @@ import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../navigation/types';
 import api, { authApi, whileLoginChanges } from '../services/api';
 import { clearSession } from '../services/session';
-import { Button, Field, FormError, useFormError } from '../components/ui';
+import { Button, Field, FormError, useAnnounce, useFormError } from '../components/ui';
 import { colors, fonts, type } from '../theme';
 import { inWords, isAnswerLost, showError } from '../utils/showError';
 import { plainDigits } from '../utils/digits';
@@ -55,6 +55,12 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
       appState.remove();
     };
   }, [codeSent, asking]);
+
+  const steps = codeSent
+    ? `We sent a 6-digit code to ${email}. Enter it to start posting and accepting gigs.`
+    : `We couldn't send a code to ${email} just now. Enter the last one you got if it is less than 15 minutes old, or tap "Send a new code".`;
+  // It changes while they wait for the mail
+  useAnnounce(!codeSent && steps);
 
   // Asked for while posting or accepting: back to that gig, with what was typed
   const leave = () => {
@@ -146,11 +152,7 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
         keyboardShouldPersistTaps="handled"
       >
         <Text accessibilityRole="header" style={type.title}>Check your email</Text>
-        <Text style={[type.body, styles.subtitle]}>
-          {codeSent
-            ? `We sent a 6-digit code to ${email}. Enter it to start posting and accepting gigs.`
-            : `We couldn't send a code to ${email} just now. Enter the last one you got if it is less than 15 minutes old, or tap "Send a new code".`}
-        </Text>
+        <Text style={[type.body, styles.subtitle]} accessibilityLiveRegion="polite">{steps}</Text>
 
         <Field
           label="6-digit code"

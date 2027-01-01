@@ -121,9 +121,29 @@ class NotificationService {
   async registerIfAllowed(): Promise<void> {
     const login = currentLogin();
     if (!(await authApi.getToken()) || login !== currentLogin()) return;
+    if (await this.isRefused()) return this.tellTurnedOff();
     if (this.registered && this.expoPushToken) return this.savePushTokenToBackend(this.expoPushToken);
     const { status } = await Notifications.getPermissionsAsync();
     if (status === 'granted') await this.registerForPushNotifications();
+  }
+
+  /** Turned off in Settings: pushes would still be taken for delivered, so the server has to know. */
+  private tellTurnedOff(): Promise<void> {
+    const login = currentLogin();
+    return this.inTurn(async () => {
+      const token = await AsyncStorage.getItem(REGISTERED);
+      if (!token || login !== currentLogin()) return;
+      try {
+        await api.delete('/users/push-token', { data: { expoPushToken: token }, forAnyone: true });
+      } catch (error) {
+        // The next time they come back to the app
+        console.warn('Could not say that notifications are off:', error);
+        return;
+      }
+      if (login !== currentLogin()) return;
+      this.registered = false;
+      await AsyncStorage.removeItem(REGISTERED);
+    });
   }
 
   /** Logged out: this phone must not show that account's notifications any more. */
@@ -236,8 +256,9 @@ class NotificationService {
     try {
       await ensureNotificationChannel();
 
-      if (!(await this.askToAllow())) {
+      if (!(await this.askToAllow()) || (await isChannelOff())) {
         console.log('Push notification permission denied');
+        await this.tellTurnedOff();
         return null;
       }
 

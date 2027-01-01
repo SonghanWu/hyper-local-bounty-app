@@ -114,6 +114,21 @@ describe('Suspending an account', () => {
     expect(wrong.status).toBe(401);
     expect((await moderate('unsuspend', eve.id)).code).toBe(0);
     expect((await login(eve)).status).toBe(201);
+    expect(mailed(eve).filter((text) => text.includes('no longer suspended'))).toHaveLength(1);
+  });
+
+  it('a helper is told which gig is not theirs any more, whether it opens again or ends', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    const ending = await h.acceptedOrder(ann, ben);
+    await h.orders.cancelOrder(ending.id, ann.id);
+    await settle();
+    await clear();
+    expect((await moderate('suspend', ben.id)).code).toBe(0);
+    await settle();
+    expect((await h.order(order.id)).status).toBe(OrderStatus.PENDING);
+    expect((await h.order(ending.id)).status).toBe(OrderStatus.CANCELLED);
+    expect(mailed(ben)).toHaveLength(2);
+    for (const text of mailed(ben)) expect(text).toMatch(/no longer the helper for "Carry boxes".*don't go there.*team@pin-gig\.com/s);
   });
 
   it('nobody can register the address again meanwhile', async () => {

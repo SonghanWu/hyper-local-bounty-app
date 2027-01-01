@@ -142,6 +142,20 @@ interface OrderUpdate {
 /** A gig that was taken for longer than this is announced again when its helper leaves. */
 const ANNOUNCE_AGAIN_MS = 10 * 60 * 1000;
 
+const PRACTICE = 'This is a practice gig, so no real money moves.';
+
+/** Not by its title. */
+const speaksOfMoney = ({ payload }: OrderUpdate) => /\b(paid|pays?|payment|refund(ed|s)?|reward)\b/i.test(payload.message.replace(/".*"/s, ''));
+
+/** Said by the app's own questions as well (OrderDetailScreen). */
+function sayIfPractice(order: Order, update: OrderUpdate): OrderUpdate {
+  if (!order.isDemo || !speaksOfMoney(update) || update.payload.message.endsWith(PRACTICE)) return update;
+  const add = (text: string) => `${text}${/[.!?]$/.test(text) ? '' : '.'} ${PRACTICE}`;
+  update.payload.message = add(update.payload.message);
+  if (update.push) update.push = add(update.push);
+  return update;
+}
+
 @Injectable()
 export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   private readonly logger = new Logger(OrdersService.name);
@@ -483,6 +497,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       publicSpot(order),
       order.requesterId, // Don't notify the requester
       droppedBy,
+      demoGroupOfOrder(order),
     );
   }
 
@@ -502,10 +517,14 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       // Demo account: no payment, no escrow, and no push to real users
       // nearby. Only other demo accounts of the same group can see it.
       if (this.paymentsService.enabled) this.paymentsService.assertRewardAllowed(createOrderDto.rewardAmount);
-      return this.dataSource.transaction(async (manager) => {
+      let isNew = true;
+      const posted = await this.dataSource.transaction(async (manager) => {
         await this.usersService.lockActiveUser(manager, userId);
         const earlier = await this.findEarlierTry(manager, userId, createOrderDto.id);
-        if (earlier) return earlier;
+        if (earlier) {
+          isNew = false;
+          return earlier;
+        }
         return manager.save(
           Order,
           manager.create(Order, {
@@ -519,6 +538,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           }),
         );
       });
+      if (isNew) void beforeLeaving(this.notifyNearbyHelpers(posted));
+      return posted;
     }
 
     if (this.paymentsService.enabled) {
@@ -914,15 +935,23 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     const updatedOrder = await this.findOrderById(orderId);
     if (!isNew) return updatedOrder;
 
-    this.notifyOrderUpdate({
-      to: updatedOrder.requesterId,
+    const { requester } = updatedOrder;
+    const news: OrderUpdate = {
+      to: requester.id,
       payload: {
         orderId: updatedOrder.id,
         title: updatedOrder.title,
         status: 'ACCEPTED',
         message: `${updatedOrder.helper.name} accepted "${updatedOrder.title}".`,
       },
-    });
+    };
+    // Someone may be at their door soon, and no push would tell them
+    if (!requester.pushNotificationsEnabled || !requester.expoPushToken) {
+      await this.holdUpdateMail(this.dataSource.manager, news).catch((error) =>
+        this.logger.error(`Could not save the mail about ${orderId} being accepted: ${error.message}`),
+      );
+    }
+    this.notifyOrderUpdate(news);
 
     return updatedOrder;
   }
@@ -940,7 +969,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         'The payment to your helper did not go through, so this gig is not completed yet. The reward is still held, and the PinGig team is told. Try again later.',
       );
     });
-    this.notifyOrderUpdate({
+    this.notifyOrderUpdate(sayIfPractice(order, {
       to: order.helperId,
       payload: {
         orderId: order.id,
@@ -948,7 +977,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         status: 'COMPLETED',
         message: `"${order.title}" was confirmed and you were paid.`,
       },
-    });
+    }));
     return order;
   }
 
@@ -2141,6 +2170,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       expected = undefined as CancelOutcome | undefined,
       /** News for a requester who is not the one cancelling, if money goes back to them. */
       ifRefunded = undefined as OrderUpdate | undefined,
+      /** News for a helper who is taken off the gig by the team. */
+      ifLeft = undefined as OrderUpdate | undefined,
     } = {},
   ): Promise<Order> {
     let reopened: Order | null = null;
@@ -2305,10 +2336,15 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       if (ifRefunded && order.paymentStatus === OrderPaymentStatus.REFUNDED) {
         await this.holdUpdateMail(manager, ifRefunded);
       }
+      if (ifLeft) {
+        // It may be open again or over
+        ifLeft.payload.status = order.status;
+        await this.holdUpdateMail(manager, ifLeft);
+      }
     });
 
     this.notifyOrderUpdate(notify);
-    if (reopened && !reopened.isDemo) {
+    if (reopened) {
       // Also so that scripts/moderate waits for it before it exits
       beforeLeaving(this.notifyNearbyHelpers(reopened, userId)).catch((error) =>
         this.logger.error(`Could not announce order ${orderId} again: ${error.message}`),
@@ -2422,23 +2458,23 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
       try {
         // They can't look it up any more
-        const refunded: OrderUpdate | undefined = helps
-          ? undefined
-          : {
-              to: userId,
-              payload: {
-                orderId: id,
-                title: gig.title,
-                status: 'CANCELLED',
-                message: `Your account was suspended, so "${gig.title}" was cancelled and your payment refunded. It can take a few days to show up on your card.`,
-              },
-            };
+        const told: OrderUpdate = {
+          to: userId,
+          payload: {
+            orderId: id,
+            title: gig.title,
+            status: 'CANCELLED',
+            message: helps
+              ? `Your account was suspended, so you are no longer the helper for "${gig.title}". Please don't go there or carry on with it, as you wouldn't be paid.`
+              : `Your account was suspended, so "${gig.title}" was cancelled and your payment refunded. It can take a few days to show up on your card.`,
+          },
+        };
         // Of their own gigs only open ones: someone who took it meanwhile is not asked to cancel
-        const { status } = await this.cancelOrder(id, userId, { onlyOpen: !helps, ifRefunded: refunded });
+        const { status } = await this.cancelOrder(id, userId, { onlyOpen: !helps, ...(helps ? { ifLeft: told } : { ifRefunded: told }) });
         // A helper leaving can also end the gig: a cancellation was waiting, or the bank holds the money
         (status === OrderStatus.CANCELLED ? removed : reopened).push(id);
         // Waited for, as the script exits afterwards. No mail held: nothing was refunded
-        if (refunded?.mail) await this.notifyOrderUpdate(refunded);
+        if (told.mail) await this.notifyOrderUpdate(told);
       } catch (error) {
         if (error instanceof ConflictException) taken.push(gig);
         else failed.push(`${id}: ${error.message}`);
@@ -2619,7 +2655,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     await manager.save(Order, order);
 
     if (!notifyUserId) return null;
-    return {
+    return sayIfPractice(order, {
       to: notifyUserId,
       payload: {
         orderId: order.id,
@@ -2627,7 +2663,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         status: 'CANCELLED',
         message: `"${order.title}" has been cancelled and the reward refunded`,
       },
-    };
+    });
   }
 
   /**
@@ -2648,8 +2684,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
   /** Call it after the last change to the gig: the state saved here drops the mail once it is old news. */
   private async holdUpdateMail(manager: EntityManager, update: OrderUpdate): Promise<void> {
-    const { to: userId, payload: { orderId, message } } = update;
-    const state = this.stateFrom(await manager.findOneByOrFail(Order, { id: orderId }));
+    const { to: userId, payload: { orderId } } = update;
+    const order = await manager.findOneByOrFail(Order, { id: orderId });
+    const { message } = sayIfPractice(order, update).payload;
+    const state = this.stateFrom(order);
     update.mail = await this.holdMail(manager, { userId, orderId, state, message });
   }
 

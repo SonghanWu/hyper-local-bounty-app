@@ -1,5 +1,6 @@
 import { randomUUID } from 'crypto';
 import { io, Socket } from 'socket.io-client';
+import { User } from '../src/users/user.entity';
 import { Harness } from './harness';
 
 let h: Harness;
@@ -62,4 +63,26 @@ it("a helper who left sends a message again whose answer was lost: the owner's c
   expect(await send()).toMatchObject({ success: true, data: { id } });
   await new Promise((resolve) => setTimeout(resolve, 300));
   expect(heard).toEqual(['On my way']);
+});
+
+it('the history says whether the other one can still be written to, and why not', async () => {
+  const users = h.db.getRepository(User);
+  const [ann, ben] = [await h.user('Ann'), await h.user('Ben')];
+  const open = await h.paidOrder(ann);
+  const order = await h.acceptedOrder(ann, ben);
+  const closed = async (as: User, id = order.id) => (await h.http('GET', `/chat/${id}/messages`, { as })).body.closed;
+  expect([await closed(ann, open.id), await closed(ann), await closed(ben)]).toEqual([null, null, null]);
+
+  for (const [what, words] of [['suspendedAt', "They can't use PinGig right now, so no message can be sent."], ['deletedAt', 'They deleted their account, so no message can be sent.']]) {
+    await users.update(ben.id, { [what]: new Date() });
+    expect(await closed(ann)).toBe(words);
+    await users.update(ben.id, { [what]: null });
+  }
+
+  // Neither learns who blocked whom
+  await h.http('POST', `/users/${ben.id}/block`, { as: ann });
+  expect([await closed(ann), await closed(ben)]).toEqual(Array(2).fill('No message can be sent in this chat.'));
+  await h.orders.markDone(order.id, ben.id);
+  await h.http('POST', `/orders/${order.id}/dispute`, { as: ann });
+  expect(await closed(ben)).toBe('No message can be sent in this chat. Email team@pin-gig.com what happened with this gig.');
 });

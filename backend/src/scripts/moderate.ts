@@ -10,6 +10,7 @@
  * task with this command, like the migration task in deploy.yml.
  */
 import { isUUID } from 'class-validator';
+import { MailService } from '../mail/mail.service';
 import { OrdersService, settleCommand } from '../orders/orders.service';
 import { UsersService } from '../users/users.service';
 import { startForScript } from './start';
@@ -39,6 +40,13 @@ async function main() {
     if (action === 'unsuspend') {
       await users.unsuspend(user.id);
       console.log(`Account ${user.id} can log in again`);
+      if (user.suspendedAt && user.email && user.emailVerified) {
+        const words = `Hi ${user.name},\n\nYour PinGig account is no longer suspended. You can log in again with the same password.\n\nQuestions: team@pin-gig.com.`;
+        await app.get(MailService).send(user.email, 'You can use PinGig again', words).then(
+          () => console.log('They were told by mail'),
+          (error) => console.log(`The mail that tells them could not be sent: ${error.message}`),
+        );
+      }
     } else if (action === 'delete-account') {
       await users.deleteAccount(user.id);
       console.log(`Account ${user.id} deleted`);

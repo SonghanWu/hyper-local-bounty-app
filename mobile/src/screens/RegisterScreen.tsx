@@ -124,7 +124,8 @@ export default function RegisterScreen({ navigation }: Props) {
           autoCapitalize="none"
           autoCorrect={false}
           autoComplete="email"
-          textContentType="emailAddress"
+          // The name an iPhone saves the new password under. Otherwise it takes the field above it, the phone number
+          textContentType="username"
           keyboardType="email-address"
           ref={emailField}
           {...goOn(phoneField)}

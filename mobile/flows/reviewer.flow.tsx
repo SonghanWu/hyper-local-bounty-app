@@ -75,11 +75,11 @@ async function finish(rae: Phone, sam: Phone) {
   const asked: string[] = [];
   await sam.tap('Mark as done');
   asked.push((await sam.answer('Work finished?', 'Mark as done')).message ?? '');
-  await rae.answer('Gig updated');
+  asked.push((await rae.answer('Gig updated')).message ?? '');
   await rae.tap("Confirm it's done");
   asked.push((await rae.answer('Is the work done?', 'Complete')).message ?? '');
   asked.push((await rae.answer('Gig completed')).message ?? '');
-  await sam.answer('Gig updated');
+  asked.push((await sam.answer('Gig updated')).message ?? '');
   await sam.sees('Completed');
   return asked;
 }
@@ -218,7 +218,7 @@ test('demo account: finishing and cancelling must not promise payments or refund
   await underWay(rae, sam, 'Called off');
   await rae.tap('Cancel gig');
   said.push((await rae.answer('Cancel this gig?', 'Cancel gig')).message ?? '');
-  const claim = /releases the reward|gets the reward|you are paid|refunded/i;
+  const claim = /releases the reward|gets the reward|you (are|were) paid|is paid|refunded/i;
   expect(said.filter((text) => claim.test(text) && !PRACTICE.test(text))).toEqual([]);
 });
 

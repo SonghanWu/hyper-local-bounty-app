@@ -73,7 +73,9 @@ describe('Who is told, and who is mailed because silence costs them', () => {
     expect(pushes).toEqual([
       { to: ann.id, title: 'Gig update', body: 'Ben accepted "Carry boxes".', data: { type: 'ORDER_UPDATE', orderId: order.id } },
     ]);
-    expect(h.mails).toEqual([]);
+    // Ann's phone takes no pushes, and she should know that somebody is coming
+    expect(h.mails.map((m) => m.to)).toEqual([ann.email]);
+    expect(h.mails[0].text).toContain('Ben accepted "Carry boxes".');
   });
 
   it('a requester with pushes off is mailed that their helper dropped out, as nobody is coming and their money stays held', async () => {
@@ -486,7 +488,8 @@ describe('Accounts that should get less', () => {
       await h.orders.completeOrder(id, poster.id);
       await settle();
       expect(new Set(pushes.map((p) => p.to))).toEqual(new Set([poster.id, worker.id]));
-      expect(h.mails.map((m) => m.to)).toEqual([one]);
+      // Accepted, and done: both to the poster, as no phone of theirs takes pushes
+      expect(h.mails.map((m) => m.to)).toEqual([one, one]);
     } finally {
       if (before === undefined) delete process.env.TESTER_DEMO_EMAILS;
       else process.env.TESTER_DEMO_EMAILS = before;

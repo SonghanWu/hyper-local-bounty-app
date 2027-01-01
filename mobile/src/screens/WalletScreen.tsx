@@ -308,6 +308,9 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
                         : (payoutNews ?? "Couldn't check your payout setup")}
                     </Text>
                     {!!payouts?.review && isOnHold(payouts) && <Text style={styles.cardLabel}>{holdWords(payouts)[1]}</Text>}
+                    {!!payouts?.payoutsEnabled && !payouts.demo && (
+                      <Text style={styles.cardLabel}>Sent to your bank on the 1st of each month, once you have $25 or more.</Text>
+                    )}
                     {!payouts?.demo && (
                       <Button
                         kind={payouts?.payoutsEnabled ? 'secondary' : 'money'}
