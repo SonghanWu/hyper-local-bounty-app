@@ -4,6 +4,8 @@ import { AxiosError } from 'axios';
 import api, { authApi, setSessionExpiredHandler } from '../src/services/api';
 import { clearSession, forgetPreviousInstall } from '../src/services/session';
 import geofencingService from '../src/services/geofencing.service';
+import { chatDrafts, draftKey, takeDraftsBack } from '../src/services/chat-drafts';
+import { unsentMessages } from '../src/services/unsent-messages';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -99,4 +101,22 @@ it('logging out leaves nothing running or stored', async () => {
   expect(await token()).toBeNull();
   expect(await AsyncStorage.getItem('user')).toBeNull();
   expect(geofencingService.getMonitoredOrders()).toEqual([]);
+});
+
+// The app was closed while one was being sent, and opened again after the login had ended
+it('an expired login gives back what was never sent, to the same person only', async () => {
+  const leftOnThePhone = async () => {
+    await AsyncStorage.setItem('user', '{"id":"ann"}');
+    await unsentMessages.keep({ id: 'm1', orderId: 'o1', to: 'bob', text: 'At the door' });
+    await clearSession({ expired: true });
+  };
+  await leftOnThePhone();
+  takeDraftsBack('ann');
+  expect(chatDrafts.get(draftKey('o1', 'bob'))).toBe('At the door');
+
+  await clearSession();
+  await leftOnThePhone();
+  takeDraftsBack('eve');
+  expect(chatDrafts.size).toBe(0);
+  expect(await AsyncStorage.getItem('unsent_messages')).toBeNull();
 });

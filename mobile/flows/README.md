@@ -142,3 +142,4 @@ touch areas and native crashes still need a look on a device.
 | `busy-people` | Much going on at once: a helper with three gigs in different stages, four gigs posted back to back, both roles with one person, two gigs with one title, a notification over a half written gig, payouts Stripe cannot send to, a late "verify your email" |
 | `asked-and-answered` | Yes to a question the gig has moved past, a code from an older mail or typed after the app was closed, a chat nobody can write in |
 | `release-review` | Remembered too long: a code mail that fails after "Send a new code" was refused, and a lost answer to a password change before a new code was asked for |
+| `release-services` | Closed while a chat message was on its way and opened after the login ended: the words are back in the field after logging in again |

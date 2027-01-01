@@ -48,5 +48,6 @@ export const unsentMessages = {
     const isLeft = (message: Unsent) => message.orderId === orderId && !isWaiting(message.id);
     return (await change((all) => all.filter((message) => !isLeft(message)))).filter(isLeft);
   },
+  all: () => change((all) => all),
   forget: () => change(() => []),
 };

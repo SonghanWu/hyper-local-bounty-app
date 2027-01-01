@@ -21,7 +21,9 @@ const INSTALLED = 'installed';
  */
 export async function clearSession({ expired = false } = {}) {
   const owner = expired && (await me(false).catch(() => null))?.id;
-  const sending = stillSending();
+  // With what the app was closed on, which only the phone still has
+  const stored = owner ? await unsentMessages.all() : [];
+  const sending = [...stored, ...stillSending().filter(({ id }) => !stored.some((message) => message.id === id))];
   loginChanged();
   await locationService.stopTracking();
   geofencingService.stopAllMonitoring();
