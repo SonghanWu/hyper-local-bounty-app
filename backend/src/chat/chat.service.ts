@@ -32,6 +32,10 @@ export class ChatService {
     private notificationsService: NotificationsService,
   ) {}
 
+  findSent(id: string, orderId: string, senderId: string): Promise<ChatMessage | null> {
+    return this.chatMessagesRepository.findOneBy({ id, orderId, senderId });
+  }
+
   /**
    * Save a chat message to the database
    */
@@ -43,7 +47,7 @@ export class ChatService {
     to?: string,
   ): Promise<ChatMessage> {
     // Sent again because our answer got lost: it is in the chat, whatever happened to the gig since
-    const earlier = id && (await this.chatMessagesRepository.findOneBy({ id, orderId, senderId }));
+    const earlier = id && (await this.findSent(id, orderId, senderId));
     if (earlier) return earlier;
 
     // Verify order exists

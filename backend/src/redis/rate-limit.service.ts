@@ -98,17 +98,17 @@ export class RateLimitService {
   }
 
   /** Count a request and refuse it over the limit, in one step so a burst can't slip through. */
-  async countRequest(what: string, who: string, max: number, { always = false } = {}): Promise<void> {
+  async countRequest(what: string, who: string, max: number, { always = false, refusal = REFUSAL } = {}): Promise<void> {
     if (this.off && !always) return;
-    if ((await this.count(this.key(what, who))) > max) this.refuse();
+    if ((await this.count(this.key(what, who))) > max) this.refuse(refusal);
   }
 
   private get off(): boolean {
     return process.env.RATE_LIMITS === 'off' || process.env.NODE_ENV === 'development';
   }
 
-  private refuse(): never {
-    throw new HttpException(REFUSAL, HttpStatus.TOO_MANY_REQUESTS);
+  private refuse(words = REFUSAL): never {
+    throw new HttpException(words, HttpStatus.TOO_MANY_REQUESTS);
   }
 
   /** Returns the count including this one (0 if Redis is down). */
