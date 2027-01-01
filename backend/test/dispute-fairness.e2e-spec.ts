@@ -114,6 +114,8 @@ describe('Things happen while the judge is thinking', () => {
 
     await bank('charge.dispute.closed', { status: 'won' });
     judge.mockResolvedValue(ruling('payout'));
+    // Both had another day to explain
+    await h.set(order.id, { disputedAt: new Date(Date.now() - 25 * HOUR) });
     await h.orders.settleDisputes();
     expect((await h.order(order.id)).status).toBe(OrderStatus.COMPLETED);
     expect(h.transfersFor(order)).toHaveLength(1);
@@ -130,6 +132,8 @@ describe('Things happen while the judge is thinking', () => {
     await h.say(await h.order(order.id), helper, 'I never went there, sorry.');
     await bank('charge.dispute.closed', { status: 'won' });
     judge.mockResolvedValueOnce(ruling('refund'));
+    // Both had another day to explain
+    await h.set(order.id, { disputedAt: new Date(Date.now() - 25 * HOUR) });
     await h.orders.settleDisputes();
     expect(judge.mock.calls.at(-1)![0].messages.at(-1)!.text).toBe('I never went there, sorry.');
     expect((await h.order(order.id)).paymentStatus).toBe(OrderPaymentStatus.REFUNDED);

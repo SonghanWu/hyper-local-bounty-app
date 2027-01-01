@@ -6,7 +6,7 @@ import {
   NotFoundException,
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
-import { DataSource, EntityManager, In, IsNull, MoreThan, Repository } from 'typeorm';
+import { DataSource, EntityManager, In, IsNull, MoreThan, MoreThanOrEqual, Repository } from 'typeorm';
 import { MailService } from '../mail/mail.service';
 import { Report } from './report.entity';
 import { UserBlock } from './user-block.entity';
@@ -95,8 +95,15 @@ export class SafetyService {
       ([owner, helper]) => owner === gig.requesterId && helpers.includes(helper),
     );
     if (!isTheirs) return null;
+    // What the poster wrote to a helper before this one is not theirs. When an earlier one left is not known
+    const isCurrent = [reporterId, reportedId].includes(gig.helperId);
+    const note = isCurrent ? '' : '. What the poster wrote may have been for another helper';
     const newest = await this.dataSource.manager.find(ChatMessage, {
-      where: { orderId: gig.id, senderId: In([reporterId, reportedId]) },
+      where: {
+        orderId: gig.id,
+        senderId: In([reporterId, reportedId]),
+        ...(isCurrent && { createdAt: MoreThanOrEqual(gig.acceptedAt) }),
+      },
       order: { createdAt: 'DESC' },
       take: REPORTED_MESSAGES,
     });
@@ -105,7 +112,7 @@ export class SafetyService {
       ({ senderId, createdAt, message }) =>
         `${createdAt.toISOString().slice(0, 16).replace('T', ' ')} ${senderId === reportedId ? 'Reported person' : 'Reporter'}: ${message}`,
     );
-    return `Chat (newest ${lines.length}, UTC):\n${lines.join('\n')}`;
+    return `Chat (newest ${lines.length}, UTC${note}):\n${lines.join('\n')}`;
   }
 
   /** Mail can be down, and nobody else hears of a report. */

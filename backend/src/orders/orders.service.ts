@@ -2303,7 +2303,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     for (const gig of gigs) {
       const { id } = gig;
       const helps = gig.helperId === userId;
-      if (gig.status === OrderStatus.ACCEPTED && (!helps || gig.doneAt)) {
+      // Work that was done, or a cancellation they said no to, is for the team to settle
+      if (gig.status === OrderStatus.ACCEPTED && (!helps || gig.doneAt || gig.cancelDeclinedAt)) {
         taken.push(gig);
         continue;
       }

@@ -152,3 +152,41 @@ describe('startPayoutOnboarding', () => {
     expect(open).toHaveBeenCalledWith('https://connect.stripe.com/x');
   });
 });
+
+describe('a payment the phone cut off', () => {
+  const unpaid = { data: { order: { status: 'PENDING', paymentStatus: 'REQUIRES_PAYMENT' } } };
+  const paid = { data: { order: { status: 'PENDING', paymentStatus: 'PAID' } } };
+  let kept: () => Promise<unknown>;
+
+  beforeEach(async () => {
+    const { startedPayment } = require('../src/services/started-payment');
+    kept = startedPayment.read;
+    await startedPayment.keep('o1', 'Gig');
+    // The wait for Stripe's news takes 5 s
+    jest.spyOn(Date, 'now').mockImplementation((() => { let at = 1e12; return () => (at += 3000); })());
+    api.get.mockResolvedValue(unpaid);
+  });
+  afterEach(() => jest.restoreAllMocks());
+
+  it('is called unpaid only once the server has asked Stripe', async () => {
+    await payments.tellAboutStartedPayment();
+    expect(alert.mock.calls.map(([title]) => title)).toEqual(['Payment needed']);
+    expect(await kept()).toBeNull();
+  });
+
+  it('is asked about again at the next start when the server could not say', async () => {
+    api.post.mockRejectedValue(new Error('timeout of 3000ms exceeded'));
+    await payments.tellAboutStartedPayment();
+    expect(alert).not.toHaveBeenCalled();
+    expect(await kept()).toEqual({ id: 'o1', title: 'Gig' });
+  });
+
+  it('is called paid when only asking Stripe showed it', async () => {
+    api.post.mockRejectedValueOnce(new Error('timeout')).mockImplementationOnce(async () => {
+      api.get.mockResolvedValue(paid);
+      throw { response: { status: 400 } };
+    });
+    await payments.tellAboutStartedPayment();
+    expect(alert.mock.calls.map(([title]) => title)).toEqual(['Gig posted']);
+  });
+});
