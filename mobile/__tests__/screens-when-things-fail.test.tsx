@@ -87,7 +87,8 @@ jest.mock('../src/services/location.service', () => ({
 }));
 jest.mock('../src/services/websocket.service', () => ({
   __esModule: true,
-  default: { connect: jest.fn(async () => true), disconnect: jest.fn(), on: jest.fn(), off: jest.fn(), updateLocation: jest.fn() },
+  default: { connect: jest.fn(async () => true), disconnect: jest.fn(), on: jest.fn(), off: jest.fn(), updateLocation: jest.fn(), bringAlong: () => () => {} },
+  startAgain: jest.fn(),
 }));
 
 type Answer = (config: InternalAxiosRequestConfig) => Promise<any>;

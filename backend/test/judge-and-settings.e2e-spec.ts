@@ -60,7 +60,7 @@ describe("The real judge in the running server", () => {
 
     expect(
       (send.mock.calls[0][0] as any).input.messages[0].content[0].text,
-    ).toContain("helper: 箱子我中午搬到门厅了。");
+    ).toContain('helper: "箱子我中午搬到门厅了。"');
     expect((await h.order(order.id)).paymentStatus).toBe(
       OrderPaymentStatus.PAID_OUT,
     );

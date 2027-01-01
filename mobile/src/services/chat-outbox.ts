@@ -2,6 +2,7 @@ import type { Socket } from 'socket.io-client';
 import { uuid } from '../utils/uuid';
 import { currentLogin } from './login';
 import { unsentMessages } from './unsent-messages';
+import { startAgain } from './websocket.service';
 
 const SEND_TIMEOUT_MS = 10000;
 /** Longer than a few tries to reconnect, so a lift or a short tunnel goes unnoticed. */
@@ -125,7 +126,11 @@ export class ChatOutbox {
     for (const message of this.waiting.filter((each) => !each.onItsWay)) {
       message.onItsWay = true;
       clearTimeout(message.timer);
-      message.timer = setTimeout(() => message.finish({ status: 'unknown' }), SEND_TIMEOUT_MS);
+      message.timer = setTimeout(() => {
+        message.finish({ status: 'unknown' });
+        // The line is probably dead, which the phone can take over a minute to notice. Trying again needs a new one
+        if (this.socket.connected) startAgain(this.socket);
+      }, SEND_TIMEOUT_MS);
       this.socket.emit(
         'send_message',
         { id: message.id, orderId: this.orderId, message: message.text, to: message.to || undefined },

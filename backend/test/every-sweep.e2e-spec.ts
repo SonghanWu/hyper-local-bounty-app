@@ -65,3 +65,24 @@ it('a part that is still busy is not started again, and holds up only its own ki
   await (h.orders as any).sweep();
   expect(ran.filter((part) => part === 'settleDisputes')).toHaveLength(2);
 });
+
+it('a payday that takes hours holds up no refund, no pay and no report, and a deploy waits for it', async () => {
+  const ran = watch();
+  let finish!: () => void;
+  const payday = new Promise<void>((r) => (finish = r));
+  jest.spyOn(h.orders as any, 'monthlyHelperPayouts').mockImplementation(() => payday);
+  const first = (h.orders as any).sweep();
+  await new Promise((r) => setTimeout(r, 50));
+  const second = (h.orders as any).sweep();
+  await new Promise((r) => setTimeout(r, 50));
+  for (const part of ['expireCancelRequests', 'payUnansweredOrders', 'retryTeamMails', 'mailUnsentReports']) {
+    expect(ran.filter((each) => each === part)).toHaveLength(2);
+  }
+  // The last test here: the service counts as stopping from now on
+  let stopped = false;
+  const stopping = h.orders.onModuleDestroy().then(() => (stopped = true));
+  await new Promise((r) => setTimeout(r, 100));
+  expect(stopped).toBe(false);
+  finish();
+  await Promise.all([first, second, stopping]);
+});

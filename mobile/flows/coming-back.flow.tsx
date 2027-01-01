@@ -117,6 +117,58 @@ test('the connection died unnoticed in a pocket: a message typed on return gets 
   expect(titles(ann)).toEqual([]);
 });
 
+test('the same in a chat that was opened before, left and opened again', async () => {
+  const { ann, ben } = await annAndBen('Water the plants', 'Ann');
+  await openNearbyGig(ben, 'Water the plants');
+  await accept(ben);
+  await openMyGig(ann, 'Water the plants');
+  await ann.tap('Chat with Ben');
+  await chat(ann, 'First visit');
+  await ann.goBack();
+  await ann.tap('Chat with Ben');
+  await ben.tap('Chat with Ann');
+  await chat(ann, 'Second visit');
+  await ben.sees('Second visit');
+
+  await ann.goTo('background');
+  network.forget();
+  await sleep(31_000);
+  await ann.goTo('active');
+  await sleep(1000);
+  await chat(ann, 'Are you there?');
+  await ben.sees('Are you there?');
+  await chat(ben, 'Right here');
+  await ann.sees('Right here');
+  await sleep(11_000);
+  expect(times(ann, 'Are you there?')).toBe(1);
+  expect(titles(ann)).toEqual([]);
+});
+
+test('the connection dies unnoticed while she looks at the chat: after one failed try the next gets through', async () => {
+  const { ann, ben } = await annAndBen('Walk the dog', 'Ann');
+  await openNearbyGig(ben, 'Walk the dog');
+  await accept(ben);
+  await openMyGig(ann, 'Walk the dog');
+  await ann.tap('Chat with Ben');
+  await ben.tap('Chat with Ann');
+  await chat(ann, 'Hello Ben');
+  await ben.sees('Hello Ben');
+
+  network.forget();
+  await chat(ann, 'Are you there?');
+  await sleep(11_000);
+  expect(titles(ann)).toEqual(['Slow connection']);
+  await ann.answer('Slow connection');
+  await sleep(2000);
+  await chat(ben, 'Right here');
+  await ann.sees('Right here');
+  await chat(ann, 'Good');
+  await ben.sees('Good');
+  await sleep(1500);
+  expect(times(ben, 'Good')).toBe(1);
+  expect(titles(ann)).toEqual([]);
+});
+
 test('the gig is cancelled while the helper is away: the old Accept button is refused in plain words', async () => {
   const { ann, ben } = await annAndBen('Trim the hedge', 'Ben');
   await openNearbyGig(ben, 'Trim the hedge');
