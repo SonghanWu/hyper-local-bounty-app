@@ -522,6 +522,8 @@ describe('Found by the histories', () => {
 
     expect(await walletOf(gig.requester, gig.id)).toMatchObject({ paid: 2000, back: 999 });
     // Taken down when the chargeback opened, so this is the news of the money
+    // The webhook is answered before the mail is on its way
+    for (let i = 0; i < 50 && !told(gig.requester); i++) await new Promise((r) => setTimeout(r, 100));
     expect(told(gig.requester)).toContain('returned $9.99 of the $20.00');
     expect(told(gig.requester)).not.toContain('has been refunded');
 
