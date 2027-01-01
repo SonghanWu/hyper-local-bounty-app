@@ -103,6 +103,21 @@ describe('A monthly payout', () => {
     expect(mailed(ben)).toEqual([expect.objectContaining({ text: expect.stringContaining('$85.00') })]);
   });
 
+  it('is announced by the next run when the database failed right after it, also if more was earned since', async () => {
+    await earn(100);
+    const day = firstOfNextMonth();
+    const tell = jest.spyOn(h.payments as any, 'onPayoutSent').mockRejectedValueOnce(new Error('Connection terminated'));
+    await h.payments.payOutHelpers(day);
+    expect(mailed(ben)).toEqual([]);
+    await earn(60);
+    await h.payments.payOutHelpers(day);
+    await h.payments.payOutHelpers(day);
+    tell.mockRestore();
+    await settle();
+    expect(mailed(ben)).toEqual([expect.objectContaining({ text: expect.stringContaining('$85.00') })]);
+    await h.payments.payOutHelpers(firstOfNextMonth());
+  });
+
   it('says nothing when too little was earned or Stripe refuses', async () => {
     await earn(10);
     await h.payments.payOutHelpers(firstOfNextMonth());

@@ -17,6 +17,7 @@ import { resetToLogin, TabNavigation } from '../navigation/types';
 import notificationService from '../services/notification.service';
 import websocketService from '../services/websocket.service';
 import { clearSession } from '../services/session';
+import { isMixed } from '../utils/password';
 import { openLink, PRIVACY_URL, SUPPORT_URL, TERMS_URL } from '../utils/links';
 import { formatDistance } from '../utils/format';
 import { StampRow } from '../components/Stamps';
@@ -132,7 +133,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
         return;
       }
 
-      if (!/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d).{8,}$/.test(newPassword)) {
+      if (newPassword.length < 8 || !isMixed(newPassword)) {
         Alert.alert(
           'Choose a stronger password',
           'New password must be at least 8 characters with an uppercase letter, a lowercase letter and a number',

@@ -9,7 +9,7 @@ export function StrongPassword() {
     IsString(),
     MinLength(8, { message: 'Password must be at least 8 characters long' }),
     MaxLength(128, { message: 'Password must be at most 128 characters long' }),
-    Matches(/^(?=.*[a-z])(?=.*[A-Z])(?=.*\d)/, {
+    Matches(/^(?=.*\p{Ll})(?=.*\p{Lu})(?=.*\d)/su, {
       message: 'Password must contain at least one uppercase letter, one lowercase letter, and one number',
     }),
   );

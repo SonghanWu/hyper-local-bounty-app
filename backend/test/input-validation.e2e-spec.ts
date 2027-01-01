@@ -384,6 +384,13 @@ describe('Reports', () => {
   )('details %s: %s', async (_, __, details, stored) => {
     expect((await report({ orderId: randomUUID(), reason: 'OTHER', details })).status).toBe(stored === REFUSED ? 400 : 201);
   });
+  it('a password whose only capital is Ü or Ñ has one', async () => {
+    for (const password of ['Über2024x', 'Ñandú2024'])
+      expect((await h.http('POST', '/auth/register', { body: { email: email(), password, name: 'Eve' } })).status).toBe(201);
+    for (const password of ['über2024x', 'ÜBER2024X', 'Übermorgen'])
+      expect((await h.http('POST', '/auth/register', { body: { email: email(), password, name: 'Eve' } })).status).toBe(400);
+  });
+
   it('needs a subject, and not yourself', async () => {
     expect((await report({ reason: 'SPAM' })).status).toBe(400);
     expect((await report({ reason: 'SPAM', reportedUserId: ann.id })).status).toBe(400);

@@ -1,3 +1,4 @@
+import { isMixed } from '../src/utils/password';
 import { formatRelativeTime } from '../src/utils/dateFormatter';
 import { formatDistance, formatMoney } from '../src/utils/format';
 import { parseReward } from '../src/utils/reward';
@@ -52,4 +53,15 @@ describe('formatTimestamp', () => {
   it('shows nothing for a bad date', () => {
     expect(formatTimestamp('not a date')).toBe('');
   });
+});
+
+test.each([
+  ['Winter2024', true],
+  ['Über2024x', true],
+  ['Ñandú2024', true],
+  ['winter2024', false],
+  ['WINTER2024', false],
+  ['Winterzeit', false],
+])('the password %s has an uppercase letter, a lowercase letter and a number: %s', (password, mixed) => {
+  expect(isMixed(password)).toBe(mixed);
 });

@@ -60,7 +60,7 @@ function warnings(phone: Phone) {
   phone.device.dialogs.splice(0, Infinity, ...phone.device.dialogs.filter((d) => d.title !== FAR));
   return bodies;
 }
-const farFrom = (title: string, meters: number) => `"${title}" - You are ${meters}m away (max: 500m)`;
+const farFrom = (title: string, meters: number) => `"${title}" - You are ${meters} m away (max: 500 m)`;
 
 async function share(phone: Phone) {
   await phone.tap('Nearby');

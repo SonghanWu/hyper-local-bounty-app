@@ -122,7 +122,7 @@ test('opened yesterday, closed since: told of a gig next door, and the alert lea
   const street = await neighbourhood(home);
   const gig = await street.post('Carry the shopping');
 
-  expect(alerts(hal.phone, gig).map((p) => p.body)).toEqual(['Carry the shopping - $20.00 (0m away)']);
+  expect(alerts(hal.phone, gig).map((p) => p.body)).toEqual(['Carry the shopping - $20.00 (0 m away)']);
   await openFromAlert(hal.phone, gig);
   await hal.phone.sees('Requester');
   await hal.phone.sees('Carry the shopping');

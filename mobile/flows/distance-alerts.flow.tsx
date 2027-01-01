@@ -65,9 +65,9 @@ test('the helper: nothing within reach, one warning when away, again only five m
   await walk(ben, north(spot, 700));
   const dialog = ben.device.dialogs.find((d) => d.title === TITLE)!;
   expect(dialog.message).toBe(
-    'You are 700m away from "Fix the gate". If you can\'t make it, open it from My gigs to cancel.',
+    'You are 700 m away from "Fix the gate". If you can\'t make it, open it from My gigs to cancel.',
   );
-  expect(warnings(ben)).toEqual(['"Fix the gate" - You are 700m away (max: 500m)']);
+  expect(warnings(ben)).toEqual(['"Fix the gate" - You are 700 m away (max: 500 m)']);
   // Its one button only puts it away; the gig stays theirs
   expect(dialog.buttons.map((b) => b.text ?? 'OK')).toEqual(['OK']);
 
@@ -141,8 +141,8 @@ test('two gigs at once: each warns by its own name; finished, handed over or can
   await share(ben);
   await walk(ben, north(spot, 800));
   expect(warnings(ben).sort()).toEqual([
-    '"Paint the shed" - You are 800m away (max: 500m)',
-    '"Trim the hedge" - You are 800m away (max: 500m)',
+    '"Paint the shed" - You are 800 m away (max: 500 m)',
+    '"Trim the hedge" - You are 800 m away (max: 500 m)',
   ]);
 
   // The shed is finished and paid while Ben is on the list
@@ -150,7 +150,7 @@ test('two gigs at once: each warns by its own name; finished, handed over or can
   await ann.call('post', `/orders/${shed}/complete`);
   for (let i = 0; i < 25; i++) await ben.rest();
   await walk(ben, north(spot, 900), 600);
-  expect(warnings(ben)).toEqual(['"Trim the hedge" - You are 900m away (max: 500m)']);
+  expect(warnings(ben)).toEqual(['"Trim the hedge" - You are 900 m away (max: 500 m)']);
 
   // Ben drops out of the hedge and Cat takes it
   ben.putAway();

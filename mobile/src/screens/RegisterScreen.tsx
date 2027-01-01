@@ -9,6 +9,7 @@ import { authApi } from '../services/api';
 import { takeDraftsBack } from '../services/chat-drafts';
 import { inWords } from '../utils/showError';
 import notificationService from '../services/notification.service';
+import { isMixed } from '../utils/password';
 import { openLink, PRIVACY_URL, TERMS_URL } from '../utils/links';
 import { Button, Field, FormError } from '../components/ui';
 import { colors, fonts, type } from '../theme';
@@ -47,11 +48,7 @@ export default function RegisterScreen({ navigation }: Props) {
     }
 
     // Password strength validation
-    const hasUpperCase = /[A-Z]/.test(password);
-    const hasLowerCase = /[a-z]/.test(password);
-    const hasNumber = /[0-9]/.test(password);
-
-    if (!hasUpperCase || !hasLowerCase || !hasNumber) {
+    if (!isMixed(password)) {
       setError('Your password needs an uppercase letter, a lowercase letter and a number.');
       return;
     }

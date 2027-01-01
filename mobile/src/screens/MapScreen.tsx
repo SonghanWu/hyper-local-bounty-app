@@ -333,6 +333,7 @@ export default function MapScreen({ navigation }: Props) {
         showsMyLocationButton={false}
         showsCompass={false}
         onPanDrag={() => (movedByHand.current = true)}
+        onDoublePress={() => (movedByHand.current = true)}
       >
         {pins}
       </MapView>
