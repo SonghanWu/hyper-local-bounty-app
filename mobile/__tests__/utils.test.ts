@@ -40,6 +40,16 @@ describe('Relative times', () => {
   ])('%d seconds ago: %s', (seconds, text) => {
     expect(formatRelativeTime(new Date(NOW.getTime() - seconds * 1000).toISOString())).toBe(text);
   });
+
+  it('a phone whose clock is a day ahead or behind says the same', () => {
+    const { heardTime } = require('../src/utils/serverClock');
+    for (const off of [DAY, -DAY]) {
+      const server = new Date(NOW.getTime() - off * 1000);
+      heardTime(server.toUTCString());
+      expect(formatRelativeTime(new Date(server.getTime() - 5 * MINUTE * 1000).toISOString())).toBe('5 min ago');
+    }
+    heardTime(NOW.toUTCString());
+  });
 });
 
 describe('formatTimestamp', () => {
