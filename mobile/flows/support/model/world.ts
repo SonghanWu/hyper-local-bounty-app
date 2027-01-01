@@ -123,7 +123,9 @@ export function buttonsFor(w: World, g: Gig, who: Name): string[] {
     if (!cancelPending(g) && !g.declined && !g.done && !g.disputed) buttons.push('Cancel gig');
     if (g.done && !g.disputed) buttons.push('Report a problem');
   }
-  if (g.status === 'COMPLETED' && (mine || helping)) buttons.push(`Chat with ${called(w, mine ? g.helper! : g.by)}`);
+  // Also after a decision, which someone may want to object to
+  const ended = g.status === 'COMPLETED' || (g.status === 'CANCELLED' && !!g.helper && (g.disputed || g.declined));
+  if (ended && (mine || helping)) buttons.push(`Chat with ${called(w, mine ? g.helper! : g.by)}`);
   if (running && helping) {
     buttons.push(`Chat with ${called(w, g.by)}`);
     if (!g.done && !g.asked) buttons.push('Mark as done');
@@ -144,6 +146,8 @@ export const NOTICES = [
 ];
 
 export function noticesFor(g: Gig, who: Name): string[] {
+  // Taken down because of the bank: the money is still undecided
+  if (g.status === 'CANCELLED' && g.onHold) return ['Payment on hold'];
   if (g.status !== 'ACCEPTED') return [];
   const shown = [
     g.onHold,

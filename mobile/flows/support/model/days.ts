@@ -290,10 +290,10 @@ export class Days {
 
   /** Read and close every dialog on the phone. */
   drain(who: Name, phone = this.phones[who]): string[] {
-    const { dialogs } = phone.device;
+    const dialogs = phone.news();
     const read = dialogs.map((d) => `${d.title}${d.message ? `: ${d.message}` : ''}`);
     const titles = dialogs.map((d) => d.title);
-    dialogs.length = 0;
+    phone.putAway();
     if (read.length) this.log.push(`    ${who} reads ${JSON.stringify(read)}`);
     for (const words of read) expect(words).not.toMatch(JARGON);
     return titles;

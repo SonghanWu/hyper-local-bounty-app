@@ -5,10 +5,14 @@
  * who reads a chat) are not repeated.
  */
 import { randomUUID } from 'crypto';
+import { readFileSync } from 'fs';
+import { join } from 'path';
 import { io, Socket } from 'socket.io-client';
 import { ChatService } from '../src/chat/chat.service';
 import { MailService } from '../src/mail/mail.service';
+import { NotificationsService, POSITION_COUNTS_MS } from '../src/notifications/notifications.service';
 import { FakeDisputeJudge, renderCase } from '../src/orders/dispute-judge';
+import { CANCEL_RESPONSE_MS, DONE_RESPONSE_MS } from '../src/orders/orders.service';
 import { RedisService } from '../src/redis/redis.service';
 import { User } from '../src/users/user.entity';
 import { Harness, HOUR } from './harness';
@@ -354,6 +358,66 @@ describe('"You can ask for a person to review an automatic decision within 7 day
       const told = h.mails.filter((m) => m.to === who.email).map((m) => m.text);
       expect(told).toHaveLength(1);
       expect(told[0]).toMatch(/team@pin-gig\.com within 7 days/);
+    }
+  });
+});
+
+describe('Numbers that the app and the AI agents are told in words', () => {
+  const source = (path: string) => readFileSync(join(__dirname, '../..', path), 'utf8');
+  const config = async () => (await h.http('GET', '/payments/config', { as: await h.user('Ann') })).body;
+  const hours = (ms: number) => ms / HOUR;
+
+  it('the app and the agent API give the hours the server counts', () => {
+    const app = source('mobile/src/screens/OrderDetailScreen.tsx');
+    const [done, cancel] = [hours(DONE_RESPONSE_MS), hours(CANCEL_RESPONSE_MS)];
+    expect(app).toContain(`within ${done} hours, you are paid automatically`);
+    expect(app).toContain(`hoursAfter(order.doneAt, ${done})`);
+    expect(app).toContain(`within ${cancel} hours, the gig is cancelled and you are refunded`);
+    expect(app).toContain(`hoursAfter(order.cancelRequestedAt, ${cancel})`);
+    expect(source('backend/src/agents/agents.service.ts')).toContain(`paid ${done} hours after marking it done`);
+    expect(source('mobile/src/screens/HomeScreen.tsx')).toContain(
+      `Near where you last opened PinGig, for ${hours(POSITION_COUNTS_MS)} hours`,
+    );
+  });
+
+  it('the Wallet names the smallest payout', async () => {
+    const { minPayoutUsd } = await config();
+    expect(source('mobile/src/screens/WalletScreen.tsx')).toContain(`once they reach $${minPayoutUsd};`);
+  });
+
+  it('an AI agent is told the fee and the smallest reward', async () => {
+    const { platformFeePercentage, minRewardUsd } = await config();
+    const tools = source('backend/src/agents/mcp.controller.ts');
+    expect(tools).toContain(`PinGig keeps ${platformFeePercentage}% of it.`);
+    expect(tools).toContain(`You may offer $${minRewardUsd} to `);
+  });
+});
+
+describe('"A notification about a message says who sent it, not what it says"', () => {
+  it('has the sender and the gig, and none of the words', async () => {
+    const [ann, ben] = [await h.user('Annabel'), await h.user('Benedict')];
+    const order = await h.acceptedOrder(ann, ben);
+    const push = jest.spyOn(h.get(NotificationsService), 'sendToUser');
+    await h.get(ChatService).saveMessage(order.id, ben.id, 'The door code is 4711');
+    expect(await until(() => push.mock.calls.some(([to]) => to === ann.id))).toBe(true);
+    const sent = JSON.stringify(push.mock.calls.filter(([to]) => to === ann.id).map((c) => c.slice(1, 3)));
+    expect(sent).toContain(ben.name);
+    expect(sent).not.toContain('4711');
+    push.mockRestore();
+  });
+});
+
+describe('"You need a verified email address to post or accept a gig"', () => {
+  it('refuses both without one', async () => {
+    const [ann, nia] = [await h.user('Ann'), await h.user('Nia', false, { emailVerified: false })];
+    const { id } = await h.paidOrder(ann);
+    const gig = { title: 'Water plants', rewardAmount: 20, ...here };
+    for (const answer of [
+      await h.http('POST', '/orders', { as: nia, body: gig }),
+      await h.http('POST', `/orders/${id}/accept`, { as: nia }),
+    ]) {
+      expect(answer.status).toBe(403);
+      expect(answer.body.error).toBe('EMAIL_NOT_VERIFIED');
     }
   });
 });
