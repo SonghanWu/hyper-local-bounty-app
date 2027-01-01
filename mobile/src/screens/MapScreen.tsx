@@ -77,6 +77,8 @@ export default function MapScreen({ navigation }: Props) {
   const [hasLoaded, setHasLoaded] = useState(false);
   const [failed, setFailed] = useState(false);
   const [isDenied, setIsDenied] = useState(false);
+  /** The phone would show its question again. */
+  const [canAsk, setCanAsk] = useState(false);
   const [isFetchingOrders, setIsFetchingOrders] = useState(false);
 
   // Keep the latest location/radius in refs so the polling interval always
@@ -195,8 +197,12 @@ export default function MapScreen({ navigation }: Props) {
       const locate = async (byHand = false) => {
         const isFirst = !asked.current;
         asked.current = true;
-        const hasPermission = await (isFirst ? locationService.requestPermissions() : locationService.isAllowed());
-        if (!left) setIsDenied(!hasPermission);
+        const hasPermission = await (isFirst || byHand ? locationService.requestPermissions() : locationService.isAllowed());
+        const mayAsk = !hasPermission && (await locationService.canAskFirst());
+        if (!left) {
+          setIsDenied(!hasPermission);
+          setCanAsk(mayAsk);
+        }
         if (hasPermission) {
           await locationService.locate(show, isFirst || byHand);
           if (!left) follow();
@@ -370,7 +376,7 @@ export default function MapScreen({ navigation }: Props) {
         </Pressable>
 
         {!currentLocation && isDenied && (
-          <Button label="Open Settings" onPress={() => Linking.openSettings()} />
+          <Button label={canAsk ? 'Allow location' : 'Open Settings'} onPress={() => (canAsk ? tryAgain.current() : Linking.openSettings())} />
         )}
         {!currentLocation && !isDenied && <Button label="Try again" onPress={() => tryAgain.current()} />}
 

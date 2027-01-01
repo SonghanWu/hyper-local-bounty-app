@@ -110,6 +110,15 @@ class LocationService {
     }
   }
 
+  /** Never asked, or an iPhone's "Allow once" has run out: Settings has nothing to switch on yet. */
+  async canAskFirst(): Promise<boolean> {
+    try {
+      return (await Location.getForegroundPermissionsAsync()).status === 'undetermined';
+    } catch {
+      return false;
+    }
+  }
+
   /**
    * Find the phone without making anyone wait for GPS: an iPhone takes up to ten
    * seconds for an exact position. Calls back with the last known position, if

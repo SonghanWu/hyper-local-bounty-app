@@ -316,6 +316,8 @@ export default function HomeScreen({ navigation }: Props) {
     // Helpers walk to this spot, so it can't be where the phone was a while ago
     const attempt = formClosed.current;
     const login = currentLogin();
+    // "Allow once" ends when they have been away from the app for a while. Then the phone can ask again
+    await locationService.requestPermissions();
     const location = await locationService.getCurrentLocation();
     // Logged out meanwhile: not to be posted by whoever is here now
     if (login !== currentLogin()) return false;
