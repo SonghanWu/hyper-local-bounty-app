@@ -30,7 +30,7 @@ export class AuthService {
     private rateLimit: RateLimitService,
   ) {}
 
-  async register(registerDto: RegisterDto) {
+  async register(registerDto: RegisterDto, ip = '') {
     const { email, phone, password, name } = registerDto;
 
     this.moderationService.assertCleanName(name);
@@ -42,7 +42,7 @@ export class AuthService {
     // Check if user already exists
     if (email) {
       if (await this.usersService.isEmailTaken(email)) {
-        const earlier = await this.sameSignUp(email, password);
+        const earlier = await this.sameSignUp(email, password, ip);
         if (earlier) {
           return {
             user: this.publicUser(earlier),
@@ -98,10 +98,13 @@ export class AuthService {
   }
 
   /** The account they made a moment ago, when the answer to that never reached their phone. */
-  private async sameSignUp(email: string, password: string): Promise<User | null> {
+  private async sameSignUp(email: string, password: string, ip: string): Promise<User | null> {
     const [account] = await this.usersService.findAllByEmail(email);
     if (!account || account.emailVerified || Date.now() - account.createdAt.getTime() > SAME_SIGN_UP_MS) return null;
-    return (await bcrypt.compare(password, account.password)) ? account : null;
+    // Counted like a login
+    return this.rateLimit.login(email, ip, async () =>
+      (await bcrypt.compare(password, account.password)) ? account : null,
+    );
   }
 
   async login(loginDto: LoginDto, ip: string) {

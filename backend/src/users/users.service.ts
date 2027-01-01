@@ -129,7 +129,8 @@ export class UsersService {
     await this.usersRepository.update({ expoPushToken }, { expoPushToken: null });
   }
 
-  async savePushToken(userId: string, expoPushToken: string): Promise<void> {
+  /** `login` is the account as the caller's login was checked against it. */
+  async savePushToken(userId: string, expoPushToken: string, login?: Pick<User, 'sessionsValidFrom'>): Promise<void> {
     await this.dataSource.transaction(async (manager) => {
       const users = manager.getRepository(User);
       await manager.query(`SELECT pg_advisory_xact_lock(hashtext('push-token'), hashtext($1))`, [expoPushToken]);
@@ -139,6 +140,11 @@ export class UsersService {
         `SELECT id FROM users WHERE id = $1 OR "expoPushToken" = $2 ORDER BY id FOR NO KEY UPDATE`,
         [userId, expoPushToken],
       );
+      // That login may have ended since it was checked
+      if (login) {
+        const now = await users.findOneBy({ id: userId });
+        if (now?.sessionsValidFrom?.getTime() !== login.sessionsValidFrom?.getTime()) return;
+      }
       // A phone belongs to whoever signed in last; otherwise the previous
       // account's notifications keep arriving on it.
       await users.update({ expoPushToken, id: Not(userId) }, { expoPushToken: null });

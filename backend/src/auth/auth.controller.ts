@@ -68,7 +68,7 @@ export class AuthController {
   @Post('register')
   async register(@Req() req, @Body() registerDto: RegisterDto) {
     await this.rateLimit.countRequest('register', clientIp(req), 30);
-    return this.authService.register(registerDto);
+    return this.authService.register(registerDto, clientIp(req));
   }
 
   @Post('login')
