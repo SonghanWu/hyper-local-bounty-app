@@ -289,3 +289,28 @@ test('a half-changed gig, a tapped push about another one: that one opens with i
   await ann.doesNotSee('What do you need done?');
   expect((await posted(ann)).sort()).toEqual(['Clear the gutter', 'Mow the lawn']);
 });
+
+test.each(['a new title', 'nothing'])('an edit cut off after changing %s, the details changed on another phone: coming back keeps both', async (what) => {
+  const ann = await newcomer(phoneFor('Ann'));
+  await postGig(ann, 'Mow the lawn');
+  await postGig(ann, 'Clear the gutter');
+  const gigs = await ann.myGigs();
+  const idOf = (title: string) => gigs.find((gig) => gig.title === title)!.id;
+  await openMyGig(ann, 'Mow the lawn');
+  await ann.tap('Edit gig');
+  const title = what === 'nothing' ? 'Mow the lawn' : 'Mow both lawns';
+  if (what !== 'nothing') await ann.type(TITLE, title);
+  ann.device.tapNotification(idOf('Clear the gutter'));
+  await ann.sees('Please help with: Clear the gutter');
+
+  await ann.call('put', `/orders/${idOf('Mow the lawn')}`, { description: 'The mower is in the shed' });
+  ann.device.tapNotification(idOf('Mow the lawn'));
+  await ann.sees('The mower is in the shed');
+  await ann.tap('Edit gig');
+  await ann.sees('Save changes');
+  expect([valueOf(ann, TITLE), valueOf(ann, DETAILS)]).toEqual([title, 'The mower is in the shed']);
+  await ann.tap('Save changes');
+  await ann.doesNotSee('What do you need done?');
+  const saved = (await ann.myGigs()).find((gig) => gig.id === idOf('Mow the lawn'))! as any;
+  expect([saved.title, saved.description]).toEqual([title, 'The mower is in the shed']);
+});

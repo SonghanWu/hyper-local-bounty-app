@@ -307,7 +307,7 @@ export class Phone {
   }
 
   /** Ask the server as this person, to set the scene without an hour of tapping. */
-  async call(method: 'get' | 'post', url: string, data?: object): Promise<Record<string, any>> {
+  async call(method: 'get' | 'post' | 'put', url: string, data?: object): Promise<Record<string, any>> {
     return (await api.request({ method, url, data })).data;
   }
 
