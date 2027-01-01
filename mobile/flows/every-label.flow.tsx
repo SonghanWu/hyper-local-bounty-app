@@ -283,8 +283,8 @@ test('posting: a bad form, long, emoji and right-to-left titles, $10.00 and $200
   await ann.answer('Payment needed');
   ann.device.card = 'decline';
   await fillInGig(ann, RTL_TITLE, '10.00');
-  await rests(ann, 10);
-  while (ann.device.dialogs.length) await ann.answer(/./);
+  await ann.answer('Payment failed');
+  await ann.answer('Payment needed');
   await postGig(ann, EMOJI, '10.5');
   await ann.tap('My gigs');
   await ann.sees('Posted (3)');
