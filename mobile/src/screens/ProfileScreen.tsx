@@ -249,6 +249,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
       'Delete account?',
       'This permanently deletes your account and personal details. ' +
         'Gigs, messages and payments are kept without your name. ' +
+        'Money you have earned still goes to your bank account on the 1st, so keep that account open. ' +
         'Open gigs must be completed or cancelled first. This cannot be undone.',
       [
         { text: 'Cancel', style: 'cancel' },

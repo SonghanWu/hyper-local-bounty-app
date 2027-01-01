@@ -199,6 +199,11 @@ for (const [how, news] of [
       expect(offered(phone)).toEqual([]);
       expect(phone.hasButton(/^Chat with/)).toBe(false);
     }
+    if (how === 'the chargeback is lost') {
+      // Nobody decided yet whether they are paid for what they did
+      await ben.sees('So this gig was cancelled. If you already did the work, write to team@pin-gig.com.');
+      await ann.doesNotSee(/If you already did the work/);
+    }
     expect(await wallet(ann, 'Refunded: Ends badly')).toEqual([
       ['Refunded: Ends badly', 4000],
       ['Paid: Ends badly', -4000],

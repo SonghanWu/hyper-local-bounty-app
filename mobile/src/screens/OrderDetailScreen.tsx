@@ -60,6 +60,7 @@ interface OrderDetail {
   stripeTransferReversalId?: string | null;
   refundFailedAt?: string | null;
   bankReturnedCents?: number | null;
+  bankReturnedAt?: string | null;
   isDemo?: boolean;
   completedAt?: string;
   requester: {
@@ -626,6 +627,16 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     notices.push({
       title: 'PinGig still owes you a refund',
       body: 'Your bank finished its review, and PinGig returns your payment by hand. Questions: team@pin-gig.com.',
+    });
+  } else if (order.status === 'CANCELLED' && order.bankReturnedAt && isHelper) {
+    notices.push({
+      title: 'The bank returned the payment to the requester',
+      body: 'So this gig was cancelled. If you already did the work, write to team@pin-gig.com.',
+    });
+  } else if (order.status === 'CANCELLED' && order.bankReturnedAt && isRequester && back > 0 && back < Number(order.rewardAmount)) {
+    notices.push({
+      title: 'Your bank returned part of your payment',
+      body: `$${back.toFixed(2)} of $${Number(order.rewardAmount).toFixed(2)} is back. PinGig settles the rest by hand. Questions: team@pin-gig.com.`,
     });
   } else if (order.status === 'COMPLETED' && isHelper && order.stripeTransferReversalId) {
     notices.push(
