@@ -383,9 +383,13 @@ jest.mock('expo-notifications', () => {
       await device.pushTokenHeld;
       return { data: device.pushToken };
     },
-    scheduleNotificationAsync: async ({ content, trigger }: any) => (
-      device.notified.push({ ...content, channel: trigger?.channelId }), 'id'
-    ),
+    scheduleNotificationAsync: async ({ content, trigger, identifier = `id${Math.random()}` }: any) => {
+      device.notified.push({ ...content, channel: trigger?.channelId });
+      // One with the same identifier takes the place of the one before
+      device.tray = device.tray.filter((shown: string | { identifier: string }) => (typeof shown === 'string' ? shown : shown.identifier) !== identifier);
+      device.tray.push({ identifier, data: content.data ?? {} });
+      return identifier;
+    },
     AndroidImportance: { MAX: 5 },
     setNotificationChannelAsync: async (id: string) => void device.channels.push(id),
     // The same response, with the same identifier, on every call until it is cleared

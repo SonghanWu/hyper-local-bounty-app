@@ -145,12 +145,14 @@ export default function HomeScreen({ navigation }: Props) {
   };
 
   const looking = useRef(0);
+  const wasBlocked = useRef(false);
+  wasBlocked.current = locationDenied || locationOff;
   /** They may be somewhere else by now, or have allowed location in Settings. */
   const locateAgain = async () => {
     if (starting.current) return;
     if (await locationService.isAllowed()) {
-      // Just allowed or switched on, perhaps: looking for them is no failure yet
-      if (!locationRef.current) setIsStarting(true);
+      // Just allowed or switched on: looking for them is no failure yet
+      if (wasBlocked.current && !locationRef.current) setIsStarting(true);
       looking.current++;
       await locate(false);
       // Another look may still be on its way

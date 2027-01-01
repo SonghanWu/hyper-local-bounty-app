@@ -124,7 +124,7 @@ class GeofencingService {
     this.monitoredOrders.forEach((order, orderId) => {
       const distance = distanceBetween(currentLocation, order);
       // Back again: a warning nobody has read yet is not true any more
-      if (distance <= order.maxDistance) dropAlerts(warningKey(orderId));
+      if (distance <= order.maxDistance) this.takeBack(orderId);
 
       // Surely outside: with only a rough location they may be standing right there
       if (order.arrived && distance - (currentLocation.accuracy ?? 0) > order.maxDistance) {
@@ -136,6 +136,18 @@ class GeofencingService {
         }
       }
     });
+  }
+
+  /** Those whose warning may still be in the phone's list. */
+  private warned = new Set<string>();
+
+  /** A warning that is not true any more, in the app and in the phone's list. */
+  private takeBack(orderId: string) {
+    dropAlerts(warningKey(orderId));
+    if (!this.warned.delete(orderId)) return;
+    Notifications.dismissNotificationAsync(warningKey(orderId)).catch((error) =>
+      console.warn('Could not take back a warning:', error),
+    );
   }
 
   /**
@@ -174,7 +186,10 @@ class GeofencingService {
    */
   private async sendLocalNotification(title: string, body: string, orderId: string) {
     try {
+      this.warned.add(orderId);
       await Notifications.scheduleNotificationAsync({
+        // The next one about this gig takes its place
+        identifier: warningKey(orderId),
         content: {
           title,
           body,
@@ -196,7 +211,7 @@ class GeofencingService {
     if (this.isOutdated(orderId, asOf)) return;
     if (this.monitoredOrders.has(orderId)) {
       this.monitoredOrders.delete(orderId);
-      dropAlerts(warningKey(orderId));
+      this.takeBack(orderId);
       console.log(`🛑 Stopped monitoring order ${orderId}`);
     }
   }
@@ -205,7 +220,7 @@ class GeofencingService {
    * Stop monitoring all orders
    */
   stopAllMonitoring() {
-    this.monitoredOrders.forEach((_, orderId) => dropAlerts(warningKey(orderId)));
+    this.monitoredOrders.forEach((_, orderId) => this.takeBack(orderId));
     this.monitoredOrders.clear();
     this.heard.clear();
     this.here = null;

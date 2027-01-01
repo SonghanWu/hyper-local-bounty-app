@@ -36,6 +36,10 @@ function warnings(phone: Phone) {
   return bodies;
 }
 
+/** How many of them are in the phone's own list. */
+const inTray = (phone: Phone) =>
+  phone.device.tray.filter((shown) => typeof shown !== 'string' && shown.identifier.startsWith('far:')).length;
+
 async function share(phone: Phone) {
   await phone.tap('Nearby');
   ahead += 30_000;
@@ -75,8 +79,10 @@ test('the helper: nothing within reach, one warning when away, again only five m
   expect(warnings(ben)).toEqual([]);
   await walk(ben, north(spot, 1300), 300);
   expect(warnings(ben)).toHaveLength(1);
+  expect(inTray(ben)).toBe(1);
   await walk(ben, spot, 600);
   expect(warnings(ben)).toEqual([]);
+  expect(inTray(ben)).toBe(0);
 
   // Looking at the gig again is no reason to warn again
   await walk(ben, north(spot, 800), 600);
@@ -113,6 +119,29 @@ test('the helper marks the gig done: the requester, elsewhere in the app, is not
   for (let i = 0; i < 25; i++) await ann.rest();
   await walk(ann, north(spot, 2000), 600);
   expect(warnings(ann)).toEqual([]);
+});
+
+test('asked to cancel: nobody is told to hurry back, or to cancel, while that is open or PinGig decides', async () => {
+  const { spot, ann, ben } = await takenGig();
+  await share(ben);
+  await walk(ben, north(spot, 800));
+  expect([warnings(ben).length, inTray(ben)]).toEqual([1, 1]);
+
+  await openMyGig(ann, 'Fix the gate');
+  await ann.tap('Cancel gig');
+  await ann.answer('Cancel this gig?', 'Cancel gig');
+  await ann.answer('Cancellation requested');
+  await ben.answer('Gig updated');
+  await openMyGig(ben, 'Fix the gate', 'Helping');
+  await ben.sees('Agree to cancel');
+  expect(inTray(ben)).toBe(0);
+  await walk(ben, north(spot, 900), 600);
+  expect(warnings(ben)).toEqual([]);
+
+  await ben.tap('Decline');
+  await ben.answer('Decline cancellation?', 'Decline');
+  await walk(ben, north(spot, 1000), 600);
+  expect(warnings(ben)).toEqual([]);
 });
 
 test('the app closed and opened while helping: the warning still comes, without visiting My gigs first', async () => {

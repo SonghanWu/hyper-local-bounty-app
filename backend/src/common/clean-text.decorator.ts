@@ -2,9 +2,9 @@ import { applyDecorators } from '@nestjs/common';
 import { Transform } from 'class-transformer';
 import { IsString, MaxLength, MinLength } from 'class-validator';
 
-/** Trims and drops NUL bytes, which Postgres text columns reject. */
+/** Trims, and drops NUL bytes and half characters, which the database would refuse or change. */
 export const cleanText = (value: unknown) =>
-  typeof value === 'string' ? value.replace(/\u0000/g, '').trim() : value;
+  typeof value === 'string' ? value.replace(/\u0000/g, '').replace(/\p{Surrogate}/gu, '\ufffd').trim() : value;
 
 /** Titles and names stand in the middle of our mails, where a line break would let them add lines of their own. */
 export const oneLine = (value: unknown) =>
