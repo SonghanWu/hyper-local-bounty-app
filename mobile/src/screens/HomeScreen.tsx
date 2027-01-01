@@ -144,14 +144,17 @@ export default function HomeScreen({ navigation }: Props) {
     setIsStarting(false);
   };
 
+  const looking = useRef(0);
   /** They may be somewhere else by now, or have allowed location in Settings. */
   const locateAgain = async () => {
     if (starting.current) return;
     if (await locationService.isAllowed()) {
       // Just allowed or switched on, perhaps: looking for them is no failure yet
       if (!locationRef.current) setIsStarting(true);
+      looking.current++;
       await locate(false);
-      if (!starting.current) setIsStarting(false);
+      // Another look may still be on its way
+      if (!--looking.current && !starting.current) setIsStarting(false);
       return;
     }
     setLocationDenied(true);

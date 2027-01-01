@@ -1,4 +1,5 @@
 /** Facts that had changed, or got lost, between one step and the next. */
+import { allTold } from '../src/common/before-leaving';
 import { PaymentsService } from '../src/payments/payments.service';
 import { User } from '../src/users/user.entity';
 import { Harness, stripeError } from './harness';
@@ -73,7 +74,7 @@ it('the server dies right after making a payout: the next run tells the helper, 
     (h.orders as any).payoutsDoneFor = null;
     await h.db.query('DELETE FROM monthly_payouts');
     await (h.orders as any).monthlyHelperPayouts(new Date('2043-05-01T10:00:00Z'));
-    await new Promise((r) => setTimeout(r, 100));
+    await allTold(5000);
   };
   await payday();
   expect(h.stripe.payouts.filter((p) => p.accountId === ben.stripeAccountId)).toHaveLength(1);

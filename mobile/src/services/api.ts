@@ -50,14 +50,19 @@ api.interceptors.request.use(
   }
 );
 
+/** Not from the login page of a Wi-Fi, which has a clock of its own. */
+const heardFrom = (response?: AxiosResponse) => {
+  if (response?.data && typeof response.data === 'object') heardTime(response.headers?.date);
+};
+
 // Before anything waits: the later it is read, the more it is off
 api.interceptors.response.use(
   (response) => {
-    heardTime(response.headers?.date);
+    heardFrom(response);
     return response;
   },
   (error) => {
-    heardTime(error?.response?.headers?.date);
+    heardFrom(error?.response);
     return Promise.reject(error);
   },
 );

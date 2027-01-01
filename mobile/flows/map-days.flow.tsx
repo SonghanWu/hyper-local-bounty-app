@@ -435,6 +435,23 @@ test('a long walk in small steps: the map keeps up, also after a look at another
   regions().forEach(({ latitude }) => expect(latitude).toBeGreaterThan(north(spot, 350).latitude));
 });
 
+test('a pin they are reading stays on the map while they walk on', async () => {
+  const spot = somewhere();
+  const ann = await person('Ann', spot);
+  await gigAt(ann, spot, 'Job: read me');
+  const ben = await person('Ben', spot);
+  const regions = () => ((ben.device as any).regions ??= []) as Spot[];
+  await openMap(ben, counted(1));
+  await tapPin(ben);
+  await ben.sees('Job: read me');
+  regions().length = 0;
+  for (let meters = 60; meters <= 360; meters += 60) await ben.walkTo(north(spot, meters));
+  await rests(ben, 10);
+  expect(regions()).toEqual([]);
+  await ben.tap('Show my location');
+  expect(regions().pop()!.latitude).toBeGreaterThan(north(spot, 250).latitude);
+});
+
 test('location switched off on a trip: the map and Nearby say this is an older place, until it is on again', async () => {
   const spot = somewhere();
   const ben = await person('Ben', spot);

@@ -1,4 +1,5 @@
 /** Lines no other test had run, each reached the way a real person would reach it. */
+import { allTold } from '../src/common/before-leaving';
 import { Client, StreamableHTTPClientTransport } from '@modelcontextprotocol/client';
 import { randomUUID } from 'crypto';
 import { io, Socket } from 'socket.io-client';
@@ -168,7 +169,9 @@ describe('Mail that is down for a while', () => {
       throw new Error('mail is down');
     });
     for (const gig of gigs) await h.orders.cancelOrder(gig.id, ben.id);
-    await until(async () => (await waiting()) === 2);
+    // Before the next try, or it finds them locked by the first
+    await allTold(5000);
+    expect(await waiting()).toBe(2);
     await retry();
     expect(await waiting()).toBe(2);
     mailer().mockImplementation(send);

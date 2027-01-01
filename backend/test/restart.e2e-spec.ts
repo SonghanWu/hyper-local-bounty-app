@@ -1,3 +1,4 @@
+import { allTold } from '../src/common/before-leaving';
 import { ChatService } from '../src/chat/chat.service';
 import { MailService } from '../src/mail/mail.service';
 import { NotificationsService } from '../src/notifications/notifications.service';
@@ -270,7 +271,7 @@ describe('A server that dies between noting a mail as told and sending it', () =
     const user = await h.user('Hal');
     await tell(user);
     await tell(user);
-    await pause();
+    await allTold(5000);
     await (h.orders as any).retryMails();
     expect(h.mails.filter((m) => m.to === user.email)).toHaveLength(1);
     expect(await h.db.query('SELECT 1 FROM unsent_mails')).toHaveLength(0);

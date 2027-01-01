@@ -1,3 +1,4 @@
+import { allTold } from '../src/common/before-leaving';
 import axios from 'axios';
 import Stripe from 'stripe';
 import { StripeGateway } from '../src/payments/stripe-gateway';
@@ -237,6 +238,7 @@ describe('Through the real Stripe code', () => {
       await sweep(first);
       rich.account.available.usd = 4000;
       await sweep(new Date('2027-01-01T15:00:00Z'));
+      await allTold(5000);
 
       expect(payoutsOf(rich).map((p) => p.amount)).toEqual([5100]);
       expect(payoutsOf(exact).map((p) => p.amount)).toEqual([2500]);

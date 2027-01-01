@@ -164,6 +164,7 @@ export default function MapScreen({ navigation }: Props) {
   // Each time the map opens or the app comes back: the phone may have moved, or
   // location may have been allowed in Settings
   const asked = useRef(false);
+  const wasBlocked = useRef(false);
   const tryAgain = useRef(() => {});
   useFocusEffect(
     useCallback(() => {
@@ -222,8 +223,8 @@ export default function MapScreen({ navigation }: Props) {
           setCanAsk(mayAsk);
         }
         if (hasPermission) {
-          // Just allowed or switched on, perhaps: looking for them is no failure yet
-          if (!left && !locationRef.current) setIsLoadingLocation(true);
+          // Just allowed or switched on: looking for them is no failure yet
+          if (!left && wasBlocked.current && !locationRef.current) setIsLoadingLocation(true);
           await locationService.locate(show, isFirst || byHand);
           if (!left) follow();
         } else if (isFirst) {
@@ -232,6 +233,7 @@ export default function MapScreen({ navigation }: Props) {
             isOff ? `${turnOnLocation()} Then the map shows gigs near you.` : 'Enable location access to see nearby gigs on the map.',
           );
         }
+        wasBlocked.current = !hasPermission || isOff;
         setIsLoadingLocation(false);
       };
       tryAgain.current = () => {
@@ -327,7 +329,11 @@ export default function MapScreen({ navigation }: Props) {
             ids.length > 1 ? `${ids.length} gigs here` : `Gig: ${nearbyOrders.find(({ id }) => id === ids[0])?.title}`
           }
           pinColor={colors.gold}
-          onPress={() => setSelectedIds(ids)}
+          onPress={() => {
+            // Looking at that one now, and Android moves the map to it
+            movedByHand.current = true;
+            setSelectedIds(ids);
+          }}
         />
       )),
     [nearbyOrders],

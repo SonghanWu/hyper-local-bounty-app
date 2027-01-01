@@ -1,3 +1,4 @@
+import { allTold } from '../src/common/before-leaving';
 import { MailService } from '../src/mail/mail.service';
 import { User } from '../src/users/user.entity';
 import { Harness, stripeError } from './harness';
@@ -155,7 +156,7 @@ describe('A rehearsal of payday', () => {
       throw new Error('mail is down');
     });
     await sweep(a, '2027-04-01T00:00:00Z');
-    await settle();
+    await allTold(5000);
     await (a.orders as any).retryMails(); // still down
     send.mockImplementation(works);
     await (a.orders as any).retryMails();
