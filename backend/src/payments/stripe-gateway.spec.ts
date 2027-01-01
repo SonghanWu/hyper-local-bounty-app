@@ -213,3 +213,9 @@ describe('Webhook signatures', () => {
     expect(() => gateway.constructWebhookEvent(Buffer.from(payload), header?.())).toThrow();
   });
 });
+
+// A canceled payout's money went back to the balance: nothing was sent
+it('does not count a canceled payout as sent', async () => {
+  reply = () => ({ json: { object: 'list', data: [{ id: 'po_1', amount: 3000, status: 'canceled', metadata: { key: 'monthly-acct_1-2027-01' } }] } });
+  await expect(gateway.findPayoutCents('acct_1', 'monthly-acct_1-2027-01')).resolves.toBeNull();
+});
