@@ -33,6 +33,8 @@ test('without signal the profile still works, and the stamps stay', async () => 
   const ann = await newcomer(phoneFor('Ann', network));
   await ann.tap('Profile');
   await ann.sees('0 of 8');
+  // The rest of the page too, or it says that it couldn't load
+  await ann.rest();
   network.cut();
   await ann.tap('My gigs');
   await ann.tap('Profile');

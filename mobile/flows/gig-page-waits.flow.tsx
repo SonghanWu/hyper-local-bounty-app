@@ -24,6 +24,8 @@ test('while the bank reviews the payment, nothing promises a refund or a payout'
   await stripeEvent('charge.dispute.created', { id: 'dp_waits', payment_intent: ann.device.lastPayment });
   await ben.answer('Gig updated');
   await ann.answer('Gig updated');
+  await ben.sees('Payment on hold');
+  await ann.sees('Payment on hold');
 
   expect(await question(ben, 'Mark as done', 'Work finished?', 'Back')).not.toMatch(/paid automatically/);
   const asks = await question(ann, 'Cancel gig', 'Cancel this gig?', 'Keep it');
@@ -52,6 +54,7 @@ test('while the bank reviews the payment, nothing promises a refund or a payout'
   await stripeEvent('charge.dispute.created', { id: 'dp_waits_2', payment_intent: ann.device.lastPayment });
   await ben.answer('Gig updated');
   await ann.answer('Gig updated');
+  await ben.sees('Payment on hold');
   await ben.tap('Cancel gig');
   await ben.answer('Drop out of this gig?', 'Drop out');
   await ben.answer('You dropped out');
