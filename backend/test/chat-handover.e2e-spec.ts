@@ -171,6 +171,18 @@ describe('Who reads what was written before', () => {
     expect(await read(id, ben)).toEqual([]);
   });
 
+  it('a gig from before drop-outs were written down: nobody reads what may have been for someone else', async () => {
+    const [ann, ben, cat] = await people();
+    const { id } = await h.acceptedOrder(ann, ben);
+    await say(id, ann, 'Flat 4B, the code is 1234');
+    await h.orders.cancelOrder(id, ben.id);
+    await h.set(id, { createdAt: new Date('2026-12-20T10:00:00Z'), pastHelperIds: [] });
+    await h.orders.acceptOrder(id, cat.id);
+    await h.orders.cancelOrder(id, cat.id);
+    await h.orders.acceptOrder(id, cat.id);
+    expect(await read(id, cat)).toEqual([]);
+  });
+
   it('who settles a dispute reads it too, and the team when one reports the other', async () => {
     const [ann, ben] = await people();
     const { id } = await h.acceptedOrder(ann, ben);

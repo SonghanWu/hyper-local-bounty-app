@@ -17,6 +17,7 @@ import {
   postGig,
   signUp,
   somewhere,
+  fillInGig,
 } from './support/people';
 import { paidGig, setUpPayouts } from './support/seed';
 
@@ -435,6 +436,31 @@ test('the login ends with a gig half typed: nothing is posted, and the next pers
   await logIn(phone, amy, NEW_PASSWORD);
   await phone.sees('Gigs near you');
   await isSignedInAs(phone, amy, ["Amy's first gig"]);
+});
+
+test('the login ends while they pay for a new gig: back in, the form is empty, as that gig is posted', async () => {
+  const home = somewhere();
+  const amy = emailFor('Amy');
+  const phone = await slowPhone('Amy', home);
+  await signUp(phone, amy);
+  await phone.sees('Gigs near you');
+  phone.device.card = 'wait';
+  await fillInGig(phone, 'Carry a mattress', '45');
+  await phone.until(() => phone.device.sheetsShown === 1, 'for the payment sheet');
+  await changePasswordElsewhere(amy);
+  await phone.answer('Please log in again');
+  phone.device.closeSheet!();
+
+  await logIn(phone, amy, NEW_PASSWORD);
+  await phone.sees('Gigs near you');
+  await phone.tap('Post a gig');
+  const typed = phone.elements().map((n) => n.props.value).filter((value) => typeof value === 'string');
+  expect(typed.filter(Boolean)).toEqual([]);
+  await phone.tap('Close');
+  await phone.answer('Payment needed');
+  await phone.tap('My gigs');
+  await phone.sees('Payment needed');
+  expect((await phone.myGigs()).map((gig) => gig.title)).toEqual(['Carry a mattress']);
 });
 
 test('the login ends with a gig half typed: back in, they find their words in the form', async () => {

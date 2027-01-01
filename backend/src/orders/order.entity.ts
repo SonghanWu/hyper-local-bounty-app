@@ -26,6 +26,9 @@ export enum OrderStatus {
   CANCELLED = 'CANCELLED',
 }
 
+/** Who dropped out of an older gig may be missing in pastHelperIds: it came with migration 1824. */
+const PAST_HELPERS_KNOWN = new Date('2027-01-01T12:00:00Z');
+
 @Entity('orders')
 export class Order {
   @PrimaryGeneratedColumn('uuid')
@@ -156,8 +159,17 @@ export class Order {
    * as when the same one dropped out and came back.
    */
   get chatSince(): Date | null {
-    const isBack = !!this.helperId && this.pastHelperIds?.length > 0 && this.pastHelperIds.every((id) => id === this.helperId);
+    const isBack =
+      !!this.helperId &&
+      this.createdAt > PAST_HELPERS_KNOWN &&
+      this.pastHelperIds?.length > 0 &&
+      this.pastHelperIds.every((id) => id === this.helperId);
     return isBack ? null : this.acceptedAt;
+  }
+
+  /** Whether the one who helps now can read what was written then. */
+  helperReads(writtenAt: Date): boolean {
+    return !!this.helperId && !!this.acceptedAt && (!this.chatSince || writtenAt >= this.chatSince);
   }
 
   // The bank gave the requester the money back after a chargeback.

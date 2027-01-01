@@ -236,7 +236,7 @@ export class AgentsService {
             ? senderId === order.helperId ? 'helper' : 'earlier helper'
             : message.startsWith(AGENT_PREFIX) ? 'agent' : 'owner',
         // What the one before was told, the one helping now has not read
-        ...(senderId === agent.userId && !(order.helperId && createdAt >= order.acceptedAt) && { to: 'earlier helper' }),
+        ...(senderId === agent.userId && !order.helperReads(createdAt) && { to: 'earlier helper' }),
         text: message,
         at: createdAt,
       })),
@@ -281,7 +281,7 @@ export class AgentsService {
       if (!free) {
         throw new BadRequestException('This gig is being settled. Only the owner can write to the helper now, in the app.');
       }
-      const history = (await this.chat.getMessages(id, agent.userId)).filter((m) => m.createdAt >= order.acceptedAt);
+      const history = (await this.chat.getMessages(id, agent.userId)).filter((m) => order.helperReads(m.createdAt));
       const lastReply = history.map((m) => m.senderId !== agent.userId).lastIndexOf(true);
       const unanswered = history.slice(lastReply + 1).filter((m) => m.message.startsWith(AGENT_PREFIX));
       if (unanswered.length >= MAX_UNANSWERED_MESSAGES) {

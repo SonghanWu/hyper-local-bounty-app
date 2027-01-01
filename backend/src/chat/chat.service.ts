@@ -211,8 +211,7 @@ export class ChatService {
   async getReaders({ orderId, senderId, createdAt }: ChatMessage): Promise<string[]> {
     const order = await this.ordersRepository.findOneByOrFail({ id: orderId });
     if (senderId !== order.requesterId && senderId !== order.helperId) return [];
-    const isForHelper = order.helperId && order.acceptedAt && (!order.chatSince || createdAt >= order.chatSince);
-    return isForHelper ? [order.requesterId, order.helperId] : [order.requesterId];
+    return order.helperReads(createdAt) ? [order.requesterId, order.helperId] : [order.requesterId];
   }
 
   /**

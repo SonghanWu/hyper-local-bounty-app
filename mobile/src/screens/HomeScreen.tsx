@@ -11,6 +11,7 @@ import geofencingService from '../services/geofencing.service';
 import api from '../services/api';
 import { currentLogin } from '../services/login';
 import { isDemoAccount } from '../utils/demo';
+import { newGigWords } from '../services/interrupted-edits';
 import { unfinishedGig, UnfinishedGig } from '../services/unfinished-gig';
 import { getPaymentsConfig, payForOrder, PaymentsConfig, tellAboutStartedPayment } from '../services/payments';
 import { handleEmailNotVerified } from '../utils/verifyEmail';
@@ -414,6 +415,8 @@ export default function HomeScreen({ navigation }: Props) {
       if (response.data.success) {
         const createdOrder = response.data.order;
         posting.current = null;
+        // Not to be posted again, should their login expire while they pay
+        newGigWords.keep({ title: '', description: '', reward: '' });
         unfinishedGig.forget().catch(() => undefined);
 
         await closePostForm();
