@@ -61,6 +61,74 @@ const linksIn = (text: string) => [
 /** The phone's own sheet has Copy on it. */
 const copyOrShare = (text: string) => void Share.share({ message: text }).catch(() => undefined);
 
+// Gifted Chat uses what it is given as components. Written within the screen they would be new
+// ones on every letter typed: Send would fade in again, and a tap on it at that moment be lost
+type BubbleProps = React.ComponentProps<typeof Bubble<IMessage>>;
+
+const Ticks = ({ pending }: Partial<IMessage>) => (pending ? <Text style={styles.sending}>Sending…</Text> : null);
+
+function ChatBubble(props: BubbleProps & { user?: { _id: string | number } }) {
+  const { user, text, createdAt, pending } = props.currentMessage;
+  const who = user._id === props.user?._id ? 'You' : user.name;
+  const time = new Date(createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+  return (
+    <Bubble
+      {...props}
+      renderTicks={Ticks}
+      wrapperStyle={{ left: styles.theirs, right: styles.mine }}
+      textStyle={{ left: styles.theirText, right: styles.myText }}
+      // Its own grey can hardly be read on white
+      usernameStyle={styles.theirSmallText}
+      // It would take "$150" and "1200 Main St" for phone numbers, and a tap would call them
+      messageTextProps={{ matchers: [URL_MATCHER], phone: false, onPress: (_message, url) => openLink(url) }}
+      onLongPressMessage={() => copyOrShare(text)}
+      // Read as one, with who said it: the side it is on can't be heard
+      touchableProps={{
+        accessibilityRole: 'text',
+        accessibilityLabel: `${who}: ${text}, ${pending ? 'sending' : time}`,
+        accessibilityActions: [
+          ...linksIn(text).map(({ link, url }) => ({ name: url, label: `Open ${link}` })),
+          { name: 'copy', label: 'Copy or share' },
+        ],
+        onAccessibilityAction: ({ nativeEvent: { actionName } }) =>
+          actionName === 'copy' ? copyOrShare(text) : openLink(actionName),
+      }}
+    />
+  );
+}
+
+/** It works out "Today" once, and would keep saying so after midnight. */
+const ChatDay = (props: React.ComponentProps<typeof Day>) => <Day key={new Date().toDateString()} {...props} />;
+
+const SendButton = (props: React.ComponentProps<typeof Send<IMessage>>) => (
+  // The circle is 36 points across
+  <Send {...props} containerStyle={styles.send} sendButtonProps={{ hitSlop: 4 }}>
+    <View style={styles.sendButton}>
+      <Ionicons name="arrow-up" size={20} color={colors.white} />
+    </View>
+  </Send>
+);
+
+/** In place of the field, once nobody can write any more. */
+const ChatOver = ({ notice, draft }: { notice: string; draft: string }) => (
+  <View>
+    <Text style={styles.over} accessibilityLiveRegion="polite">
+      {notice}
+    </Text>
+    {/* What they had typed, or what was not sent, is still theirs */}
+    {!!draft.trim() && (
+      <Pressable
+        accessibilityRole="button"
+        accessibilityHint="Copy or share"
+        style={styles.unsent}
+        onPress={() => copyOrShare(draft)}
+      >
+        <Text style={type.small} numberOfLines={4}>{`Not sent: ${draft}`}</Text>
+      </Pressable>
+    )}
+  </View>
+);
+
 interface ChatScreenProps {
   route: {
     params: {
@@ -549,67 +617,12 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
         keyboardAvoidingViewProps={{ keyboardVerticalOffset: headerHeight }}
         isSendButtonAlwaysVisible
         timeTextStyle={{ left: styles.theirSmallText, right: styles.mySmallText }}
-        // It works out "Today" once, and would keep saying so after midnight
-        renderDay={(props) => <Day key={new Date().toDateString()} {...props} />}
+        renderDay={ChatDay}
         isUsernameVisible
         renderAvatar={null}
-        renderBubble={(props) => {
-          const { user, text, createdAt, pending } = props.currentMessage;
-          const who = user._id === userId ? 'You' : user.name;
-          const time = new Date(createdAt).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
-          return (
-            <Bubble
-              {...props}
-              renderTicks={() => (pending ? <Text style={styles.sending}>Sending…</Text> : null)}
-              wrapperStyle={{ left: styles.theirs, right: styles.mine }}
-              textStyle={{ left: styles.theirText, right: styles.myText }}
-              // Its own grey can hardly be read on white
-              usernameStyle={styles.theirSmallText}
-              // It would take "$150" and "1200 Main St" for phone numbers, and a tap would call them
-              messageTextProps={{ matchers: [URL_MATCHER], phone: false, onPress: (_message, url) => openLink(url) }}
-              onLongPressMessage={() => copyOrShare(text)}
-              // Read as one, with who said it: the side it is on can't be heard
-              touchableProps={{
-                accessibilityRole: 'text',
-                accessibilityLabel: `${who}: ${text}, ${pending ? 'sending' : time}`,
-                accessibilityActions: [
-                  ...linksIn(text).map(({ link, url }) => ({ name: url, label: `Open ${link}` })),
-                  { name: 'copy', label: 'Copy or share' },
-                ],
-                onAccessibilityAction: ({ nativeEvent: { actionName } }) =>
-                  actionName === 'copy' ? copyOrShare(text) : openLink(actionName),
-              }}
-            />
-          );
-        }}
-        {...(!!overNotice && {
-          renderInputToolbar: () => (
-            <View>
-              <Text style={styles.over} accessibilityLiveRegion="polite">
-                {overNotice}
-              </Text>
-              {/* What they had typed, or what was not sent, is still theirs */}
-              {!!draft.trim() && (
-                <Pressable
-                  accessibilityRole="button"
-                  accessibilityHint="Copy or share"
-                  style={styles.unsent}
-                  onPress={() => copyOrShare(draft)}
-                >
-                  <Text style={type.small} numberOfLines={4}>{`Not sent: ${draft}`}</Text>
-                </Pressable>
-              )}
-            </View>
-          ),
-        })}
-        renderSend={(props) => (
-          // The circle is 36 points across
-          <Send {...props} containerStyle={styles.send} sendButtonProps={{ hitSlop: 4 }}>
-            <View style={styles.sendButton}>
-              <Ionicons name="arrow-up" size={20} color={colors.white} />
-            </View>
-          </Send>
-        )}
+        renderBubble={ChatBubble}
+        renderSend={SendButton}
+        {...(!!overNotice && { renderInputToolbar: <ChatOver notice={overNotice} draft={draft} /> })}
       />
     </View>
   );

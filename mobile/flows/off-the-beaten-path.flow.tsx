@@ -270,3 +270,22 @@ test('in a chat, who wrote and when can be read as well as the words', async () 
   }
   expect(new Set(seen)).toEqual(new Set(['Hello', 'Ben', 'time']));
 });
+
+test('while someone types, the send button and the messages stay the same ones', async () => {
+  const [ann, ben] = await neighbours('Ann', 'Ben');
+  await setUpPayouts(ben);
+  const id = await paidGig(ann, 'Hang a shelf');
+  await ben.call('post', `/orders/${id}/accept`);
+  ann.putAway();
+  await openMyGig(ann, 'Hang a shelf');
+  await ann.tap('Chat with Ben');
+  await chatIsLive(ann);
+  const find = (label: RegExp) => ann.elements().find((node) => label.test(node.props.accessibilityLabel ?? ''))!;
+  for (let i = 0; i < 10; i++) await ann.rest();
+  const before = [find(/^send$/), find(/^You: Hello/)];
+  await ann.type('Type a message', 'On m');
+  await ann.type('Type a message', 'On my way');
+  // Drawn anew they would be others: a tap under way is lost, and the button fades in again
+  expect(find(/^send$/) === before[0]).toBe(true);
+  expect(find(/^You: Hello/) === before[1]).toBe(true);
+});

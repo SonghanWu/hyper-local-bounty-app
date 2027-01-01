@@ -652,7 +652,7 @@ export default function HomeScreen({ navigation }: Props) {
                   accessibilityLabel="Alerts for new gigs"
                   value={wantsAlerts}
                   onValueChange={handleAlertsChange}
-                  trackColor={{ true: colors.navy, false: colors.line }}
+                  trackColor={{ true: colors.navy, false: colors.inputLine }}
                   thumbColor={colors.white}
                 />
               </View>
@@ -665,7 +665,7 @@ export default function HomeScreen({ navigation }: Props) {
                   accessibilityLabel="Share my location"
                   value={isTracking}
                   onValueChange={handleTrackingChange}
-                  trackColor={{ true: colors.navy, false: colors.line }}
+                  trackColor={{ true: colors.navy, false: colors.inputLine }}
                   thumbColor={colors.white}
                 />
               </View>
