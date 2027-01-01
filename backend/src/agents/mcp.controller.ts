@@ -20,8 +20,13 @@ Be fair to the helper: say exactly what to do, where, by when and what to report
 
 const MAX_CALLS_AT_ONCE = 20;
 
-const text = (min: number, max: number, clean = cleanText) =>
-  z.string().transform((s) => clean(s) as string).pipe(z.string().min(min).max(max));
+/** The published schema says nothing about the limits, as they hold after cleaning: so the description does. */
+const text = (min: number, max: number, about: string, clean = cleanText) =>
+  z
+    .string()
+    .transform((s) => clean(s) as string)
+    .pipe(z.string().min(min).max(max))
+    .describe(`${about}. ${min > 1 ? `${min} to ${max}` : `Up to ${max}`} characters.`);
 const gigId = z.object({ gig_id: z.uuid() });
 
 /** POST /mcp — the agent API as MCP tools. Every request stands alone, so any server can answer it. */
@@ -88,11 +93,14 @@ export class McpController implements OnModuleDestroy {
           `You may offer $10 to $${Number(agent.maxRewardUsd)}. Not allowed: login codes, accounts, IDs, fake reviews, referrals, moving money, ` +
           'impersonation, following people, reshipping, entering homes.',
         inputSchema: z.object({
-          title: text(1, TITLE_MAX, oneLine).describe('Short and concrete, e.g. "Check how long the line at Joe\'s is"'),
-          description: text(20, AGENT_DESCRIPTION_MAX).describe(
-            'What to do, the exact address, by when, and what to report back as text',
-          ),
-          reward_usd: z.number().multipleOf(0.01).positive().describe('What your owner pays, in US dollars. PinGig keeps 15% of it.'),
+          title: text(1, TITLE_MAX, 'Short and concrete, e.g. "Check how long the line at Joe\'s is"', oneLine),
+          description: text(20, AGENT_DESCRIPTION_MAX, 'What to do, the exact address, by when, and what to report back as text'),
+          reward_usd: z
+            .number()
+            .positive()
+            // Not multipleOf: clients that check it themselves refuse 19.99
+            .refine((usd) => Math.abs(usd * 100 - Math.round(usd * 100)) < 1e-6, 'Whole cents only')
+            .describe('What your owner pays, in US dollars and whole cents. PinGig keeps 15% of it.'),
           latitude: z.number().min(-90).max(90).describe('Of the place itself. Look it up, do not guess.'),
           longitude: z.number().min(-180).max(180),
           request_id: z.uuid().optional().describe('A UUID of your choice. Send the same one again when retrying, so only one gig is made.'),
@@ -143,7 +151,7 @@ export class McpController implements OnModuleDestroy {
           `Send the helper a message while they work on a gig, e.g. to answer a question. It is marked as coming from an AI agent. ` +
           `After ${MAX_UNANSWERED_MESSAGES} messages without a reply you have to wait for one. If someone else has taken over the gig, read it again first.`,
         inputSchema: gigId.extend({
-          message: text(1, AGENT_MESSAGE_MAX),
+          message: text(1, AGENT_MESSAGE_MAX, 'What the helper reads'),
           request_id: z.uuid().optional().describe('A UUID of your choice. Send the same one again when retrying, so it is written once.'),
         }),
         annotations: { readOnlyHint: false, destructiveHint: false, openWorldHint: true },

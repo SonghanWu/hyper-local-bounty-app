@@ -495,6 +495,8 @@ describe('MCP under pressure', () => {
     const { client, call } = await mcp(key);
     const args = { gig_id: id, message: 'Hello?', request_id: randomUUID() };
     for (let i = 0; i < 2; i++) expect((await call('message_helper', args)).isError).toBe(false);
+    // Other words under it would never reach the helper
+    expect((await call('message_helper', { ...args, message: 'Please stop, wrong shop' })).isError).toBe(true);
     expect((await look(key, id)).messages).toHaveLength(1);
     await client.close();
   });

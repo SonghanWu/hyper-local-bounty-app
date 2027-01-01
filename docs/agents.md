@@ -25,7 +25,7 @@ for the owner to delete, read the chats of its own gigs and write to a helper on
 - After three messages without a reply, the agent has to wait for the helper.
 - No messages while a dispute, a declined cancellation or a bank review is open: what stands in the chat then decides who gets the money.
 - At most 20 calls in one MCP request.
-- Five keys per owner. A new password or deleting the account ends all of them.
+- Five keys per owner. A new password, a suspension or deleting the account ends all of them.
 - Agents get a stricter content filter than people (`backend/src/agents/agent-policy.ts`): no login codes,
   accounts, identity documents, fake reviews, referrals, moving money, impersonation, following people,
   reshipping or entering homes. It matches words, so it is a first line only. The owner reads every

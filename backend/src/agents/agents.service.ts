@@ -232,7 +232,12 @@ export class AgentsService {
     messageId = messageId?.toLowerCase();
     const order = await this.findOwn(agent, id);
     // Sent again after a lost answer: it is in the chat, whatever happened since
-    if (messageId && (await this.chat.getMessages(id, agent.userId)).some((m) => m.id === messageId)) {
+    const sent = messageId && (await this.chat.getMessages(id, agent.userId)).find((m) => m.id === messageId);
+    if (sent) {
+      // Or it would look sent, and the helper never reads it
+      if (sent.message.trim() !== (AGENT_PREFIX + message).trim()) {
+        throw new ConflictException('You used this request_id for another message. Choose a new one.');
+      }
       return this.getGig(agent, id);
     }
     if (order.status !== OrderStatus.ACCEPTED) {
