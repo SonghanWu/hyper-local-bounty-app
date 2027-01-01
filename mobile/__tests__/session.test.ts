@@ -20,6 +20,7 @@ jest.mock('expo-secure-store', () => {
 });
 jest.mock('expo-notifications', () => ({ setNotificationHandler: jest.fn() }));
 jest.mock('expo-location', () => ({}));
+jest.mock('@stripe/stripe-react-native', () => ({ resetPaymentSheetCustomer: jest.fn(async () => null) }));
 jest.mock('socket.io-client', () => ({ io: jest.fn() }));
 
 let mine = '';
@@ -119,4 +120,9 @@ it('an expired login gives back what was never sent, to the same person only', a
   takeDraftsBack('eve');
   expect(chatDrafts.size).toBe(0);
   expect(await AsyncStorage.getItem('unsent_messages')).toBeNull();
+});
+
+it.each([true, false])("the next person does not find the last one's sign-in in Stripe's sheet (login expired: %s)", async (expired) => {
+  await clearSession({ expired });
+  expect(require('@stripe/stripe-react-native').resetPaymentSheetCustomer).toHaveBeenCalledTimes(1);
 });

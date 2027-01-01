@@ -1,4 +1,4 @@
-import { Alert, Linking } from 'react-native';
+import { Alert, AppState, Linking } from 'react-native';
 
 jest.mock('../src/services/api', () => ({ __esModule: true, default: { get: jest.fn(), post: jest.fn() } }));
 jest.mock('@stripe/stripe-react-native', () => ({
@@ -33,6 +33,41 @@ beforeEach(() => {
 });
 
 describe('payForOrder', () => {
+  it('waits with the sheet until the app is in front again', async () => {
+    const { AppState: state } = require('react-native') as { AppState: typeof AppState };
+    let hear!: (next: 'inactive' | 'active') => void;
+    const remove = jest.fn();
+    jest.spyOn(state, 'addEventListener').mockImplementation((_, listener) => {
+      hear = listener as typeof hear;
+      return { remove } as any;
+    });
+    const before = state.currentState;
+    state.currentState = 'background';
+    try {
+      const paying = payments.payForOrder('o1', () => true, 'Gig');
+      await new Promise((r) => setTimeout(r, 20));
+      expect(stripe.initPaymentSheet).not.toHaveBeenCalled();
+      hear('inactive');
+      await new Promise((r) => setTimeout(r, 20));
+      expect(stripe.initPaymentSheet).not.toHaveBeenCalled();
+      state.currentState = 'active';
+      hear('active');
+      expect(await paying).toBe('paid');
+      expect(remove).toHaveBeenCalledTimes(1);
+      expect(alert).not.toHaveBeenCalled();
+    } finally {
+      state.currentState = before;
+    }
+  });
+
+  it.each(['initPaymentSheet', 'presentPaymentSheet'] as const)('shows the words for people when %s fails', async (step) => {
+    stripe[step].mockResolvedValue({
+      error: { code: 'Failed', message: 'No such payment_intent: pi_1', localizedMessage: 'There was an unexpected error.' },
+    });
+    expect(await payments.payForOrder('o1', () => true, 'Gig')).toBe('failed');
+    expect(alert).toHaveBeenCalledWith('Payment failed', 'There was an unexpected error.');
+  });
+
   it('opens the sheet for this order and reports success', async () => {
     expect(await payments.payForOrder('o1', () => true, 'Gig')).toBe('paid');
     expect(api.post).toHaveBeenCalledWith('/payments/orders/o1/payment-sheet');

@@ -277,6 +277,19 @@ test('deleting the account and registering again with the same address starts fr
   expect(messageField(phone)).toBe('');
 });
 
+test('logging out after paying: Stripe\'s sheet forgets who used it', async () => {
+  const spot = somewhere();
+  const [ann, ben] = [await account('Ann', spot), await account('Ben', spot)];
+  const phone = await familyPhone(spot);
+  await signIn(phone, ann);
+  await postGig(phone, 'Fetch the parcel');
+  expect(phone.device.payerKnown).toBe(true);
+  await logOut(phone);
+  expect(phone.device.payerKnown).toBe(false);
+  await signIn(phone, ben);
+});
+
+
 test('answers about the last person arrive after the next one is in: no page of theirs shows up', async () => {
   const home = somewhere();
   const amyEmail = await account('Amy', home);

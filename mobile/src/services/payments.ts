@@ -1,5 +1,11 @@
-import { Alert, Linking } from 'react-native';
-import { handleURLCallback, initStripe, initPaymentSheet, presentPaymentSheet } from '@stripe/stripe-react-native';
+import { Alert, AppState, Linking } from 'react-native';
+import {
+  handleURLCallback,
+  initPaymentSheet,
+  initStripe,
+  presentPaymentSheet,
+  resetPaymentSheetCustomer,
+} from '@stripe/stripe-react-native';
 import api from './api';
 import { currentLogin, ifStillOn } from './login';
 import { Elsewhere, leadBack } from '../utils/elsewhere';
@@ -56,6 +62,26 @@ async function ensureStripe(publishableKey: string) {
   stripeReadyFor = publishableKey;
 }
 
+/** Stripe's sheet remembers who signed in to it, in cookies of its own. The next person must not find them there. */
+export async function forgetPayer(): Promise<void> {
+  await resetPaymentSheetCustomer();
+}
+
+/** Android can't put up the sheet while another app is in front: it fails with words meant for developers. */
+function inFront(): Promise<void> {
+  if (AppState.currentState !== 'background') return Promise.resolve();
+  return new Promise((resolve) => {
+    const listener = AppState.addEventListener('change', (state) => {
+      if (state !== 'active') return;
+      listener.remove();
+      resolve();
+    });
+  });
+}
+
+/** An iPhone keeps the words for people apart from those for developers. */
+const wordsOf = (error: { message: string; localizedMessage?: string }) => error.localizedMessage || error.message;
+
 /**
  * 'confirming': the card was charged, but the server hasn't heard so yet.
  * 'paid meanwhile': another try paid it while this one was still waiting.
@@ -103,6 +129,7 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean, 
     await ensureStripe(data.publishableKey);
     passOnReturnLinks();
 
+    await inFront();
     const init = await initPaymentSheet({
       merchantDisplayName: 'PinGig',
       customerId: data.customerId,
@@ -113,8 +140,9 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean, 
     });
     await ifStillOn(login, undefined);
     if (paidHere.has(orderId)) return 'paid meanwhile';
-    if (init.error) throw new Error(init.error.message);
+    if (init.error) throw new Error(wordsOf(init.error));
 
+    await inFront();
     // They have gone on to something else: the gig keeps its Pay button
     if ((await formSheet.isInTheWay()) || !isStillThere()) return 'canceled';
     const { error } = await presentPaymentSheet();
@@ -126,7 +154,7 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean, 
       return ifStillOn(login, result ?? 'confirming');
     }
     if (error.code === 'Canceled') return 'canceled';
-    Alert.alert('Payment failed', error.message);
+    Alert.alert('Payment failed', wordsOf(error));
     return 'failed';
   } catch (e: any) {
     if (paidHere.has(orderId)) return 'paid meanwhile';
