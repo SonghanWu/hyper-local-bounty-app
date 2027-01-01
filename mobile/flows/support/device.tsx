@@ -449,7 +449,13 @@ jest.mock('@expo/vector-icons/Ionicons', () => Object.assign(() => null, { font:
 
 jest.mock('react-native-keyboard-controller', () => require('react-native-keyboard-controller/jest'));
 
-jest.mock('react-native-reanimated', () => require('react-native-reanimated/mock'));
+jest.mock('react-native-reanimated', () => {
+  const mock = require('react-native-reanimated/mock');
+  const { useState } = require('react');
+  // The real one is the same object every time, and its mock a new one: whatever depends on it was drawn anew
+  const useSharedValue = (first: unknown) => useState(() => mock.useSharedValue(first))[0];
+  return new Proxy(mock, { get: (target, name) => (name === 'useSharedValue' ? useSharedValue : target[name]) });
+});
 
 jest.mock('react-native-maps', () => {
   const React = require('react');

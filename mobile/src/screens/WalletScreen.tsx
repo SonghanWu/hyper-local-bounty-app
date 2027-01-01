@@ -296,7 +296,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
                       <Text style={styles.cardLabel}>Payouts</Text>
                       <Pressable
                         onPress={() => Alert.alert('How payouts work', PAYOUTS_HELP)}
-                        hitSlop={12}
+                        style={styles.help}
                         accessibilityRole="button"
                         accessibilityLabel="How payouts work"
                       >
@@ -422,6 +422,8 @@ const styles = StyleSheet.create({
   cardLabel: { ...type.small, color: '#C3D5E4' },
   cardStatus: { ...type.heading, fontSize: 22, lineHeight: 28, color: colors.white, marginTop: 2, marginBottom: 18 },
   cardHeader: { flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' },
+  // 44 points to tap without a higher line: a hitSlop ends where the line does
+  help: { padding: 12, margin: -12 },
   balance: { fontFamily: fonts.bold, fontSize: 46, lineHeight: 54, color: colors.gold },
   historyTitle: { paddingHorizontal: 20, marginTop: 28, marginBottom: 12 },
   historyLine: { height: 1, backgroundColor: colors.line },

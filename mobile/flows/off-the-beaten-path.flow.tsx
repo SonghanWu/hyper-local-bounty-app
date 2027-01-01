@@ -1,7 +1,8 @@
 /** Buttons and messages that the other days never come across: an empty field, a dead end, a slow bank. */
+import { type ReactTestInstance } from 'react-test-renderer';
 import { database, mailedCode, Network, phoneFor, stripeEvent, type Phone } from './support';
 import { ServerTrouble } from './support/server-trouble';
-import { emailFor, logIn, neighbours, newcomer, openMyGig, postGig } from './support/people';
+import { chatIsLive, emailFor, logIn, neighbours, newcomer, openMyGig, postGig } from './support/people';
 import { paidGig, setUpPayouts } from './support/seed';
 
 const running: Array<{ stop(): unknown }> = [];
@@ -230,4 +231,61 @@ test('Nearby without signal: the gigs seen before stay, and say that they are ol
   await ben.pullToRefresh();
   await ben.sees('Clean the windows');
   expect(ben.reads(old)).toBe(false);
+});
+
+/** WCAG's contrast between two colours, from 1 to 21. */
+function contrast(one: string, other: string) {
+  const light = (hex: string) => {
+    const full = hex.length === 4 ? hex.replace(/[^#]/g, '$&$&') : hex;
+    const [r, g, b] = [1, 3, 5].map((i) => parseInt(full.slice(i, i + 2), 16) / 255).map((c) => (c <= 0.03928 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4));
+    return 0.2126 * r + 0.7152 * g + 0.0722 * b;
+  };
+  const [low, high] = [light(one), light(other)].sort((a, b) => a - b);
+  return (high + 0.05) / (low + 0.05);
+}
+
+test('in a chat, who wrote and when can be read as well as the words', async () => {
+  const [ann, ben] = await neighbours('Ann', 'Ben');
+  await setUpPayouts(ben);
+  const id = await paidGig(ann, 'Hang a shelf');
+  await ben.call('post', `/orders/${id}/accept`);
+  ann.putAway();
+  for (const phone of [ann, ben]) {
+    await openMyGig(phone, 'Hang a shelf', phone === ann ? 'Posted' : 'Helping');
+    await phone.tap(phone === ann ? 'Chat with Ben' : 'Chat with Ann');
+    await chatIsLive(phone);
+  }
+  await ann.until(() => ann.lines().filter((line) => line === 'Hello').length === 2, 'both messages');
+
+  const styleOf = (node: ReactTestInstance | null) => Object.assign({}, ...[node?.props.style].flat(Infinity).filter(Boolean));
+  const seen: string[] = [];
+  for (const text of ann.elements().filter((node) => (node.type as string) === 'Text')) {
+    const words = [text.props.children].flat(Infinity).filter((part) => typeof part === 'string').join('');
+    let around = text.parent;
+    while (around && !/^#/.test(styleOf(around).backgroundColor ?? '')) around = around.parent;
+    const { color, fontSize } = styleOf(text);
+    if (!around || !/^#/.test(color ?? '') || !/^(Hello|Ben|\d+:\d\d [AP]M)$/.test(words)) continue;
+    seen.push(words.replace(/\d.*/, 'time'));
+    expect([words, contrast(color, styleOf(around).backgroundColor) >= 4.5, fontSize >= 12]).toEqual([words, true, true]);
+  }
+  expect(new Set(seen)).toEqual(new Set(['Hello', 'Ben', 'time']));
+});
+
+test('while someone types, the send button and the messages stay the same ones', async () => {
+  const [ann, ben] = await neighbours('Ann', 'Ben');
+  await setUpPayouts(ben);
+  const id = await paidGig(ann, 'Hang a shelf');
+  await ben.call('post', `/orders/${id}/accept`);
+  ann.putAway();
+  await openMyGig(ann, 'Hang a shelf');
+  await ann.tap('Chat with Ben');
+  await chatIsLive(ann);
+  const find = (label: RegExp) => ann.elements().find((node) => label.test(node.props.accessibilityLabel ?? ''))!;
+  for (let i = 0; i < 10; i++) await ann.rest();
+  const before = [find(/^send$/), find(/^You: Hello/)];
+  await ann.type('Type a message', 'On m');
+  await ann.type('Type a message', 'On my way');
+  // Drawn anew they would be others: a tap under way is lost, and the button fades in again
+  expect(find(/^send$/) === before[0]).toBe(true);
+  expect(find(/^You: Hello/) === before[1]).toBe(true);
 });
