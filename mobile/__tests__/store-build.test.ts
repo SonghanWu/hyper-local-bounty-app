@@ -130,7 +130,7 @@ describe('Store listing and versions', () => {
   });
 
   it('an update finds what the version before stored under the same names', () => {
-    for (const name of ['token', 'user', 'installed', 'push_token', 'push_token_logged_out', 'location_sharing_off', 'unfinished_gig', 'unsent_messages', 'notifications_asked']) {
+    for (const name of ['token', 'user', 'installed', 'push_token', 'push_token_logged_out', 'location_sharing_off', 'unfinished_gig', 'started_payment', 'unsent_messages', 'notifications_asked']) {
       expect(appCode).toContain(`'${name}'`);
     }
   });

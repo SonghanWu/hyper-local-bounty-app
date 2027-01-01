@@ -13,6 +13,7 @@ import { currentLogin } from '../services/login';
 import { isDemoAccount } from '../utils/demo';
 import { unfinishedGig, UnfinishedGig } from '../services/unfinished-gig';
 import { getPaymentsConfig, payForOrder, PaymentsConfig } from '../services/payments';
+import { startedPayment } from '../services/started-payment';
 import { handleEmailNotVerified } from '../utils/verifyEmail';
 import { formatDistance } from '../utils/format';
 import { distanceBetween } from '../utils/distance';
@@ -105,6 +106,7 @@ export default function HomeScreen({ navigation }: Props) {
       followMine();
     };
     unfinishedGig.read().then((gig) => (posting.current ??= gig));
+    startedPayment.tell();
     locationService.isSwitchedOff().then((off) => {
       setWantsAlerts(!off);
       // The server may not have heard of it yet, or got a position from another phone

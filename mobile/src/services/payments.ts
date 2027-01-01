@@ -8,6 +8,7 @@ import {
 } from '@stripe/stripe-react-native';
 import api from './api';
 import { currentLogin, ifStillOn } from './login';
+import { startedPayment } from './started-payment';
 import { Elsewhere, leadBack } from '../utils/elsewhere';
 import { formSheet } from '../utils/formSheet';
 import { inWords, isLoginExpired, showError } from '../utils/showError';
@@ -123,6 +124,7 @@ async function waitUntilPaid(orderId: string): Promise<PayResult | null> {
 /** Show Stripe's PaymentSheet for an unpaid order. */
 export async function payForOrder(orderId: string, isStillThere: () => boolean, title: string): Promise<PayResult> {
   const login = currentLogin();
+  let sheetUp = false;
   try {
     const { data } = await api.post(`/payments/orders/${orderId}/payment-sheet`);
     if (!data.publishableKey) throw new Error('Payments are not configured');
@@ -145,6 +147,8 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean, 
     await inFront();
     // They have gone on to something else: the gig keeps its Pay button
     if ((await formSheet.isInTheWay()) || !isStillThere()) return 'canceled';
+    await startedPayment.keep(orderId, title);
+    sheetUp = true;
     const { error } = await presentPaymentSheet();
     if (!error) {
       paidHere.add(orderId);
@@ -167,6 +171,8 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean, 
       Alert.alert(isPaidAlready ? 'Nothing to pay' : 'Payment failed', isStillThere() ? words : `About "${title}": ${words}`);
     }
     return 'failed';
+  } finally {
+    if (sheetUp && login === currentLogin()) startedPayment.forget().catch(() => undefined);
   }
 }
 

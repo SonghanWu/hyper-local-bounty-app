@@ -101,6 +101,25 @@ test('a new helper takes over while the requester is still in the chat', async (
   await ann.sees('On my way');
 });
 
+test.each(['ios', 'android'] as const)('%s: refused while they were in another app: they read why once they are back', async (os) => {
+  const location = somewhere();
+  const network = await Network.start();
+  try {
+    const ann = await newcomer(phoneFor('Ann', network, os), location);
+    const ben = await newcomer(phoneFor('Ben'), location);
+    await talking(ann, ben, 'Party help');
+    network.delayMs = 500;
+    await chat(ann, 'Bring cocaine');
+    await ann.goTo('background');
+    await ann.until(() => ann.typedIn('Type a message') === 'Bring cocaine', 'to get the words back');
+    await ann.goTo('active');
+    await ann.answer('Message not sent');
+    expect(ann.device.dialogs).toEqual([]);
+  } finally {
+    network.stop();
+  }
+});
+
 // Nobody can ever read it: the helper has no chat any more, and the next one starts empty
 test('writing after the helper dropped out is not passed off as sent', async () => {
   const [ann, ben] = await neighbours('Ann', 'Ben');

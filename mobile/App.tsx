@@ -49,7 +49,7 @@ export default function App() {
     ...Ionicons.font,
   });
 
-  // Android only, and before anything here has something to say
+  // Before anything here has something to say
   useEffect(alertsOneAtATime, []);
 
   /** The login ended before there was a screen to leave. */
