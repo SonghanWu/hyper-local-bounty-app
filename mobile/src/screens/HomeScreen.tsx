@@ -250,7 +250,11 @@ export default function HomeScreen({ navigation }: Props) {
     await locationService.forgetChoice();
     await locate();
     // Without location nothing is sent, and no alert would ever come
-    if (!(await locationService.isAllowed()) && choice === sharingChoice.current) {
+    // Switched off, wait for their answer to Android's question, which may still be open
+    const canFind =
+      (await locationService.isAllowed()) &&
+      ((await locationService.isSwitchedOnHere()) || !!(await locationService.getCurrentLocation(false)));
+    if (!canFind && choice === sharingChoice.current) {
       await sayNoLocation();
     }
   };

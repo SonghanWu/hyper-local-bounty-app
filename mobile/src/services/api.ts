@@ -14,6 +14,8 @@ declare module 'axios' {
     changesLogin?: boolean;
     /** Asked a second time, with the new login. */
     again?: boolean;
+    /** Asked from a sign-in screen, so no saved login goes with it. */
+    signedOut?: boolean;
   }
 }
 
@@ -31,7 +33,9 @@ const api = axios.create({
 api.interceptors.request.use(
   async (config) => {
     config.login = config.forAnyone ? undefined : currentLogin();
-    const token = await SecureStore.getItemAsync('token');
+    // Not read for those who are signing in: on Android a saved login can be
+    // unreadable for good, and only writing a new one over it helps
+    const token = config.signedOut ? null : await SecureStore.getItemAsync('token');
     await stillAsked(config);
     if (token) {
       config.headers.Authorization = `Bearer ${token}`;
@@ -127,7 +131,7 @@ const quietly = axios.create({ baseURL: API_URL, timeout: 15000 });
 
 export const authApi = {
   register: async (data: RegisterRequest): Promise<AuthResponse> => {
-    const response = await api.post<AuthResponse>('/auth/register', data);
+    const response = await api.post<AuthResponse>('/auth/register', data, { signedOut: true });
     loginChanged();
     // Store token securely
     await SecureStore.setItemAsync('token', response.data.token);
@@ -135,7 +139,7 @@ export const authApi = {
   },
 
   login: async (data: LoginRequest): Promise<AuthResponse> => {
-    const response = await api.post<AuthResponse>('/auth/login', data);
+    const response = await api.post<AuthResponse>('/auth/login', data, { signedOut: true });
     loginChanged();
     // Store token securely
     await SecureStore.setItemAsync('token', response.data.token);
