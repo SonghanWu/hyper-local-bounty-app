@@ -110,11 +110,13 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     chatDrafts.set(draftKey(orderId, person.current), text);
     setDraft(text);
   };
+  const missed = useRef<() => void>(undefined);
   useFocusEffect(
     useCallback(() => {
       // One that could not open shows none of its messages, so their news is welcome
       if (failed) return;
       openChat.orderId = orderId;
+      openChat.missed = () => missed.current?.();
       return () => {
         if (openChat.orderId === orderId) openChat.orderId = '';
       };
@@ -261,10 +263,9 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     const catchUp = () => findOther().then(loadHistory).then(clearNews);
     // A connection can look fine while the server can't pass messages on
     let lastNews = 0;
-    const missed = () => {
+    missed.current = () => {
       if (myId && Date.now() - lastNews > NEWS_COUNTS_MS) catchUp().catch(() => {});
     };
-    openChat.missed = missed;
     lookAgain.current = () => void (myId && findOther());
     // The gig may be cancelled, or someone else take over, while this chat is open
     const handleOrderUpdate = (data: any) => {
@@ -404,7 +405,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     return () => {
       closed = true;
       clearTimeout(retry);
-      if (openChat.missed === missed) openChat.missed = undefined;
+      missed.current = undefined;
       websocketService.off('order_accepted', handleOrderUpdate);
       websocketService.off('connect', handleConnect);
       appState.remove();

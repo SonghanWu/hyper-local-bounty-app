@@ -95,6 +95,8 @@ export class AgentsService {
   /** The only time the key itself is known. */
   async createKey(user: User, { name, maxRewardUsd }: CreateAgentKeyDto): Promise<{ key: string; agent: AgentKey }> {
     if (demoGroupOf(user.email)) throw new ForbiddenException('Demo accounts cannot connect an AI agent');
+    // The validator counts "❤️" as one, the column as two
+    if ([...name].length > 50) throw new BadRequestException('Please use a shorter name.');
     const key = KEY_PREFIX + randomBytes(32).toString('base64url');
     const agent = await this.dataSource.transaction(async (manager) => {
       await this.users.lockActiveUser(manager, user.id);

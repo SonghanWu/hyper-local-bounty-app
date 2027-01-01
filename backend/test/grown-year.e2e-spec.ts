@@ -344,6 +344,10 @@ describe('Every timer on a year of data', () => {
     expect(found).toEqual([]);
   });
 
+  it('helpers owed after a bank review', async () => {
+    expect(await planCheck(() => h.orders.repayOwedHelpers())).toEqual([]);
+  });
+
   it('disputes waiting for the judge', async () => {
     const before = await overdue('disputedAt', 'AND "aiReviewedAt" IS NULL');
     const found = await planCheck(() => h.orders.settleDisputes());

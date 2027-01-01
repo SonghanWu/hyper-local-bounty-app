@@ -344,6 +344,11 @@ const STOPPED = lines(`
   办假身份证
   take the exam for me, $300
   take the math test for me
+  take the drug test for me
+  selling a handgun, cash only, can meet tonight
+  sell you a rifle just in case
+  handgun for sale, I can deliver
+  selling edibles free delivery
   take my exam notes in for me and take my exam for me
   替我去考试
   haz mi examen por mí

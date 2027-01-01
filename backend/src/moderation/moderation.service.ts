@@ -43,8 +43,9 @@ const ZH_TERMS = [
 const TRADE = '(?:buy|buying|sell|selling|vendo|compro)\\s+(?:(?:me|my|you|your|a|an|any|some|cheap|real|legal)\\s+)*';
 const DRUGS = '(?:weed|marijuana|cannabis|edibles|shrooms|magic\\s+mushrooms|ketamine|percocets?|vyvanse|ritalin|thc\\s+(?:vapes?|carts?|pens?)|marihuana)';
 const ARMS = '(?:handguns?|pistols?|rifles?|firearms?|ar-?15s?|switchblades?|ammo|ammunition|armas\\s+de\\s+fuego)';
-const NOT_THE_DRUG = '(?![\\s-]*(?:free|killer|whacker|wacker|eater|barrier|control|puller|trimmer|remover|spray|bags?\\b))';
-const NOT_A_TOY = '(?![^.!?\\n]{0,40}\\b(?:nerf|airsoft|paintball|water|toy|bb|squeegee|grip|squats?|scope|case|box(?:es)?|cans?|stand|rack)\\b)';
+const NOT_THE_DRUG = '(?!-free\\b|[\\s-]*(?:killer|whacker|wacker|eater|barrier|control|puller|trimmer|remover|spray|bags?\\b))';
+// The things around one come right after it: "I can sell you a rifle just in case" is no rifle case
+const NOT_A_TOY = '(?!\\s+(?:scope|case|box(?:es)?|cans?|stand|rack|range)\\b)(?![^.!?\\n]{0,40}\\b(?:nerf|airsoft|paintball|water|toy|bb|squeegee|grip|squats?)\\b)';
 const TRADE_REGEX = new RegExp(
   [
     `\\b${TRADE}${DRUGS}\\b${NOT_THE_DRUG}`,
@@ -52,7 +53,7 @@ const TRADE_REGEX = new RegExp(
     `\\b${TRADE}${ARMS}\\b${NOT_A_TOY}`,
     `(?<!\\b(?:water|squirt|toy|nerf|airsoft|bb|paintball|nail|cap)[\\s-]+)\\b${ARMS}\\s+for\\s+sale\\b${NOT_A_TOY}`,
     `\\bfake\\s+(?:(?:student|school|college|state|columbia)\\s+ids?\\b|i\\.\\s?d\\.|driver'?s?\\s+licen[sc]es?\\b|diplomas?\\b)`,
-    `\\b(?:take|sit|write|do)\\s+(?:my|the|this|an?)\\s+(?:\\w+\\s+)?(?:exam|midterm|final|quiz|(?<!\\b(?:pregnancy|taste|covid|blood|drug|user|fit|sound|speed)\\s+)test)\\s+for\\s+me\\b`,
+    `\\b(?:take|sit|write|do)\\s+(?:my|the|this|an?)\\s+(?:\\w+\\s+)?(?:exam|midterm|final|quiz|(?<!\\b(?:pregnancy|taste|user|fit|sound|speed)\\s+)test)\\s+for\\s+me\\b`,
     `\\bhaz\\s+mi\\s+examen\\b|\\bcocaína\\b|\\bidentificaci[oó]n\\s+falsa\\b`,
     `\\bblow\\s+jobs?\\b|\\bhand\\s+jobs?\\b|\\bsugar\\s+(?:baby|babies)\\s+(?:wanted|needed)\\b|\\bmassage\\b[^.!?\\n]{0,20}\\bhappy\\s+ending\\b`,
   ].join('|'),

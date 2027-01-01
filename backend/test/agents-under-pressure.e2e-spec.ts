@@ -524,6 +524,12 @@ describe('MCP under pressure', () => {
     await client.close();
   });
 
+  it('a name of emoji that are two characters each is refused when it does not fit', async () => {
+    const owner = await h.user('Owner');
+    const add = (times: number) => h.http('POST', '/agent-keys', { as: owner, body: { name: '\u2764\uFE0F'.repeat(times) } });
+    expect([(await add(25)).status, (await add(26)).status]).toEqual([201, 400]);
+  });
+
   it('shows the newest 100 of a long chat', async () => {
     const { key, helper, id } = await taken();
     const order = await h.order(id);
