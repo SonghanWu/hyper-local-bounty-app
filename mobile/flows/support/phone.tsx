@@ -547,8 +547,11 @@ export class Phone {
     const find = () =>
       this.nodes().find((n) => n.props.accessibilityLabel === label && n.props.onChange);
     await this.until(() => !this.isCovered() && !!find(), `to switch ${label}`);
-    find()!.props.onChange({ nativeEvent: { value: !this.isOn(label) } });
+    const before = this.isOn(label);
+    find()!.props.onChange({ nativeEvent: { value: !before } });
     await this.settle();
+    // A busy machine needs longer to draw it. It may also have gone back, or away
+    for (let i = 0; i < 25 && find() && this.isOn(label) === before; i++) await this.settle();
   }
 
   /** Go somewhere else with the phone in your pocket. */
