@@ -31,6 +31,8 @@ async function wallet(phone: Phone, someLine: string) {
   await phone.goHome();
   await phone.tap('Wallet');
   await phone.sees(someLine);
+  // A long wallet is drawn as one scrolls
+  for (let y = 350; y <= 2_800; y += 350) await phone.scrollTo(y);
   const rows: Array<[string, number]> = [];
   let title = '';
   for (const line of phone.lines()) {
