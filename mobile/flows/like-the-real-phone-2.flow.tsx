@@ -1,6 +1,6 @@
 /**
  * More of what a real phone does, from the source of the libraries in
- * node_modules: notifications and the Android keyboard. See support/device.tsx.
+ * node_modules: notifications, links and the Android keyboard. See support/device.tsx.
  */
 import { phoneFor, type Phone } from './support';
 import { fillInGig, newcomer } from './support/people';
@@ -42,4 +42,17 @@ test('Android: the profile makes room for the keyboard', async () => {
   await restAWhile(ann);
 
   expect(await ann.openKeyboard()).toBe(true);
+});
+
+test('with no app to open a link, the app says so instead of doing nothing', async () => {
+  const ann = await newcomer(phoneFor('Ann'));
+  ann.device.noBrowser = true;
+
+  await ann.tap('Profile');
+  await ann.tap('Terms of Use');
+  await ann.answer('Could not open the link');
+
+  await ann.tap('Wallet');
+  await ann.tap('Set up payouts');
+  await ann.answer('Could not open payout setup');
 });

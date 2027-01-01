@@ -94,6 +94,14 @@ export class Phone {
         device.dialogs.push({ title: title ?? '', message, buttons });
       });
     jest.spyOn(Linking, 'openURL').mockImplementation(async (url) => {
+      // As IntentModule.kt and RCTLinkingManager.mm word it
+      if (device.noBrowser) {
+        throw new Error(
+          device.os === 'android'
+            ? `Could not open URL '${url}': No Activity found to handle Intent`
+            : `Unable to open URL: ${url}`,
+        );
+      }
       device.openedLinks.push(url);
       return true;
     });
@@ -176,7 +184,7 @@ export class Phone {
     const pushes = notificationService as any;
     clearTimeout(pushes.retry);
     clearTimeout(pushes.registerAgain);
-    Object.assign(pushes, { registered: false, expoPushToken: null, toForget: null, talking: Promise.resolve() });
+    Object.assign(pushes, { registered: false, question: undefined, expoPushToken: null, toForget: null, talking: Promise.resolve() });
     confirming.clear();
     device.watchers.clear();
     device.lastTap = null;
@@ -225,9 +233,13 @@ export class Phone {
     return made;
   }
 
-  /** Delete the app and install it again. An iPhone keeps the Keychain, and so the login. */
+  /**
+   * Delete the app and install it again. An iPhone keeps the Keychain, and so the
+   * login. Android removes expo-secure-store's file and key with the app.
+   */
   async reinstallApp() {
     await this.closeApp();
+    if (device.os === 'android') device.keychain.clear();
     await AsyncStorage.clear();
     await this.openApp();
   }

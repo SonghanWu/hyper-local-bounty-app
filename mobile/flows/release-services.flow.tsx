@@ -1,5 +1,5 @@
 /** Found reading everything new in services, utils and App.tsx in one piece, before a build. */
-import { Network, phoneFor } from './support';
+import { Network, phoneFor, ServerTrouble } from './support';
 import { chat, chatIsLive, emailFor, logIn, newcomer, openMyGig, somewhere } from './support/people';
 import { paidGig, setUpPayouts } from './support/seed';
 
@@ -43,4 +43,23 @@ test('closed while a message was on its way, opened after the login ended: the w
 
   await openChat();
   await ann.until(() => field() === 'Bring gloves', 'the words in the field');
+});
+
+test('a chat that could not open offers nobody to report or block', async () => {
+  const spot = somewhere();
+  const trouble = await ServerTrouble.start();
+  try {
+    const ann = await newcomer(phoneFor('Ann', trouble), spot);
+    const ben = await newcomer(phoneFor('Ben'), spot);
+    await setUpPayouts(ben);
+    const id = await paidGig(ann, 'Wash the car');
+    await ben.call('post', `/orders/${id}/accept`);
+    await openMyGig(ann, 'Wash the car');
+    trouble.on(/^GET \/chat\//, { status: 500 });
+    await ann.tap('Chat with Ben');
+    await ann.sees("Couldn't open this chat");
+    expect(ann.hasButton('Report or block')).toBe(false);
+  } finally {
+    trouble.stop();
+  }
 });

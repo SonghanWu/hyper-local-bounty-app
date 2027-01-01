@@ -119,7 +119,7 @@ touch areas and native crashes still need a look on a device.
 | `told-to-tap` | Every notification the server sends, tapped in every situation: the right page, nothing typed is lost, nobody else's things |
 | `taken-down` | The team removes a gig or suspends an account (scripts/moderate) while the app is open, in the background, offline, in the chat or paying |
 | `like-the-real-phone` | What the real libraries do and the stand-ins used to leave out: Android pausing the app for each permission request, its location dialog, a refused permission while the signal comes and goes, the link that ends a bank page |
-| `like-the-real-phone-2` | The same for notifications that are remembered and the Android keyboard |
+| `like-the-real-phone-2` | The same for notifications that are remembered, the Android keyboard, and a phone with no app to open a link |
 | `read-and-found` | What reading the app's code turned up: the 24 hours before a dispute is decided, location or notifications refused, a tap on the "far from this gig" notification, a chargeback for the requester |
 | `faraway-phones` | Other languages and number keyboards (Arabic digits, decimal commas), time zones and daylight saving, a clock set back, the equator, 0,0 and the 180° meridian, emoji names |
 | `fresh-eyes` | What a first-time requester, an everyday helper and two who disagree can tell from the screen: refunds, deadlines, who decided, what waits for them |
@@ -143,3 +143,4 @@ touch areas and native crashes still need a look on a device.
 | `asked-and-answered` | Yes to a question the gig has moved past, a code from an older mail or typed after the app was closed, a chat nobody can write in |
 | `release-review` | Remembered too long: a code mail that fails after "Send a new code" was refused, and a lost answer to a password change before a new code was asked for |
 | `release-services` | Closed while a chat message was on its way and opened after the login ended: the words are back in the field after logging in again |
+| `first-questions` | First start on a phone that has never asked: one question about notifications and one about location, "turned off" only after a no, asked once more at Android's next start, and Settings turned off later |

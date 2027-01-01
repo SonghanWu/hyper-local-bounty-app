@@ -44,6 +44,8 @@ const REGISTERED = 'push_token';
 /** The same after logging out, until the server has heard of it. */
 const LOGGED_OUT = 'push_token_logged_out';
 const RETRY_MS = 15000;
+/** They have been asked, whatever they said. */
+const ASKED = 'notifications_asked';
 
 class NotificationService {
   private expoPushToken: string | null = null;
@@ -56,12 +58,47 @@ class NotificationService {
   /** Logged out, for a phone that couldn't store LOGGED_OUT. */
   private toForget: string | null = null;
 
+  /** The one question of this run of the app. */
+  private question?: Promise<boolean>;
+  private isAsking = false;
+
   /** Whether this person has refused notifications. Not while they still have to be asked. */
   async isRefused(): Promise<boolean> {
-    return Notifications.getPermissionsAsync().then(
-      ({ status }) => status === 'denied',
-      () => false,
-    );
+    try {
+      const { status, canAskAgain } = await Notifications.getPermissionsAsync();
+      // Android says 'denied' before it has ever asked, too
+      if (status !== 'denied' || this.isAsking) return false;
+      return !canAskAgain || !!(await AsyncStorage.getItem(ASKED));
+    } catch {
+      return false;
+    }
+  }
+
+  /**
+   * Allowed, asking if need be. Logging in and Home both want to know, and Android
+   * would show a second question right after a refusal, which is its last one.
+   */
+  async askToAllow(): Promise<boolean> {
+    const isAllowed = (await Notifications.getPermissionsAsync()).status === 'granted';
+    if (!isAllowed) return (this.question ??= this.ask());
+    // Turned off in Settings later, it counts as refused
+    await AsyncStorage.setItem(ASKED, '1').catch(() => undefined);
+    return true;
+  }
+
+  private async ask(): Promise<boolean> {
+    this.isAsking = true;
+    try {
+      const { status } = await Notifications.requestPermissionsAsync();
+      await AsyncStorage.setItem(ASKED, '1').catch(() => undefined);
+      return status === 'granted';
+    } catch (error) {
+      // Never shown, so it can still be asked
+      this.question = undefined;
+      throw error;
+    } finally {
+      this.isAsking = false;
+    }
   }
 
   /**
@@ -152,18 +189,7 @@ class NotificationService {
     try {
       await ensureNotificationChannel();
 
-      // Check existing permissions
-      const { status: existingStatus } =
-        await Notifications.getPermissionsAsync();
-      let finalStatus = existingStatus;
-
-      // Request permission if not already granted
-      if (existingStatus !== 'granted') {
-        const { status } = await Notifications.requestPermissionsAsync();
-        finalStatus = status;
-      }
-
-      if (finalStatus !== 'granted') {
+      if (!(await this.askToAllow())) {
         console.log('Push notification permission denied');
         return null;
       }
@@ -229,7 +255,7 @@ class NotificationService {
     } catch (error: any) {
       console.error('Failed to save push token to backend:', error);
       if (login === currentLogin() && !(error.response?.status < 500)) {
-        this.registerAgain = setTimeout(() => this.registerIfAllowed(), RETRY_MS);
+        this.registerAgain = setTimeout(() => this.registerIfAllowed().catch(() => {}), RETRY_MS);
       }
     }
   }

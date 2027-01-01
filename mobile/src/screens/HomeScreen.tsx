@@ -131,6 +131,8 @@ export default function HomeScreen({ navigation }: Props) {
     // Neither for notifications, except when the phone still has to ask about
     // both: one question at a time
     const askingForNotifications = geofencingService.initialize();
+    // The app is active again before the answer is in, so look once it is
+    askingForNotifications.then(() => notificationService.isRefused()).then(setRefusesNotifications);
     if (!(await locationService.isAllowed())) await askingForNotifications;
     await Promise.all([connecting, locate()]);
     starting.current = false;

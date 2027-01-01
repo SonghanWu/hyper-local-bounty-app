@@ -35,8 +35,16 @@ export interface Dialog {
 /** The gig a notification is about, or all of its data. */
 export type Tapped = string | Record<string, unknown>;
 
+/** Where a permission stands when not allowed. 'once': refused once, and Android may ask again. */
+export type Asked = 'never' | 'once' | 'blocked';
+
 export interface DeviceState {
   os: 'ios' | 'android';
+  /** Unset: refused for good for notifications; for location a request just answers. */
+  notificationsAsked?: Asked;
+  locationAsked?: Asked;
+  /** Permission questions shown, in order. */
+  questions: string[];
   /** Android stops asking after a second refusal. */
   locationCanAskAgain: boolean;
   /** The phone's location switch. */
@@ -68,7 +76,7 @@ export interface DeviceState {
   /** 'redirect': pays on a web page that comes back to the app by its returnURL. */
   card: 'pay' | 'cancel' | 'decline' | 'wait' | 'redirect';
   /** Send the app to the background or back. Set by phone.tsx. */
-  appState: (state: 'background' | 'active') => void;
+  appState: (state: 'background' | 'inactive' | 'active') => void;
   /** A link that opens the app, as from a web page. Set by phone.tsx. */
   openedWith: (url: string) => void;
   /** Times the app asked Android for the location permission. */
@@ -78,6 +86,8 @@ export interface DeviceState {
   /** Android's alerts that haven't reported how they ended. */
   unreported: Dialog[];
   openedLinks: string[];
+  /** No app on the phone can open a link, e.g. the browser is switched off. */
+  noBrowser: boolean;
   /** Payment sheets shown so far. */
   sheetsShown: number;
   /** One of the app's own modals is on screen, or still sliding away. */
@@ -111,6 +121,7 @@ export interface DeviceState {
 jest.mock('./device-state', () => ({
   device: {
     os: 'ios',
+    questions: [],
     locationCanAskAgain: true,
     locationOn: true,
     watchers: new Set(),
@@ -132,6 +143,7 @@ jest.mock('./device-state', () => ({
     dialogs: [],
     unreported: [],
     openedLinks: [],
+    noBrowser: false,
     sheetsShown: 0,
     modalOnScreen: false,
     modalStuck: false,
@@ -179,6 +191,7 @@ jest.mock('@react-native-async-storage/async-storage', () => {
 
 jest.mock('expo-location', () => {
   const { device } = require('./device-state');
+  const { askPermission } = require('./permission');
   const position = () => ({ coords: { ...device.location, accuracy: device.accuracy }, timestamp: Date.now() });
   const tick = () => new Promise((resolve) => setTimeout(resolve, 10));
 
@@ -229,6 +242,14 @@ jest.mock('expo-location', () => {
     if (ms) await new Promise((resolve) => setTimeout(resolve, ms));
     return position();
   };
+  const locationPermission = () => {
+    const { locationAllowed: granted, locationAsked: asked } = device;
+    return {
+      status: granted ? 'granted' : asked === 'never' ? 'undetermined' : 'denied',
+      granted,
+      canAskAgain: granted || (asked ? asked !== 'blocked' : device.locationCanAskAgain),
+    };
+  };
   return {
     Accuracy: { Balanced: 3, High: 4 },
     requestForegroundPermissionsAsync: async () => {
@@ -236,21 +257,10 @@ jest.mock('expo-location', () => {
       // (PermissionsService.kt delegateRequestToActivity has no shortcut). The app is
       // paused and resumed, and hears the answer after 'active'
       // (ReactActivityDelegate.onResume). Capped, so a loop can't hang a test
-      if (device.os === 'android' && ++device.locationRequests <= 40) {
-        await tick();
-        device.appState('background');
-        await tick();
-        device.appState('active');
-      }
-      return {
-        status: device.locationAllowed ? 'granted' : 'denied',
-        granted: device.locationAllowed,
-        canAskAgain: device.locationAllowed || device.locationCanAskAgain,
-      };
+      if (device.os === 'ios' || ++device.locationRequests <= 40) await askPermission(device, 'location');
+      return locationPermission();
     },
-    getForegroundPermissionsAsync: async () => ({
-      status: device.locationAllowed ? 'granted' : 'denied',
-    }),
+    getForegroundPermissionsAsync: async () => locationPermission(),
     getCurrentPositionAsync: fix,
     hasServicesEnabledAsync: async () => device.locationOn,
     getLastKnownPositionAsync: async () =>
@@ -285,7 +295,18 @@ jest.mock('expo-device', () => {
 });
 jest.mock('expo-notifications', () => {
   const { device } = require('./device-state');
-  const permission = async () => ({ status: device.notificationsAllowed ? 'granted' : 'denied' });
+  const { askPermission } = require('./permission');
+  // Android 13+ reads 'denied' until allowed, also before anybody was asked
+  // (NotificationPermissionsModule.kt: notifications are not enabled then)
+  const permission = async () => {
+    const { notificationsAllowed: granted, notificationsAsked: asked = 'blocked' } = device;
+    const unasked = asked === 'never' && device.os === 'ios';
+    return {
+      status: granted ? 'granted' : unasked ? 'undetermined' : 'denied',
+      granted,
+      canAskAgain: granted || (device.os === 'ios' ? unasked : asked !== 'blocked'),
+    };
+  };
   let taps = 0;
   const tapOn = (what: string | object) => ({
     notification: { request: { identifier: `tap-${++taps}`, content: { data: typeof what === 'string' ? { orderId: what } : what } } },
@@ -296,7 +317,10 @@ jest.mock('expo-notifications', () => {
         (await handleNotification({ request: { content: { data } } })).shouldShowBanner;
     },
     getPermissionsAsync: permission,
-    requestPermissionsAsync: permission,
+    requestPermissionsAsync: async () => {
+      await askPermission(device, 'notifications');
+      return permission();
+    },
     getExpoPushTokenAsync: async () => {
       await device.pushTokenHeld;
       return { data: device.pushToken };

@@ -133,9 +133,10 @@ export class UsersService {
     await this.dataSource.transaction(async (manager) => {
       const users = manager.getRepository(User);
       await manager.query(`SELECT pg_advisory_xact_lock(hashtext('push-token'), hashtext($1))`, [expoPushToken]);
-      // Two people who swapped phones take each other's rows: always in the same order, or both wait forever
+      // Two people who swapped phones take each other's rows: always in the same order, or both wait forever.
+      // NO KEY, as here and below, lets a chat message or a block that only points at the user through
       await manager.query(
-        `SELECT id FROM users WHERE id = $1 OR "expoPushToken" = $2 ORDER BY id FOR UPDATE`,
+        `SELECT id FROM users WHERE id = $1 OR "expoPushToken" = $2 ORDER BY id FOR NO KEY UPDATE`,
         [userId, expoPushToken],
       );
       // A phone belongs to whoever signed in last; otherwise the previous
@@ -155,7 +156,8 @@ export class UsersService {
   async lockActiveUser(manager: EntityManager, userId: string): Promise<void> {
     const user = await manager.findOne(User, {
       where: { id: userId },
-      lock: { mode: 'pessimistic_write' },
+      // Deleting and suspending take FOR UPDATE, which this still keeps out
+      lock: { mode: 'for_no_key_update' },
     });
     if (!user || user.deletedAt || user.suspendedAt) {
       throw new UnauthorizedException();

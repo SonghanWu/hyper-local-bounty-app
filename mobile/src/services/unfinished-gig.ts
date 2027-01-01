@@ -10,6 +10,8 @@ export interface UnfinishedGig {
   startedAt: number;
   /** The server may have it, although its answer never came. */
   mayHaveArrived?: boolean;
+  /** Set when their login expired: only they get it back. */
+  owner?: string;
 }
 
 /** On the phone too, because the app can be closed before the answer comes. */
@@ -26,6 +28,11 @@ export const unfinishedGig = {
     } catch {
       return null;
     }
+  },
+
+  async keepFor(owner: string): Promise<void> {
+    const gig = await this.read();
+    if (gig) await this.keep({ ...gig, owner });
   },
 
   async forget(): Promise<void> {
