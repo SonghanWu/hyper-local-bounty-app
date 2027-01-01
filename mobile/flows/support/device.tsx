@@ -90,6 +90,8 @@ export interface DeviceState {
   noBrowser: boolean;
   /** Payment sheets shown so far. */
   sheetsShown: number;
+  /** Stripe's sheet has cookies of someone who used it. */
+  payerKnown: boolean;
   /** One of the app's own modals is on screen, or still sliding away. */
   modalOnScreen: boolean;
   /** iOS gave up on the app's modals; see the Modal mock below. */
@@ -97,6 +99,8 @@ export interface DeviceState {
   notificationsAllowed: boolean;
   /** Where pushes reach this phone. Null is a simulator, which gets none. */
   pushToken: string | null;
+  /** Google's or Apple's push service can't be reached. */
+  pushServiceDown: boolean;
   /** Expo hands the token out only once this resolves, as on a slow network. */
   pushTokenHeld: Promise<void> | null;
   /** The gig of the notification whose tap started the app. */
@@ -149,10 +153,12 @@ jest.mock('./device-state', () => ({
     openedLinks: [],
     noBrowser: false,
     sheetsShown: 0,
+    payerKnown: false,
     modalOnScreen: false,
     modalStuck: false,
     notificationsAllowed: true,
     pushToken: null,
+    pushServiceDown: false,
     pushTokenHeld: null,
     startedFrom: null,
     lastTap: null,
@@ -324,6 +330,14 @@ jest.mock('expo-notifications', () => {
   const tapOn = (what: string | object) => ({
     notification: { request: { identifier: `tap-${++taps}`, content: { data: typeof what === 'string' ? { orderId: what } : what } } },
   });
+  // The library keeps a failed answer and repeats it (getDevicePushTokenAsync.js)
+  let stuck = false;
+  const askGoogleOrApple = async () => {
+    if (device.pushServiceDown) throw new Error('SERVICE_NOT_AVAILABLE');
+    return 'device-token';
+  };
+  const { modules } = (globalThis as any).expo;
+  modules.ExpoPushTokenManager = { ...modules.ExpoPushTokenManager, getDevicePushTokenAsync: askGoogleOrApple };
   return {
     setNotificationHandler: ({ handleNotification }: any) => {
       device.showsNotification = async (data: object) =>
@@ -334,7 +348,13 @@ jest.mock('expo-notifications', () => {
       await askPermission(device, 'notifications');
       return permission();
     },
-    getExpoPushTokenAsync: async () => {
+    getExpoPushTokenAsync: async ({ devicePushToken }: { devicePushToken?: object } = {}) => {
+      if (!devicePushToken) {
+        if (stuck) throw new Error('SERVICE_NOT_AVAILABLE');
+        stuck = true;
+        await askGoogleOrApple();
+        stuck = false;
+      }
       await device.pushTokenHeld;
       return { data: device.pushToken };
     },
@@ -486,6 +506,10 @@ jest.mock('@stripe/stripe-react-native', () => {
     // iOS only; on Android the library always answers false (functions.ts)
     handleURLCallback: async (url: string) => device.os === 'ios' && comeBack(url),
     initStripe: async () => undefined,
+    resetPaymentSheetCustomer: async () => {
+      device.payerKnown = false;
+      return null;
+    },
     initPaymentSheet: async (options: { paymentIntentClientSecret: string; returnURL?: string }) => {
       returnURL = options.returnURL;
       clientSecret = options.paymentIntentClientSecret;
@@ -494,6 +518,7 @@ jest.mock('@stripe/stripe-react-native', () => {
     presentPaymentSheet: async () => {
       if (device.modalOnScreen && device.os === 'ios') device.modalStuck = true;
       device.sheetsShown += 1;
+      device.payerKnown = true;
       if (device.card === 'wait') {
         return new Promise((resolve) => {
           device.closeSheet = () => resolve({ error: { code: 'Canceled', message: 'Canceled' } });
@@ -501,7 +526,9 @@ jest.mock('@stripe/stripe-react-native', () => {
       }
       if (device.card === 'cancel') return { error: { code: 'Canceled', message: 'Canceled' } };
       if (device.card === 'decline') {
-        return { error: { code: 'Failed', message: 'Your card was declined.' } };
+        // Errors.swift and Errors.kt: both keep them apart, and only an iPhone's differ
+        const words = 'Your card was declined.';
+        return { error: { code: 'Failed', message: device.os === 'ios' ? 'card_declined: see the API docs' : words, localizedMessage: words } };
       }
       if (device.card === 'redirect' && device.os === 'ios') {
         // The library closes its web page once the app hands it the returnURL

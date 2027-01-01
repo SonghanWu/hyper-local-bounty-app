@@ -124,6 +124,22 @@ test('allowed, then taken away, then the phone changes hands: the old account is
 
 // ── Registering on a bad day ──────────────────────────────────────────
 
+test("the push service can't be reached at first: back in the app, or just waiting with it open, this phone is registered", async () => {
+  for (const comesBack of [true, false]) {
+    const nan = realPhone('Nan');
+    nan.device.pushServiceDown = true;
+    await newcomer(nan, nan.device.location);
+    await sleep(500);
+    expect(pushedTo(nan.device.pushToken!)).toEqual([]);
+    nan.device.pushServiceDown = false;
+    if (comesBack) {
+      await nan.goTo('background');
+      await nan.goTo('active');
+    } else await sleep(PAST_A_RETRY_MS);
+    await pushSettles(nan.device.pushToken!, ['Nan']);
+  }
+}, 90_000);
+
 test('registering meets a 502: coming back to the app registers, with no restart', async () => {
   const rosa = realPhone('Rosa', server);
   const token = rosa.device.pushToken!;

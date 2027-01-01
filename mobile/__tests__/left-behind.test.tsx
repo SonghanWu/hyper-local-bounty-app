@@ -21,6 +21,7 @@ jest.mock('@react-native-async-storage/async-storage', () =>
 jest.mock('expo-secure-store', () => ({ getItemAsync: jest.fn(async () => 't'), deleteItemAsync: jest.fn(), setItemAsync: jest.fn() }));
 jest.mock('expo-notifications', () => ({ setNotificationHandler: jest.fn() }));
 jest.mock('expo-location', () => ({}));
+jest.mock('@stripe/stripe-react-native', () => ({ resetPaymentSheetCustomer: jest.fn(async () => null) }));
 jest.mock('socket.io-client', () => ({ io: jest.fn() }));
 jest.mock('@expo/vector-icons/Ionicons', () => () => null);
 jest.mock('react-native-safe-area-context', () => ({ useSafeAreaInsets: () => ({ top: 0, bottom: 0 }) }));

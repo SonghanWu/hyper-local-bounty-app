@@ -495,7 +495,8 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
               {...props}
               wrapperStyle={{ left: styles.theirs, right: styles.mine }}
               textStyle={{ left: styles.theirText, right: styles.myText }}
-              messageTextProps={{ matchers: [URL_MATCHER] }}
+              // It would take "$150" and "1200 Main St" for phone numbers, and a tap would call them
+              messageTextProps={{ matchers: [URL_MATCHER], phone: false }}
               // Read as one, with who said it: the side it is on can't be heard
               touchableProps={{ accessibilityRole: 'text', accessibilityLabel: `${who}: ${text}, ${time}` }}
             />

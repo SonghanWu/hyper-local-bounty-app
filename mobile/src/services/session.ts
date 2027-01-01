@@ -10,6 +10,7 @@ import { unfinishedGig } from './unfinished-gig';
 import { unsentMessages } from './unsent-messages';
 import { loginChanged } from './login';
 import { me } from './me';
+import { forgetPayer } from './payments';
 import { interruptedEdits } from './interrupted-edits';
 
 const INSTALLED = 'installed';
@@ -41,6 +42,7 @@ export async function clearSession({ expired = false } = {}) {
     () => locationService.forgetShared(),
     () => (owner ? unfinishedGig.keepFor(owner) : unfinishedGig.forget()),
     () => unsentMessages.forget(),
+    () => forgetPayer(),
     // Last: closed before this, the next login can tell whose the rest was
     () => AsyncStorage.removeItem('user'),
   ];

@@ -118,6 +118,9 @@ test('writing after the helper dropped out is not passed off as sent', async () 
 test('a link followed by punctuation is only the link', async () => {
   const [ann, ben] = await neighbours('Ann', 'Ben');
   await talking(ann, ben, 'Order lunch');
+  // No phone numbers, which a tap would call
+  await chat(ann, 'I can pay $150, meet at 1200 Main St on 2027-01-02');
+  await ben.sees('I can pay $150, meet at 1200 Main St on 2027-01-02');
   await chat(ann, '菜单在 https://example.com/menu，看一下');
   await ben.sees(/看一下/);
   // The underlined piece is a line of its own, and is what a tap opens
