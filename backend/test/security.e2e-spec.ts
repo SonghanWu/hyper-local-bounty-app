@@ -1,5 +1,6 @@
 import { createHmac, randomUUID } from 'crypto';
 import { JwtService } from '@nestjs/jwt';
+import { RateLimitService } from '../src/redis/rate-limit.service';
 import { SafetyService } from '../src/safety/safety.service';
 import { User } from '../src/users/user.entity';
 import { Harness, HOUR } from './harness';
@@ -132,17 +133,23 @@ describe('Flooding', () => {
     for (let i = 0; i < times; i++) seen.push((await request(i)).status);
     return seen;
   };
+  /** Counted as those are, without making them. */
+  const signedUpFrom = async (ip: string, times: number) => {
+    for (let i = 0; i < times; i++) await h.get(RateLimitService).countRequest('register', `${ip}.${net}`, 120);
+  };
   /** Invalid sign-ups are refused before they are counted, so these cost a password hash each. */
   const newcomer = () => ({ email: `${randomUUID()}@test.com`, password: PASSWORD, name: 'Bot' });
 
-  it('one address can make 30 accounts in 15 minutes, others are not affected', async () => {
-    const seen = await statuses(32, () => from('1.1')('POST', '/auth/register', newcomer()));
-    expect(seen).toEqual([...Array(30).fill(201), 429, 429]);
+  it('one address, as of a campus, can make 120 accounts in 15 minutes, others are not affected', async () => {
+    await signedUpFrom('1.1', 118);
+    const seen = await statuses(4, () => from('1.1')('POST', '/auth/register', newcomer()));
+    expect(seen).toEqual([201, 201, 429, 429]);
     expect((await from('1.2')('POST', '/auth/register', newcomer())).status).toBe(201);
   });
 
   it('a made-up X-Forwarded-For does not help, because the load balancer adds the real one last', async () => {
-    const seen = await statuses(32, (i) => from(`9.${i}, 1.3`)('POST', '/auth/register', newcomer()));
+    await signedUpFrom('1.3', 119);
+    const seen = await statuses(3, (i) => from(`9.${i}, 1.3`)('POST', '/auth/register', newcomer()));
     expect(seen.slice(-2)).toEqual([429, 429]);
   });
 

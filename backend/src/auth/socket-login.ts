@@ -13,11 +13,15 @@ export async function admitSocket(
   usersService: UsersService,
   room: (userId: string) => string,
 ): Promise<void> {
-  const check = async () => {
+  /** False: this login is not valid, or not any more. Null: it can't be looked up now. */
+  const check = async (): Promise<boolean | null> => {
+    let payload: { sub: string; iat: number };
     try {
-      const token = client.handshake.auth?.token || client.handshake.headers?.authorization?.split(' ')[1];
-      if (!token) return false;
-      const payload = jwtService.verify(token);
+      payload = jwtService.verify(client.handshake.auth?.token || client.handshake.headers?.authorization?.split(' ')[1]);
+    } catch {
+      return false;
+    }
+    try {
       // The token outlives a deleted account or an old password
       const user = await usersService.findById(payload.sub);
       if (!user?.acceptsTokenFrom(payload.iat)) return false;
@@ -27,12 +31,16 @@ export async function admitSocket(
       return !!(await usersService.findById(user.id))?.acceptsTokenFrom(payload.iat);
     } catch (error) {
       console.error('Socket login failed:', error.message);
-      return false;
+      return null;
     }
   };
   const admitted = check();
   client.use(async (_, next) => {
     if (await admitted) next();
   });
-  if (!(await admitted)) client.disconnect();
+  const isIn = await admitted;
+  if (isIn === false) client.disconnect();
+  // As if the line broke: the phone comes back by itself, each after a pause of its own. Told
+  // that the server hung up, all of them would ask about their login, and make things worse
+  else if (isIn === null) client.conn.close();
 }

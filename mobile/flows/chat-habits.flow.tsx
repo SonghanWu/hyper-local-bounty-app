@@ -291,6 +291,13 @@ test('two long messages that come back together can be shortened and sent one by
     await ann.tap('send');
     expect((await ann.answer('Message not sent')).message).toContain('2000');
     await ann.until(() => both().length === 2001, 'to still have all of it');
+    // A whole book would make the server hang up, again on every try
+    await ann.type('Type a message', 'm'.repeat(1_200_000));
+    await ann.tap('send');
+    await ann.answer('Message not sent');
+    await ann.type('Type a message', '');
+    await chat(ann, 'In short: yes');
+    await ben.sees('In short: yes');
   } finally {
     network.stop();
   }

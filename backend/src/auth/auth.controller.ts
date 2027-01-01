@@ -67,7 +67,8 @@ export class AuthController {
 
   @Post('register')
   async register(@Req() req, @Body() registerDto: RegisterDto) {
-    await this.rateLimit.countRequest('register', clientIp(req), 30);
+    // A campus or a dormitory can have one address for everybody
+    await this.rateLimit.countRequest('register', clientIp(req), 120);
     return this.authService.register(registerDto, clientIp(req));
   }
 
