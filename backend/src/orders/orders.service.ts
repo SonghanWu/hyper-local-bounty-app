@@ -148,11 +148,12 @@ const PRACTICE = 'This is a practice gig, so no real money moves.';
 const speaksOfMoney = ({ payload }: OrderUpdate) => /\b(paid|pays?|payment|refund(ed|s)?|reward)\b/i.test(payload.message.replace(/".*"/s, ''));
 
 /** Said by the app's own questions as well (OrderDetailScreen). */
-function sayItIsPractice(update: OrderUpdate): void {
-  if (!speaksOfMoney(update) || update.payload.message.endsWith(PRACTICE)) return;
+function sayIfPractice(order: Order, update: OrderUpdate): OrderUpdate {
+  if (!order.isDemo || !speaksOfMoney(update) || update.payload.message.endsWith(PRACTICE)) return update;
   const add = (text: string) => `${text}${/[.!?]$/.test(text) ? '' : '.'} ${PRACTICE}`;
   update.payload.message = add(update.payload.message);
   if (update.push) update.push = add(update.push);
+  return update;
 }
 
 @Injectable()
@@ -968,7 +969,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         'The payment to your helper did not go through, so this gig is not completed yet. The reward is still held, and the PinGig team is told. Try again later.',
       );
     });
-    this.notifyOrderUpdate({
+    this.notifyOrderUpdate(sayIfPractice(order, {
       to: order.helperId,
       payload: {
         orderId: order.id,
@@ -976,7 +977,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         status: 'COMPLETED',
         message: `"${order.title}" was confirmed and you were paid.`,
       },
-    });
+    }));
     return order;
   }
 
@@ -2650,7 +2651,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     await manager.save(Order, order);
 
     if (!notifyUserId) return null;
-    return {
+    return sayIfPractice(order, {
       to: notifyUserId,
       payload: {
         orderId: order.id,
@@ -2658,7 +2659,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         status: 'CANCELLED',
         message: `"${order.title}" has been cancelled and the reward refunded`,
       },
-    };
+    });
   }
 
   /**
@@ -2666,15 +2667,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
    * Also emailed when silence has consequences, as push may be turned off.
    */
   private async notifyOrderUpdate(update: OrderUpdate | null): Promise<void> {
-    // All of it, or a server that stops could leave before the push has begun
-    if (update) await beforeLeaving(this.tellOfUpdate(update));
-  }
-
-  private async tellOfUpdate(update: OrderUpdate): Promise<void> {
-    if (speaksOfMoney(update)) {
-      const isDemo = await this.ordersRepository.existsBy({ id: update.payload.orderId, isDemo: true }).catch(() => false);
-      if (isDemo) sayItIsPractice(update);
-    }
+    if (!update) return;
     this.locationGateway.sendOrderAcceptedNotification(update.to, update.payload);
     const push = this.notificationsService
       .sendToUser(update.to, 'Gig update', update.push ?? update.payload.message, {
@@ -2682,15 +2675,14 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         orderId: update.payload.orderId,
       })
       .catch((error) => this.logger.error(`Order update push failed: ${error.message}`));
-    await Promise.all([push, update.mail && this.sendHeld(update.mail)]);
+    await beforeLeaving(Promise.all([push, update.mail && this.sendHeld(update.mail)]).then(() => undefined));
   }
 
   /** Call it after the last change to the gig: the state saved here drops the mail once it is old news. */
   private async holdUpdateMail(manager: EntityManager, update: OrderUpdate): Promise<void> {
     const { to: userId, payload: { orderId } } = update;
     const order = await manager.findOneByOrFail(Order, { id: orderId });
-    if (order.isDemo) sayItIsPractice(update);
-    const { message } = update.payload;
+    const { message } = sayIfPractice(order, update).payload;
     const state = this.stateFrom(order);
     update.mail = await this.holdMail(manager, { userId, orderId, state, message });
   }
