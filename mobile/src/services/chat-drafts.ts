@@ -1,3 +1,4 @@
+import { keptOnPhone } from './kept-on-phone';
 import { unsentMessages } from './unsent-messages';
 
 /**
@@ -26,8 +27,15 @@ export function onDraftReturned(key: string, listener: (text: string) => void): 
   };
 }
 
+/** What is in the field now. */
+export function keepText(key: string, text: string): void {
+  if (text) chatDrafts.set(key, text);
+  else chatDrafts.delete(key);
+  void onPhone.save();
+}
+
 function change(key: string, text: string): void {
-  chatDrafts.set(key, text);
+  keepText(key, text);
   listeners.get(key)?.forEach((listener) => listener(text));
 }
 
@@ -61,13 +69,40 @@ export function draftArrived(id: string): void {
   if (without !== lines) change(message.key, without.slice(1, -1));
 }
 
-/** Of someone whose login expired, out of reach until they are back. */
-let aside: {
-  owner: string;
+interface Drafts {
   drafts: [string, string][];
   people: [string, string][];
   sent: [string, { key: string; text: string }][];
-} | null = null;
+}
+
+/** Of someone whose login expired, out of reach until they are back. */
+let aside: ({ owner: string } & Drafts) | null = null;
+
+const onPhone = keptOnPhone<Drafts>('chat_drafts', () => {
+  if (chatDrafts.size) return { of: { drafts: [...chatDrafts], people: [...chattingWith], sent: [...unconfirmed] } };
+  if (!aside) return null;
+  const { owner, ...of } = aside;
+  return { of, owner };
+});
+
+function putBack({ drafts, people, sent }: Drafts): void {
+  people.forEach(([orderId, person]) => chattingWith.has(orderId) || chattingWith.set(orderId, person));
+  sent.forEach(([id, message]) => {
+    unconfirmed.set(id, message);
+    // In its field again, so not to be put there a second time
+    void unsentMessages.settled(id);
+  });
+  // Last, as this writes all of it to the phone. Written since, it is newer
+  drafts.forEach(([key, text]) => chatDrafts.has(key) || change(key, text));
+}
+
+/** From before the app was closed, if it was them. */
+export async function restoreDrafts(): Promise<void> {
+  const { drafts, people, sent } = (await onPhone.read()) ?? {};
+  const isText = (all: unknown) => Array.isArray(all) && all.every((each) => typeof each?.[0] === 'string' && typeof each[1] === 'string');
+  if (aside || !drafts || !people || !sent || !isText(drafts) || !isText(people) || !Array.isArray(sent)) return;
+  putBack({ drafts, people, sent: sent.filter((each) => typeof each?.[1]?.key === 'string' && typeof each[1].text === 'string') });
+}
 
 /** `sending`: messages with no answer yet, which may or may not be in the chat. */
 export function setDraftsAside(owner: string, sending: { orderId: string; id: string; text: string; to?: string }[] = []): void {
@@ -85,16 +120,12 @@ export function setDraftsAside(owner: string, sending: { orderId: string; id: st
 
 /** Someone has logged in: theirs again if they are the same person, gone for good if not. */
 export function takeDraftsBack(userId: string): void {
-  if (aside?.owner === userId) {
-    aside.drafts.forEach(([key, text]) => chatDrafts.set(key, text));
-    aside.people.forEach(([orderId, person]) => chattingWith.set(orderId, person));
-    aside.sent.forEach(([id, message]) => {
-      unconfirmed.set(id, message);
-      // In its field again, so not to be put there a second time
-      void unsentMessages.settled(id);
-    });
-  }
+  const before = aside;
+  // What is on the phone, if anything, is read later
+  if (!before) return;
   aside = null;
+  if (before.owner === userId) putBack(before);
+  else void onPhone.save();
 }
 
 export function dropDraftsAside(): void {
@@ -105,4 +136,14 @@ export function forgetDrafts(): void {
   chatDrafts.clear();
   chattingWith.clear();
   unconfirmed.clear();
+  void onPhone.save();
+}
+
+/** As when the app starts. */
+export function resetDrafts(): void {
+  aside = null;
+  chatDrafts.clear();
+  chattingWith.clear();
+  unconfirmed.clear();
+  onPhone.reset();
 }

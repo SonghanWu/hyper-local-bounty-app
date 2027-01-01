@@ -8,15 +8,18 @@ import { Faulty } from './support/faults';
 import {
   accept,
   chat,
+  chatIsLive,
   emailFor,
   fillInGig,
   finishPayoutSetup,
   logIn,
+  logOut,
   newcomer,
   openMyGig,
   openNearbyGig,
   PASSWORD,
   postGig,
+  signUp,
   somewhere,
 } from './support/people';
 import { paidGig, setUpPayouts } from './support/seed';
@@ -422,25 +425,196 @@ test('the server got the message but the phone never heard, then it was killed: 
   link.stop();
 });
 
+test.each(BOTH)('%s: words in the chat field when the phone closes the app twice are still there, and go out once', async (os) => {
+  const network = await Network.start();
+  const email = emailFor('Bo');
+  const spot = somewhere();
+  const ann = await newcomer(phoneFor('Ann'), spot);
+  let bo = await newcomer(phoneFor('Bo', network, os), spot, email);
+  const id = await takenGig(ann, bo, 'Deliver a cake');
+  const field = () => bo.elements().find((n) => n.props.placeholder === 'Type a message')?.props.value;
+  const openChat = async () => {
+    await openMyGig(bo, 'Deliver a cake', 'Helping');
+    await bo.tap('Chat with Ann');
+    await bo.until(() => field() !== undefined, 'the chat');
+  };
+  const killedAgain = async () => {
+    await bo.goTo('background');
+    bo = await killed(bo, os, network);
+    await bo.openApp();
+  };
+  await openChat();
+  await chatIsLive(bo);
+  await bo.type('Type a message', 'Which door is it, the one');
+  await killedAgain();
+  await bo.sees('Gigs near you');
+  await openChat();
+  await bo.until(() => field() === 'Which door is it, the one', 'what was typed');
+
+  // Not sent, back in the field, and closed again before they see to it
+  await chatIsLive(bo);
+  await bo.type('Type a message', 'Which door is it?');
+  network.cut();
+  await bo.tap('send');
+  await bo.answer('Message not sent');
+  expect(field()).toBe('Which door is it?');
+  await killedAgain();
+  await bo.sees('Gigs near you');
+  bo.putAway();
+  // And their login has ended by the next time
+  bo = await killed(bo, os, network);
+  bo.device.keychain.set('token', 'no-longer-good');
+  network.restore();
+  await bo.openApp();
+  await bo.sees('Log in');
+  bo.putAway();
+  await killedAgain();
+  await logIn(bo, email);
+  await openChat();
+  await bo.until(() => field() === 'Which door is it?', 'what was typed');
+  await bo.tap('send');
+  await bo.until(() => field() === '', 'an empty field');
+  const inChat = () => database('SELECT message FROM chat_messages WHERE "orderId" = $1', [id]).map(({ message }) => message).filter((message) => message !== 'Hello');
+  for (let i = 0; i < 50 && !inChat().length; i++) await bo.rest();
+
+  // Sent: nothing of it comes back
+  await killedAgain();
+  await bo.sees('Gigs near you');
+  await openChat();
+  await bo.sees('Which door is it?');
+  await awhile(bo, 1);
+  expect(field()).toBe('');
+  expect(inChat()).toEqual(['Which door is it?']);
+  network.stop();
+});
+
+test('a message that arrived without the phone knowing, then the app closed twice: in the chat once, and not in the field', async () => {
+  const link = await Network.start();
+  const spot = somewhere();
+  const ann = await newcomer(phoneFor('Ann'), spot);
+  let bo = await newcomer(phoneFor('Bo', link), spot);
+  const id = await takenGig(ann, bo, 'Lend a ladder');
+  const field = () => bo.elements().find((n) => n.props.placeholder === 'Type a message')?.props.value;
+  await openMyGig(bo, 'Lend a ladder', 'Helping');
+  await bo.tap('Chat with Ann');
+  await chatIsLive(bo);
+  link.swallows = 'down';
+  await chat(bo, 'Ladder is in the car');
+  // The phone waits 10 seconds for the answer
+  const since = Date.now();
+  while (Date.now() - since < 25000 && field() !== 'Ladder is in the car') await bo.rest();
+  expect(field()).toBe('Ladder is in the car');
+  bo = await killed(bo);
+  link.stop();
+  await reopen(bo);
+  await awhile(bo, 1);
+  bo = await killed(bo);
+  await reopen(bo);
+  await openMyGig(bo, 'Lend a ladder', 'Helping');
+  await bo.tap('Chat with Ann');
+  await bo.sees('Ladder is in the car');
+  await bo.until(() => field() === '', 'an empty field');
+  expect(database('SELECT 1 FROM chat_messages WHERE "orderId" = $1 AND message = $2', [id, 'Ladder is in the car'])).toHaveLength(1);
+});
+
 // ── Forms and accounts ──────────────────────────────────────────────
 
-test('Android: a half-filled gig and the app killed: nothing was posted, the form starts clean', async () => {
-  const os = 'android' as Os;
+test.each(BOTH)('%s: the phone closes the app over a half-written gig: nothing was posted, and the words are still there', async (os) => {
   const ann = await newcomer(phoneFor('Ann', server, os));
   await ann.tap('Post a gig');
-  await ann.type(TITLE_FIELD, 'Half a');
-  await ann.type('Reward in dollars', '30');
+  await ann.type(TITLE_FIELD, 'Carry my aunt\'s old piano');
+  await ann.type('Details (optional)', 'Third floor, no lift');
+  await ann.goTo('background');
   await ann.closeApp();
   await reopen(ann, 24);
   expect(await ann.myGigs()).toEqual([]);
   await ann.tap('Post a gig');
-  await ann.sees('Post a gig');
-  expect(ann.reads('Half a')).toBe(false);
-  await ann.type(TITLE_FIELD, 'A whole thought');
+  await ann.sees('Carry my aunt\'s old piano');
+  expect(ann.typedIn('Details (optional)')).toBe('Third floor, no lift');
   await ann.type('Reward in dollars', '30');
   await ann.tap('Continue to payment');
   await ann.answer('Gig posted');
-  expect((await ann.myGigs()).map((g) => g.title)).toEqual(['A whole thought']);
+  expect((await ann.myGigs()).map((g) => g.title)).toEqual(['Carry my aunt\'s old piano']);
+
+  // Posted, so the next one starts from nothing, also after another start
+  await ann.closeApp();
+  await reopen(ann, 1);
+  await ann.tap('Post a gig');
+  await ann.sees(/your current location/);
+  expect(ann.typedIn(TITLE_FIELD)).toBe('');
+});
+
+test('posting failed and the phone closed the app: the words are there if the gig is not, and gone if it is', async () => {
+  const network = await Network.start();
+  let ann = await newcomer(phoneFor('Ann', network));
+  const inTheForm = async () => {
+    await ann.tap('Post a gig');
+    await ann.sees(/your current location/);
+    return ann.typedIn(TITLE_FIELD);
+  };
+  await ann.tap('Post a gig');
+  await ann.type(TITLE_FIELD, 'Sweep the yard');
+  await ann.type('Reward in dollars', '20');
+  network.cut();
+  await ann.tap('Continue to payment');
+  await ann.answer('Could not post your gig');
+  ann = await killed(ann, 'ios', server);
+  network.stop();
+  await reopen(ann);
+  await awhile(ann, 1);
+  expect(await inTheForm()).toBe('Sweep the yard');
+  // This time it arrives, and the answer doesn't
+  await killedBeforeTheAnswer(ann, /^POST \/orders$/, () => ann.tap('Continue to payment'));
+  ann = await killed(ann);
+  await reopen(ann);
+  await awhile(ann, 1);
+  expect(await inTheForm()).toBe('');
+  expect(count(await ann.myGigs(), 'Sweep the yard')).toBe(1);
+});
+
+test('a half-written gig and the app closed: for whoever wrote it, not for the next person on the phone', async () => {
+  const email = emailFor('Ann');
+  const phone = await newcomer(phoneFor('Ann', server), undefined, email);
+  const write = async (title: string) => {
+    await phone.tap('Nearby');
+    await phone.tap('Post a gig');
+    await phone.type(TITLE_FIELD, title);
+    await phone.tap('Close');
+  };
+  const inTheForm = async () => {
+    await phone.tap('Nearby');
+    await phone.tap('Post a gig');
+    await phone.sees(/your current location/);
+    const title = phone.typedIn(TITLE_FIELD);
+    await phone.tap('Close');
+    return title;
+  };
+  // The login ends while the app is closed
+  await write('Find my ring');
+  await phone.closeApp();
+  phone.device.keychain.set('token', 'no-longer-good');
+  await phone.openApp();
+  await phone.sees('Log in');
+  phone.putAway();
+  await phone.closeApp();
+  await phone.openApp();
+  await logIn(phone, email);
+  expect(await inTheForm()).toBe('Find my ring');
+
+  // Logged out by themselves
+  await logOut(phone);
+  await logIn(phone, email);
+  expect(await inTheForm()).toBe('');
+
+  // Someone else logs in after it ended
+  await write('Find my ring');
+  await phone.closeApp();
+  phone.device.keychain.set('token', 'no-longer-good');
+  await phone.openApp();
+  await phone.sees('Log in');
+  phone.putAway();
+  await signUp(phone, emailFor('Bob'));
+  expect(await inTheForm()).toBe('');
 });
 
 async function fillInAccount(phone: Phone, email: string) {

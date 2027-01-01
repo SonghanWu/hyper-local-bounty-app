@@ -13,6 +13,7 @@ import {
   chattingWith,
   draftArrived,
   draftKey,
+  keepText,
   idToSendAgain,
   onDraftReturned,
   returnToDraft,
@@ -96,7 +97,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       // Written before it was known who is here
       const early = !person.current && chatDrafts.get(before);
       if (early) {
-        chatDrafts.delete(before);
+        keepText(before, '');
         returnToDraft(key, early);
       }
       person.current = id;
@@ -111,7 +112,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
     const first = appearing.current;
     appearing.current = false;
     if (first && !text) return;
-    chatDrafts.set(draftKey(orderId, person.current), text);
+    keepText(draftKey(orderId, person.current), text);
     setDraft(text);
   };
   const missed = useRef<() => void>(undefined);

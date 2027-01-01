@@ -11,6 +11,7 @@ import geofencingService from '../services/geofencing.service';
 import api from '../services/api';
 import { currentLogin } from '../services/login';
 import { isDemoAccount } from '../utils/demo';
+import { restoreDrafts } from '../services/chat-drafts';
 import { newGigWords } from '../services/interrupted-edits';
 import { unfinishedGig, UnfinishedGig } from '../services/unfinished-gig';
 import { getPaymentsConfig, payForOrder, PaymentsConfig, tellAboutStartedPayment } from '../services/payments';
@@ -106,6 +107,8 @@ export default function HomeScreen({ navigation }: Props) {
       followMine();
     };
     unfinishedGig.read().then((gig) => (posting.current ??= gig));
+    void newGigWords.restore();
+    void restoreDrafts();
     tellAboutStartedPayment();
     // The server may not have heard of it yet, or got a position from another phone
     const keepOff = async () => {

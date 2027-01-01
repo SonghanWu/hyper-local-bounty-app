@@ -1,3 +1,7 @@
+import api from './api';
+import { keptOnPhone } from './kept-on-phone';
+import { unfinishedGig } from './unfinished-gig';
+
 export interface TypedGig {
   title: string;
   description: string;
@@ -14,23 +18,63 @@ export const interruptedEdits = new Map<string, KeptEdit>();
 let words: TypedGig | null = null;
 let aside: { owner: string; words: TypedGig | null; edits: [string, KeptEdit][] } | null = null;
 
+const onPhone = keptOnPhone<TypedGig>('new_gig_words', () => {
+  if (words) return { of: words };
+  return aside?.words ? { of: aside.words, owner: aside.owner } : null;
+});
+
+/** Sent, but the app was closed before the answer: then it is under My gigs already. */
+async function hasArrived(title: string, description: string): Promise<boolean> {
+  try {
+    const gig = await unfinishedGig.read();
+    const sent = JSON.parse(gig?.content ?? '{}');
+    if (!gig || sent.title !== title.trim() || sent.description !== description.trim()) return false;
+    return !!(await api.get(`/orders/${gig.id}`)).data.order;
+  } catch {
+    // It never arrived, or nobody can say: posted again it keeps its id, so it is there once
+    return false;
+  }
+}
+
 export const newGigWords = {
   keep(typed: TypedGig): void {
     words = typed.title || typed.description || typed.reward ? typed : null;
+    void onPhone.save();
   },
   get: () => words,
+  /** As when the app starts. */
+  reset(): void {
+    words = aside = null;
+    onPhone.reset();
+  },
+  /** From before the app was closed, if it was them. */
+  async restore(mayAsk = true): Promise<void> {
+    const { title, description, reward } = (await onPhone.read()) ?? {};
+    if (typeof title !== 'string' || typeof description !== 'string' || typeof reward !== 'string') return;
+    if (words || aside) return;
+    const before = (words = { title, description, reward });
+    // Here at once, as they may open the form or be logged out while the server is asked
+    if (!mayAsk || !(await hasArrived(title, description)) || words !== before) return;
+    words = null;
+    void onPhone.save();
+  },
   /** `owner`: whose login expired. Without one they logged out, and nothing stays. */
   setAside(owner?: string | null): void {
     aside = owner ? { owner, words, edits: [...interruptedEdits] } : null;
     words = null;
+    void onPhone.save();
   },
   /** Someone has logged in: theirs again if they are the same person, gone for good if not. */
   takeBack(userId: string): void {
-    if (aside?.owner === userId) {
+    // What is on the phone, if anything, is read later
+    if (!aside) return;
+    const isBack = aside.owner === userId;
+    if (isBack) {
       words = aside.words;
       // A form that was open when the login expired has kept its changes since
       for (const [gigId, edit] of aside.edits) if (!interruptedEdits.has(gigId)) interruptedEdits.set(gigId, edit);
     }
     aside = null;
+    if (!isBack) void onPhone.save();
   },
 };
