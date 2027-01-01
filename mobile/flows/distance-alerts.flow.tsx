@@ -30,7 +30,9 @@ const TITLE = 'You are far from this gig';
 function warnings(phone: Phone) {
   const bodies = phone.device.notified.filter((n) => n.title === TITLE).map((n) => n.body);
   phone.device.notified.length = 0;
+  const read = phone.device.dialogs.filter((d) => d.title === TITLE);
   phone.device.dialogs.splice(0, Infinity, ...phone.device.dialogs.filter((d) => d.title !== TITLE));
+  for (const dialog of read) dialog.buttons[0]?.onPress?.();
   return bodies;
 }
 
@@ -207,4 +209,40 @@ test('notifications refused: the warning is still shown in the app, to the reque
   ann.device.notified.length = 0;
   await walk(ann, north(spot, 1500), 600);
   expect(warnings(ann)).toEqual([]);
+});
+
+test('a phone that lay unread: one warning, the newest on Android, and none once back or dropped out', async () => {
+  const { spot, ben } = await takenGig('Mow the lawn');
+  await share(ben);
+  const unread = () => ben.news().filter((d) => d.title === TITLE).map((d) => d.message!.split(' away')[0]);
+  await walk(ben, north(spot, 800), 360);
+  await walk(ben, north(spot, 900), 360);
+  expect(unread()).toEqual([ben.device.os === 'android' ? 'You are 900m' : 'You are 800m']);
+  await ben.answer(TITLE);
+  await walk(ben, north(spot, 950), 360);
+  expect(unread()).toEqual(['You are 950m']);
+});
+
+test('a warning still waiting behind another alert goes when they are back, or the gig is theirs no more', async () => {
+  const { spot, ben, ann } = await takenGig('Rake the leaves');
+  // Only Android has anything waiting
+  if (ben.device.os !== 'android') return;
+  await share(ben);
+  const waiting = () => ben.news().filter((d) => d.title === TITLE);
+  // A question left open in front
+  await ben.tap('Profile');
+  await ben.tap('Log out');
+  await ben.dialogSays('Log out?');
+  await walk(ben, north(spot, 800), 360);
+  expect(waiting()).toHaveLength(1);
+  await walk(ben, spot);
+  expect(waiting()).toHaveLength(0);
+
+  await walk(ben, north(spot, 900), 360);
+  expect(waiting()).toHaveLength(1);
+  const [{ id }] = await ann.myGigs();
+  await ben.call('post', `/orders/${id}/mark-done`);
+  await ann.call('post', `/orders/${id}/complete`);
+  for (let i = 0; i < 25; i++) await ben.rest();
+  expect(waiting()).toHaveLength(0);
 });

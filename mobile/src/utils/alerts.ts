@@ -6,13 +6,19 @@ import { Alert, AppState, Platform } from 'react-native';
 
 type Args = Parameters<typeof Alert.alert>;
 
-let show: typeof Alert.alert | undefined;
-let open: { args: Args } | null = null;
-let waiting: Args[] = [];
+/** What the alert is about, and whether it has to be read even when there is newer. */
+type About = { key?: string; lasting?: boolean };
+type Item = About & { args: Args };
 
-function display(args: Args) {
-  const [title, message, buttons, options] = args;
-  const shown = (open = { args });
+let show: typeof Alert.alert | undefined;
+let open: Item | null = null;
+let waiting: Item[] = [];
+/** iPhone: warnings not yet put away */
+const up = new Set<string>();
+
+function display(item: Item) {
+  const [title, message, buttons, options] = item.args;
+  const shown = (open = { ...item });
   const answered = (then?: () => unknown) => {
     // From a copy that was shown again since
     if (open !== shown) return;
@@ -46,29 +52,52 @@ export function alertsOneAtATime() {
   if (!show) {
     show = Alert.alert;
     Alert.alert = (...args: Args) => {
-      if (open) waiting.push(args);
-      else display(args);
+      if (open) waiting.push({ args });
+      else display({ args });
     };
   }
   // A new activity took the old one's dialog with it. News and people's words are
   // shown again; questions are not, as their buttons belong to screens that are gone
-  const news = ([, , buttons]: Args) => (buttons?.length ?? 0) < 2;
-  const kept = (open ? [open.args, ...waiting] : []).filter(news);
+  const news = ({ args: [, , buttons] }: Item) => (buttons?.length ?? 0) < 2;
+  const kept = (open ? [open, ...waiting] : []).filter(news);
   open = null;
   waiting = kept.slice(1);
   if (kept.length) display(kept[0]);
   // RN drops a dialog asked for while there is no activity, without a word. Showing
   // it again on return replaces any copy that is still there
-  const again = () => open && display(open.args);
+  const again = () => open && display(open);
   const listener = AppState.addEventListener('change', (state) => state === 'active' && again());
   return () => listener.remove();
 }
 
+/**
+ * News that a newer one with the same key makes old. An iPhone can't take an
+ * alert back, so there `single` keeps a second one from piling on the first.
+ */
+export function keyedAlert(title: string, message: string, { key, lasting, single }: About & { key: string; single?: boolean }) {
+  if (Platform.OS !== 'android' || !show) {
+    if (!single) return Alert.alert(title, message);
+    if (up.has(key)) return;
+    up.add(key);
+    return Alert.alert(title, message, [{ text: 'OK', onPress: () => up.delete(key) }]);
+  }
+  const item = { args: [title, message] as Args, key, lasting };
+  dropAlerts(key);
+  if (!open || (open.key === key && !open.lasting)) display(item);
+  else waiting.push(item);
+}
+
+/** What waits about this is not true any more. */
+export function dropAlerts(key: string) {
+  waiting = waiting.filter((item) => item.key !== key || item.lasting);
+}
+
 /** For tests: what is still to come. */
-export const alertsWaiting = () => waiting.map(([title, message]) => ({ title, message }));
+export const alertsWaiting = () => waiting.map(({ args: [title, message] }) => ({ title, message }));
 
 /** For tests, where a closed app keeps its memory. */
 export function forgetAlerts() {
   open = null;
   waiting = [];
+  up.clear();
 }

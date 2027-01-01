@@ -1,7 +1,7 @@
 import * as Notifications from 'expo-notifications';
-import { Alert } from 'react-native';
 import { ensureNotificationChannel } from './notification.service';
 import { distanceBetween } from '../utils/distance';
+import { dropAlerts, keyedAlert } from '../utils/alerts';
 
 export interface GeofenceSettings {
   enabled: boolean;
@@ -19,6 +19,8 @@ interface MonitoredOrder {
   /** Whether they have been there: until then they are still on their way */
   arrived: boolean;
 }
+
+const warningKey = (orderId: string) => `far:${orderId}`;
 
 class GeofencingService {
   private monitoredOrders: Map<string, MonitoredOrder> = new Map();
@@ -128,6 +130,8 @@ class GeofencingService {
 
     this.monitoredOrders.forEach((order, orderId) => {
       const distance = distanceBetween(currentLocation, order);
+      // Back again: a warning nobody has read yet is not true any more
+      if (distance <= order.maxDistance) dropAlerts(warningKey(orderId));
 
       // Surely outside: with only a rough location they may be standing right there
       if (order.arrived && distance - (currentLocation.accuracy ?? 0) > order.maxDistance) {
@@ -164,9 +168,10 @@ class GeofencingService {
 
     // Show in-app alert with cancel option
     if (this.settings.autoPromptCancel) {
-      Alert.alert(
+      keyedAlert(
         'You are far from this gig',
         `You are ${distanceText} away from "${orderTitle}". If you can't make it, open it from My gigs to cancel.`,
+        { key: warningKey(orderId), single: true },
       );
     }
   }
@@ -198,6 +203,7 @@ class GeofencingService {
     if (this.isOutdated(orderId, asOf)) return;
     if (this.monitoredOrders.has(orderId)) {
       this.monitoredOrders.delete(orderId);
+      dropAlerts(warningKey(orderId));
       console.log(`🛑 Stopped monitoring order ${orderId}`);
     }
   }
@@ -206,6 +212,7 @@ class GeofencingService {
    * Stop monitoring all orders
    */
   stopAllMonitoring() {
+    this.monitoredOrders.forEach((_, orderId) => dropAlerts(warningKey(orderId)));
     this.monitoredOrders.clear();
     this.heard.clear();
     this.here = null;

@@ -43,16 +43,14 @@ test('an open question survives news, also after leaving the app and coming back
   expect(ann.device.dialogs).toEqual([]);
 });
 
-test('two pieces of news in a row are both read, in the order they came', async () => {
+test('news about one gig that nobody read yet: only the newest is left', async () => {
   const { ann, ben, id } = await taken('Water the plants');
   await dropOut(ben, ann, id);
   await ben.call('post', `/orders/${id}/accept`);
   await ann.sees('In progress');
 
-  const first = (await ann.answer('Gig updated')).message;
-  const second = (await ann.answer('Gig updated')).message;
-  expect(first).not.toBe(second);
-  expect(second).toMatch(/accepted/i);
+  expect((await ann.answer('Gig updated')).message).toMatch(/accepted/i);
+  expect(ann.device.dialogs).toEqual([]);
 });
 
 test('the words of an unsent message survive news, and a restart of the screens', async () => {

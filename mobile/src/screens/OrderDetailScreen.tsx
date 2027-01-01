@@ -8,6 +8,7 @@ import { RootStackParamList } from '../navigation/types';
 import { me } from '../services/me';
 import api from '../services/api';
 import { isConfirming, payForOrder, promptPayoutSetup, getPaymentsConfig, PaymentsConfig } from '../services/payments';
+import { keyedAlert } from '../utils/alerts';
 import { openInMaps } from '../utils/links';
 import { handleEmailNotVerified } from '../utils/verifyEmail';
 import { followGig } from '../utils/followGig';
@@ -155,7 +156,10 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       if (data.orderId === orderId) {
         // Reload order detail when status changes
         loadOrderDetail();
-        Alert.alert('Gig updated', data.message);
+        // A step on the way is old once there is newer. Anything else is about money
+        const steps = ['ACCEPTED', 'PENDING', 'DONE', 'DISPUTED', 'CANCEL_REQUESTED', 'CANCEL_DECLINED'];
+        const lasting = !steps.includes(data.status);
+        keyedAlert('Gig updated', data.message, { key: `gig:${orderId}`, lasting });
       }
     };
 
