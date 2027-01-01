@@ -86,3 +86,45 @@ it('tells an agent which words came from an earlier helper', async () => {
   await chat.saveMessage(order.id, cat.id, 'Where is the key?');
   expect(await from()).toEqual(['earlier helper', 'helper']);
 });
+
+it("an agent's answer to one helper does not reach the next, until it has read the gig again", async () => {
+  const [ann, ben, cat] = await people();
+  const agents = h.get(AgentsService);
+  const { agent } = await agents.createKey(ann, { name: 'Robo' });
+  const order = await h.acceptedOrder(ann, ben);
+  await h.set(order.id, { agentKeyId: agent.id });
+  // Never read: there is nobody it could mix up
+  await agents.sendMessage(agent, order.id, 'Hello');
+  await h.get(ChatService).saveMessage(order.id, ben.id, 'What is the door code?');
+  await agents.getGig(agent, order.id);
+  await agents.sendMessage(agent, order.id, 'I will ask');
+
+  await h.orders.cancelOrder(order.id, ben.id);
+  await h.orders.acceptOrder(order.id, cat.id);
+  await expect(agents.sendMessage(agent, order.id, 'It is 4711')).rejects.toThrow('Someone else is the helper now');
+  // The list names nobody either, so it is not enough
+  await agents.listGigs(agent);
+  await expect(agents.sendMessage(agent, order.id, 'It is 4711')).rejects.toMatchObject({ status: 409 });
+  expect((await kept(order.id)).map((m) => m.message).join()).not.toContain('4711');
+
+  await agents.getGig(agent, order.id);
+  const { messages } = await agents.sendMessage(agent, order.id, 'Hi, thanks for taking over');
+  expect(messages.at(-1)!.text).toContain('thanks for taking over');
+});
+
+it('with Redis down an agent can still read and write', async () => {
+  const [ann, ben] = await people();
+  const agents = h.get(AgentsService);
+  const { agent } = await agents.createKey(ann, { name: 'Robo' });
+  const order = await h.acceptedOrder(ann, ben);
+  await h.set(order.id, { agentKeyId: agent.id });
+  const down = jest.spyOn((agents as any).redisService, 'getClient').mockImplementation(() => {
+    throw new Error('Redis is down');
+  });
+  try {
+    await agents.getGig(agent, order.id);
+    expect((await agents.sendMessage(agent, order.id, 'Hello')).messages).toHaveLength(1);
+  } finally {
+    down.mockRestore();
+  }
+});

@@ -141,7 +141,7 @@ export class McpController implements OnModuleDestroy {
         title: 'Write to the helper',
         description:
           `Send the helper a message while they work on a gig, e.g. to answer a question. It is marked as coming from an AI agent. ` +
-          `After ${MAX_UNANSWERED_MESSAGES} messages without a reply you have to wait for one.`,
+          `After ${MAX_UNANSWERED_MESSAGES} messages without a reply you have to wait for one. If someone else has taken over the gig, read it again first.`,
         inputSchema: gigId.extend({
           message: text(1, AGENT_MESSAGE_MAX),
           request_id: z.uuid().optional().describe('A UUID of your choice. Send the same one again when retrying, so it is written once.'),

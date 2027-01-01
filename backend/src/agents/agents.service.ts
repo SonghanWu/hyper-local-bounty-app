@@ -4,10 +4,12 @@ import { createHash, randomBytes } from 'crypto';
 import { DataSource, EntityManager, IsNull, MoreThan, Not, Repository } from 'typeorm';
 import { ChatGateway } from '../chat/chat.gateway';
 import { ChatService } from '../chat/chat.service';
+import { atMost } from '../common/at-most';
 import { Turnstile } from '../common/turnstile';
 import { Order, OrderPaymentStatus, OrderStatus } from '../orders/order.entity';
 import { OrdersService } from '../orders/orders.service';
 import { demoGroupOf } from '../orders/review-demo';
+import { RedisService } from '../redis/redis.service';
 import { User } from '../users/user.entity';
 import { UsersService } from '../users/users.service';
 import { AgentKey } from './agent-key.entity';
@@ -25,6 +27,10 @@ export const MAX_DRAFTS_PER_DAY = 10;
 export const MAX_UNANSWERED_MESSAGES = 3;
 const MAX_MESSAGES_SHOWN = 100;
 const MAX_GIGS_SHOWN = 50;
+
+/** Whom the agent was writing with when it last read a gig. */
+const readWithKey = (agentId: string, orderId: string) => `agent_read_with:${agentId}:${orderId}`;
+const READ_WITH_SECONDS = 30 * 24 * 60 * 60;
 
 const hash = (key: string) => createHash('sha256').update(key).digest('hex');
 
@@ -83,6 +89,7 @@ export class AgentsService {
     private readonly chat: ChatService,
     private readonly chatGateway: ChatGateway,
     private readonly users: UsersService,
+    private readonly redisService: RedisService,
   ) {}
 
   /** The only time the key itself is known. */
@@ -203,6 +210,7 @@ export class AgentsService {
   async getGig(agent: AgentKey, id: string) {
     const order = await this.findOwn(agent, id);
     const messages = await this.chat.getMessages(id, agent.userId);
+    if (order.helperId) await this.fromRedis((redis) => redis.set(readWithKey(agent.id, id), order.helperId, { EX: READ_WITH_SECONDS }));
     return {
       ...this.describe(order),
       messages: messages.slice(-MAX_MESSAGES_SHOWN).map(({ senderId, message, createdAt }) => ({
@@ -227,6 +235,11 @@ export class AgentsService {
     }
     if (order.status !== OrderStatus.ACCEPTED) {
       throw new BadRequestException('You can only write to the helper while they work on the gig.');
+    }
+    // An answer to one helper must not reach the next. The ids stay here, as the agent has no use for who they are
+    const readWith = await this.fromRedis((redis) => redis.get(readWithKey(agent.id, id)));
+    if (readWith && readWith !== order.helperId) {
+      throw new ConflictException('Someone else is the helper now. Read the gig again, then write to them.');
     }
     await this.sending.run(() => this.dataSource.transaction(async (manager) => {
       // One at a time, so that several at once can't get past the limit
@@ -254,9 +267,20 @@ export class AgentsService {
       }
       // Not locked: deleting the account would wait for the key while the message waits for the account
       await this.assertStillAlive(manager, agent);
-      await this.chatGateway.post(id, agent.userId, AGENT_PREFIX + message, messageId);
+      await this.chatGateway.post(id, agent.userId, AGENT_PREFIX + message, messageId, order.helperId);
     }));
     return this.getGig(agent, id);
+  }
+
+  /** Without Redis, agents read and write all the same. */
+  private async fromRedis<T>(ask: (redis: ReturnType<RedisService['getClient']>) => Promise<T>): Promise<T | undefined> {
+    let answer: T | undefined;
+    try {
+      await atMost(1000, ask(this.redisService.getClient()).then((a) => void (answer = a)), () => undefined);
+    } catch {
+      // As above
+    }
+    return answer;
   }
 
   async withdrawGig(agent: AgentKey, id: string) {
