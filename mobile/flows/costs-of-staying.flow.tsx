@@ -3,6 +3,7 @@
  * live connections, redraws, GPS and storage.
  */
 import { Network, phoneFor, type Phone } from './support';
+import { LATE_MS } from './support/phone';
 import { accept, chat, emailFor, logIn, logOut, newcomer, openMyGig, openNearbyGig, PASSWORD, somewhere } from './support/people';
 import { finishedGig, paidGig, setUpPayouts } from './support/seed';
 import { PIN } from './support/pin';
@@ -198,7 +199,7 @@ async function quiet(meter: Meter) {
   await until(() => [...meter.inFlight.values()].every((n) => n <= 0), 'for the answers');
   while (count !== meter.requests.length) {
     count = meter.requests.length;
-    await sleep(300);
+    await sleep(300 + 1.5 * LATE_MS);
   }
 }
 

@@ -30,13 +30,14 @@ function stripeIsSlow(phone: Phone) {
   const real = phone.device.onPaid;
   let secret = '';
   phone.device.onPaid = (s) => (secret = s);
-  return async () => {
+  const deliver = async () => {
     phone.device.onPaid = real;
     const gigs = await phone.myGigs();
     const gig = gigs.find((g) => secret.startsWith(g.paymentIntentId))!;
     const id = gig.paymentIntentId;
     await stripeEvent('payment_intent.succeeded', { id, latest_charge: `ch_${gig.id}`, metadata: { orderId: gig.id } });
   };
+  return Object.assign(deliver, { isPaid: () => !!secret });
 }
 
 async function walletRows(phone: Phone, expected: string[]) {
@@ -259,6 +260,7 @@ test('two cards declined, a bank check given up, the app killed after the next o
   const stripeSpeaks = stripeIsSlow(ann);
   ann.device.card = 'pay';
   await ann.tap('Pay $47.05 to publish');
+  await ann.until(() => stripeSpeaks.isPaid(), 'to have paid');
   await ann.closeApp();
   // Jest can't kill what the app had started: let it run out, and drop what it left
   await new Promise((resolve) => setTimeout(resolve, 7000));
