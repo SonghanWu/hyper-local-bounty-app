@@ -10,7 +10,7 @@
  * task with this command, like the migration task in deploy.yml.
  */
 import { isUUID } from 'class-validator';
-import { OrdersService } from '../orders/orders.service';
+import { OrdersService, settleCommand } from '../orders/orders.service';
 import { UsersService } from '../users/users.service';
 import { startForScript } from './start';
 
@@ -42,14 +42,21 @@ async function main() {
     } else if (action === 'delete-account') {
       await users.deleteAccount(user.id);
       console.log(`Account ${user.id} deleted`);
+      if (user.suspendedAt) console.log('It was suspended. Its address can sign up again from now on.');
     } else {
       await users.suspend(user.id);
       console.log(`Account ${user.id} suspended`);
       const { removed, reopened, failed, taken } = await orders.closeGigsOfSuspended(user.id);
       for (const id of removed) console.log(`Gig ${id}: cancelled`);
       for (const id of reopened) console.log(`Gig ${id}: open again, someone else can take it`);
-      for (const { id, title } of taken) {
-        console.log(`Gig ${id} ("${title}") is under way with someone else and goes on. To end it: remove-gig ${id}`);
+      for (const { id, title, doneAt, disputedAt, cancelDeclinedAt } of taken) {
+        console.log(
+          disputedAt || cancelDeclinedAt
+            ? `Gig ${id} ("${title}") has a dispute. To settle it: ${settleCommand(id)}`
+            : doneAt
+              ? `Gig ${id} ("${title}") is marked done, and its helper is paid 72 hours after that. To decide now: ${settleCommand(id)}`
+              : `Gig ${id} ("${title}") is under way with someone else and goes on. To end it: remove-gig ${id}`,
+        );
       }
       if (failed.length) throw new Error(`Not cancelled, run the same command again:\n${failed.join('\n')}`);
     }
