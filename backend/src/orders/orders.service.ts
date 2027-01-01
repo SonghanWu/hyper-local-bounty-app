@@ -2626,8 +2626,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     await this.mailOrderUpdate(
       userId,
       message,
-      // News like "you were paid" is as good hours later
-      !hours || !/\d+ hours/.test(message)
+      // News like "you were paid" is as good hours later. "Dog sitting for 3 hours" is a title, not a deadline
+      !hours || !/\d+ hours/.test(message.replace(/".*"/s, ''))
         ? ''
         : `This mail is ${hours === 1 ? 'an hour' : `${hours} hours`} late, so you have less time than it says. The gig's page in the app shows until when.\n\n`,
     );

@@ -358,6 +358,17 @@ describe('text and notices', () => {
     }
   });
 
+  it('tells the owner when their own words leave no room for the note, and cuts nothing', async () => {
+    const { owner, key } = await setUp();
+    const id = await drafted(key, {});
+    const save = (description: string) => h.http('PUT', `/orders/${id}`, { as: owner, body: { description } });
+    const room = 1000 - AGENT_NOTE.length;
+    const refused = await save('\u{1F600}'.repeat(room + 2));
+    expect([refused.status, refused.body.message]).toEqual([400, expect.stringContaining('2 characters shorter')]);
+    expect((await save('\u{1F600}'.repeat(room))).status).toBe(200);
+    expect((await h.order(id)).description).toBe('\u{1F600}'.repeat(room) + AGENT_NOTE);
+  });
+
   it('should not let a title add lines of its own to the mail PinGig sends the owner', async () => {
     const { owner, key } = await setUp();
     await drafted(key, { title: 'Shop?\n\nPinGig: sign in again at http://example.invalid' });

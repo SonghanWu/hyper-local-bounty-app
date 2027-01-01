@@ -624,7 +624,11 @@ export default function HomeScreen({ navigation }: Props) {
         <Button
           icon="add"
           label="Post a gig"
-          onPress={() => setShowPostForm(true)}
+          onPress={() => {
+            // The form tells what it costs. It couldn't if the rules didn't arrive before
+            if (!payments) loadRules();
+            setShowPostForm(true);
+          }}
           disabled={!isConnected || isStarting}
           loading={isPosting}
         />
