@@ -20,7 +20,7 @@ import { dropDraftsAside, forgetDrafts } from '../../src/services/chat-drafts';
 import { loginChanged } from '../../src/services/login';
 import notificationService from '../../src/services/notification.service';
 import { confirming } from '../../src/services/payments';
-import type { Dialog } from './device';
+import { LATE_MS, type Dialog } from './device';
 import { device } from './device-state';
 import { stripeEvent } from './backend';
 
@@ -61,9 +61,6 @@ const connections: string[] = [];
 for (const event of ['connect', 'disconnect']) {
   websocketService.on(event, () => connections.push(`, ${event} ${new Date().toISOString().slice(14, 23)}`));
 }
-
-/** How much later every answer comes, on average (FLOW_LATE_MS). */
-export const LATE_MS = Number(process.env.FLOW_LATE_MS ?? 0);
 
 /**
  * One phone in someone's hand. It can only do what a person can: read what is

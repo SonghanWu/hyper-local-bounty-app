@@ -17,6 +17,8 @@ for (const level of ['log', 'warn'] as const) console[level] = () => undefined;
 
 /** What nobody would see on a phone, but is a mistake in the app. Each test ends by looking here. */
 export const mistakes: string[] = [];
+/** How much later every answer comes, on average (FLOW_LATE_MS). */
+export const LATE_MS = Number(process.env.FLOW_LATE_MS ?? 0);
 console.error = (format: unknown, ...rest: unknown[]) => {
   // Only React writes its warnings this way: a missing key, a state set while drawing
   if (typeof format === 'string' && /%s|^Warning: /.test(format)) mistakes.push([format, ...rest].join(' ').slice(0, 600));

@@ -3,7 +3,7 @@
  * live connections, redraws, GPS and storage.
  */
 import { Network, phoneFor, type Phone } from './support';
-import { LATE_MS } from './support/phone';
+import { LATE_MS } from './support/device';
 import { accept, chat, emailFor, logIn, logOut, newcomer, openMyGig, openNearbyGig, PASSWORD, somewhere } from './support/people';
 import { finishedGig, paidGig, setUpPayouts } from './support/seed';
 import { PIN } from './support/pin';
