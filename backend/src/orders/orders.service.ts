@@ -96,7 +96,9 @@ const AI_DISPUTE_MIN_CONFIDENCE = numberSetting('AI_DISPUTE_MIN_CONFIDENCE', 0.8
 const paydayAfter = (month: string) =>
   new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1))
     .toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
-const settleCommand = (orderId: string) => `node dist/scripts/resolve-dispute.js ${orderId} refund|payout`;
+// One whole command per line: "refund|payout", pasted into a shell, would refund
+const settleCommand = (orderId: string) =>
+  ['refund', 'payout'].map((outcome) => `\nnode dist/scripts/resolve-dispute.js ${orderId} ${outcome}`).join('');
 
 /** AI_DISPUTES=bedrock settles disputes with Amazon Bedrock, =fake for tests, unset = by hand. */
 function makeDisputeJudge(): DisputeJudge | null {
