@@ -55,6 +55,9 @@ jobs:
           docker compose up -d
           timeout 90 sh -c 'until docker exec bounty-postgres pg_isready -h localhost -U bounty_user -d bounty_db; do sleep 2; done'
           timeout 30 sh -c 'until docker exec bounty-redis redis-cli ping; do sleep 1; done'
+          # Nothing here outlives the job. Thousands of emptied tables, each waiting for a slow disk, once took a query past its 8 seconds
+          docker exec bounty-postgres psql -U bounty_user -d bounty_db -c 'ALTER SYSTEM SET fsync = off' \
+            -c 'ALTER SYSTEM SET full_page_writes = off' -c 'ALTER SYSTEM SET synchronous_commit = off' -c 'SELECT pg_reload_conf()'
 
       - name: End-to-end tests (own database, fake Stripe)
         working-directory: backend
@@ -125,6 +128,9 @@ jobs:
           docker compose up -d
           timeout 90 sh -c 'until docker exec bounty-postgres pg_isready -h localhost -U bounty_user -d bounty_db; do sleep 2; done'
           timeout 30 sh -c 'until docker exec bounty-redis redis-cli ping; do sleep 1; done'
+          # Nothing here outlives the job. Thousands of emptied tables, each waiting for a slow disk, once took a query past its 8 seconds
+          docker exec bounty-postgres psql -U bounty_user -d bounty_db -c 'ALTER SYSTEM SET fsync = off' \
+            -c 'ALTER SYSTEM SET full_page_writes = off' -c 'ALTER SYSTEM SET synchronous_commit = off' -c 'SELECT pg_reload_conf()'
 
       - name: Click-through tests
         working-directory: mobile
