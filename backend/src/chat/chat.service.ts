@@ -203,9 +203,13 @@ export class ChatService {
     return null;
   }
 
-  /** Who may read this message: not a helper who took over after it was written. */
-  async getReaders({ orderId, createdAt }: ChatMessage): Promise<string[]> {
+  /**
+   * Who is shown this message live: not a helper who took over after it was written. Nobody, if
+   * one who has left sends it again: the chat would turn to them, away from who is here now.
+   */
+  async getReaders({ orderId, senderId, createdAt }: ChatMessage): Promise<string[]> {
     const order = await this.ordersRepository.findOneByOrFail({ id: orderId });
+    if (senderId !== order.requesterId && senderId !== order.helperId) return [];
     const isForHelper = order.helperId && order.acceptedAt && createdAt >= order.acceptedAt;
     return isForHelper ? [order.requesterId, order.helperId] : [order.requesterId];
   }
