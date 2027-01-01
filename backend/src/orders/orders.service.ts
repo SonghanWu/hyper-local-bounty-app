@@ -695,6 +695,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   async findOrderForViewer(orderId: string, viewerId: string): Promise<Order> {
     const order = await this.ordersRepository.findOne({ where: { id: orderId }, relations: ['requester', 'helper'] });
     if (!order) throw new NotFoundException(NOT_AVAILABLE);
+    const isInDispute = order.status === OrderStatus.ACCEPTED && (order.disputedAt || order.cancelDeclinedAt);
+    if (isInDispute && [order.requesterId, order.helperId].includes(viewerId)) {
+      // Decides where the app asks them to explain. Without saying why
+      Object.assign(order, { isChatClosed: await this.isChatClosed(order) });
+    }
     if (order.requesterId === viewerId) {
       const earlierHelpers = await this.findEarlierHelpers(order);
       if (order.helperId) await this.noteShownHelper(order.id, order.helperId);

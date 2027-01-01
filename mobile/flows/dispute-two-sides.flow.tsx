@@ -99,3 +99,37 @@ test('a helper who gives up during a dispute is told what it costs', async () =>
   const asked = await ben.answer('Cancel this gig?', 'Keep it');
   expect(asked.message).toMatch(/paid|refund/i);
 });
+
+test('a problem reported after one blocked the other: both are asked to email, not to use a chat that is shut', async () => {
+  const [ann, ben] = await neighbours('Ann', 'Ben');
+  await startGig(ann, ben, 'Oil the hinges');
+  await ben.tap('Mark as done');
+  await ben.answer('Work finished?', 'Mark as done');
+  await ann.answer('Gig updated');
+  // Would be refunded on Ann's words alone
+  await tellTheJudge(ann, 'refund');
+  await ann.tap('Report or block');
+  await ann.answer('Options', 'Block user');
+  await ann.answer('Block Ben?', 'Block');
+  await ann.answer('Blocked');
+  await ann.tap('Report a problem');
+  await ann.answer('Report a problem?', 'Report problem');
+  expect((await ben.answer('Gig updated')).message).toContain('Email team@pin-gig.com what happened within 24 hours');
+
+  for (const phone of [ann, ben]) {
+    await phone.sees(/Email team@pin-gig\.com what happened by /);
+    expect(phone.reads(/in the chat/)).toBe(false);
+  }
+  await ben.goBack();
+  await ben.tap('My gigs');
+  await ben.tap(/^Helping \(/);
+  await ben.sees('In dispute: explain what happened');
+
+  await ann.goBack();
+  await ann.tap('Profile');
+  await ann.tap(/^Unblock /);
+  await ann.answer('Unblock Ben?', 'Unblock');
+  await ann.doesNotSee('Blocked people');
+  await openMyGig(ann, 'Oil the hinges');
+  await ann.sees(/Explain what happened in the chat by /);
+});
