@@ -1483,6 +1483,13 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             mail = 'The chargeback was closed in our favor and the helper was paid again.';
             break;
           }
+          if (held && !open) {
+            tell(
+              order.requesterId,
+              'CANCELLED',
+              `Your bank finished its review of your payment for "${order.title}". The gig stays cancelled and PinGig will refund you. Questions: team@pin-gig.com.`,
+            );
+          }
           mail = open
             ? order.disputedAt || (order.cancelDeclinedAt && !order.doneAt)
               ? `The chargeback was closed in our favor, but the two still have a dispute that ${order.aiReviewedAt || !this.disputeJudge ? 'waits for you' : 'the automatic review looks at next'}. To settle it: ${settleCommand(order.id)}`

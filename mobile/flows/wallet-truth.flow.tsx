@@ -166,3 +166,36 @@ test('chargebacks opened, won and lost: the helper reads what was taken back and
   await ben.doesNotSee('Payment on hold');
   expect((await wallet(ann, 'Paid: Open case'))['Refunded: Lost while working']).toBe(1555);
 });
+
+test("the gig's own page says where the money is when a bank steps in after the work, or before anyone took the gig", async () => {
+  const [ann, ben] = await pair();
+  const lost = await finishedGig(ann, ben, 'Lost later', 20);
+  const won = await finishedGig(ann, ben, 'Won later', 30);
+  const early = await paidGig(ann, 'Too early', 15);
+  const reads = async (phone: Phone, title: string, tab: 'Posted' | 'Helping', says: string | RegExp, not: string | RegExp) => {
+    await phone.goHome();
+    await openMyGig(phone, title, tab);
+    await phone.sees(says);
+    await phone.doesNotSee(not);
+  };
+  const earns = /The helper receives/;
+
+  await reads(ben, 'Lost later', 'Helping', earns, 'Payment on hold');
+  for (const id of [lost, won, early]) await news(ann, id, 'charge.dispute.created', dispute(id));
+  await reads(ben, 'Lost later', 'Helping', 'Payment on hold', earns);
+  await reads(ann, 'Lost later', 'Posted', 'Your bank is reviewing this payment', 'You got money back');
+  await reads(ann, 'Too early', 'Posted', 'Payment on hold', /owes you/);
+
+  await news(ann, lost, 'charge.dispute.closed', { ...dispute(lost), status: 'lost' });
+  for (const id of [won, early]) await news(ann, id, 'charge.dispute.closed', { ...dispute(id), status: 'won' });
+  await reads(ben, 'Lost later', 'Helping', 'Your payment was taken back', 'Payment on hold');
+  await ben.sees(/The requester got the money back/);
+  await reads(ann, 'Lost later', 'Posted', /\$20\.00 of your payment was returned/, /bank is reviewing/);
+  await reads(ben, 'Won later', 'Helping', earns, /taken back|on hold/);
+  await reads(ann, 'Won later', 'Posted', 'Completed', /money back|reviewing/);
+  await reads(ann, 'Too early', 'Posted', 'PinGig still owes you a refund', 'Payment on hold');
+
+  await news(ann, early, 'charge.refunded', { refunded: true });
+  await reads(ann, 'Too early', 'Posted', 'Cancelled', /owes you/);
+  expect((await wallet(ann, 'Paid: Too early'))['Refunded: Too early']).toBe(1500);
+});

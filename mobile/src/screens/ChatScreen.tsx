@@ -197,12 +197,19 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
       );
     };
 
+    // An answer that took longer must not replace a newer one
+    let historyAsked = 0;
+    let historyShown = 0;
     const loadHistory = async () => {
+      const request = ++historyAsked;
       const response = await api.get(`/chat/${orderId}/messages`);
       if (!closed) {
         addMessages(response.data.messages);
         tellOfMissed(response.data.messages);
-        setClosedWhy(response.data.closed ?? null);
+        if (request > historyShown) {
+          historyShown = request;
+          setClosedWhy(response.data.closed ?? null);
+        }
       }
       return response.data.messages as Array<{ id: string }>;
     };
