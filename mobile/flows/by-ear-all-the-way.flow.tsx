@@ -64,7 +64,12 @@ test('choosing a distance on the map says how many gigs there are', async () => 
   await ann.sees(/^1 gig within/);
   announced.mockClear();
   await ann.tap('500 m');
-  await ann.until(() => said().includes('1 gig within 500 m'), 'the count to be announced');
+  // VoiceOver has to be told. TalkBack reads the live region by itself
+  const isRead = () =>
+    ann.device.os === 'ios'
+      ? said().includes('1 gig within 500 m')
+      : ann.elements().some((n) => n.props.accessibilityLiveRegion === 'polite' && textIn(n).includes('1 gig within 500 m'));
+  await ann.until(isRead, 'the count to be read out');
 });
 
 test('payouts becoming ready after Stripe is announced', async () => {
