@@ -37,8 +37,27 @@ const ZH_TERMS = [
 ];
 
 /** Everyday phrases that contain a blocked term: "a big hassle", "get documents", "spotless". */
-const HARMLESS =
-  /大麻烦|现代考|办证明|(?<=[a-z])k\s*粉|\b(?:en|du|le|un|de)\s+retard\b|大麻袋|大麻绳|天津大麻花|办证件|枪手队|\bspic[\s-]+(?:and|&|n)[\s-]+span\b|\bford\s+escorts?\b|\btake\s+my\s+test\s+(?:kit|sample|tube|strip|result)s?\b/gi;
+const HARMLESS_PHRASES = [
+  /大麻[烦袋绳花将雀]|办证明|(?<=[a-z])k\s*粉|办证件|枪手队/,
+  // The term starts inside another word: "disinfectant", "sick note", "test of time"
+  /(?<=[消病])毒品|(?<=[放请病休产事])假证明|现代考|古代考|时代考验|代考古|(?<=[支救])援交/,
+  /(?<=[颜肤气脸角景特])色情|(?<=[个弹次业定针时])性服务|(?<=[水胶喷钉焊])枪(?:手|支架)/,
+  // Nail gun staples, labour cost, wallet
+  /[买卖]枪钉|砍人工|洗钱[包币]/,
+  /\b(?:en|du|le|un|de)\s+retard\b/,
+  /\bspic[\s-]+(?:and|&|n)[\s-]+span\b|\bford\s+escorts?\b/,
+  /\btake\s+my\s+test\s+(?:kit|sample|tube|strip|result)s?\b/,
+  /\b(?:while|when|before|after|so)\s+i\s+(?:can\s+)?take\s+my\s+(?:test|exam)\b/,
+  // Taking a relative somewhere
+  /\bescort\s+(?:my|our)\s+(?:elderly\s+)?(?:mom|mum|dad|mother|father|grandma|grandpa|grandmother|grandfather|parents|son|daughter|kids?|child|children|aunt|uncle)\b/,
+  // A colour
+  /\bnude[\s-]+(?:colou?r(?:ed)?|shade|beige|heels|pumps|lipstick|tights|sandals|shoes|nail\s+polish)\b/,
+  // Tools, not weapons
+  /\b(?:glue|nail|staple|spray|paint|massage|heat|caulk(?:ing)?|grease|water|nerf|price|label|tape|soldering)[\s-]+gun\s+for\s+sale\b/,
+  /\bcounterfeit[\s-]+(?:bill\s+|money\s+)?(?:detector|detection)\b/,
+  /\bchinks?\s+in\s+(?:the|my|our|a)\s+(?:wall|fence|door|window|floor|curtain|brickwork)s?\b/,
+];
+const HARMLESS = new RegExp(HARMLESS_PHRASES.map((r) => r.source).join('|'), 'gi');
 
 /** Short for Enrique, and nobody insults others in their own name field. */
 const GIVEN_NAMES = /\bkike\b/gi;
