@@ -460,7 +460,7 @@ export class FakeStripeGateway implements PaymentGateway {
     const event = JSON.parse(rawBody.toString('utf8'));
     // They stand for something that happened at Stripe, so the answers given here must agree with them
     const at = event.created ?? Date.now() / 1000;
-    const { id, payment_intent, refunded, payouts_enabled, requirements, capabilities } = event.data?.object ?? {};
+    const { id, payment_intent, refunded, payouts_enabled, details_submitted, requirements, capabilities } = event.data?.object ?? {};
     if (event.type === 'charge.refunded' && refunded) this.hear(payment_intent, at, true);
     if (event.type === 'refund.failed') this.hear(payment_intent, at, false);
     if (event.type === 'account.application.deauthorized') this.goneAccounts.add(event.account);
@@ -470,7 +470,7 @@ export class FakeStripeGateway implements PaymentGateway {
         ...before,
         payoutsEnabled: !!payouts_enabled,
         // Details once given stay given
-        detailsSubmitted: !!(payouts_enabled || before?.detailsSubmitted || before?.payoutsEnabled),
+        detailsSubmitted: details_submitted ?? !!(payouts_enabled || before?.detailsSubmitted || before?.payoutsEnabled),
         requirementsDue: !!requirements?.currently_due?.length,
         transfersOff: !!capabilities?.transfers && capabilities.transfers !== 'active',
         review: reviewOf({ requirements, capabilities }),

@@ -272,8 +272,9 @@ export async function startPayoutOnboarding(): Promise<void> {
   }
 }
 
-/** Details are in, yet Stripe doesn't pay out: it is checking them, or has stopped. */
-export const isOnHold = (s: PayoutStatus) => s.connected && s.detailsSubmitted && !s.payoutsEnabled;
+/** Details are in, yet Stripe doesn't pay out: it is checking them, or has stopped. It can refuse someone before they have finished, too. */
+export const isOnHold = (s: PayoutStatus) =>
+  s.connected && !s.payoutsEnabled && (s.detailsSubmitted || s.review === 'refused');
 
 /** What that means for them. */
 export const holdWords = (s: PayoutStatus): [title: string, body: string] =>

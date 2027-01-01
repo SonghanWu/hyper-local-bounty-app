@@ -117,6 +117,24 @@ test('a phone clock 9 hours slow: a whole gig still works and reads sensibly', a
   expect(ben.lines().filter((line) => /NaN|Invalid|-\d+ (min|hour|day)/.test(line))).toEqual([]);
 });
 
+test('a chat left open past midnight does not keep calling yesterday "Today"', async () => {
+  const [ann, ben] = await neighbours('Ann', 'Ben');
+  await postGig(ann, 'Late talk');
+  await openNearbyGig(ben, 'Late talk');
+  await accept(ben);
+  await openMyGig(ann, 'Late talk');
+  await ann.tap('Chat with Ben');
+  await ben.tap('Chat with Ann');
+  await chat(ann, 'Good night');
+  await ben.sees('Today');
+
+  await ben.goTo('background');
+  phoneClock(24);
+  await ben.goTo('active');
+  await chat(ben, 'Good morning');
+  await ben.doesNotSee('Today');
+});
+
 test('the 72 hours run out while the requester is about to report a problem', async () => {
   const [ann, ben] = await neighbours('Ann', 'Ben');
   const id = await underway(ann, ben, 'Mow the lawn');
