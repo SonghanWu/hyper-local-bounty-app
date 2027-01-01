@@ -115,7 +115,7 @@ test('code late, wrong and expired, app killed half way, then a first gig up to 
   await ben.tap('Send a new code');
   await ben.answer('Could not resend');
   await enterCode(ben, wrong(await mailedCode(email)));
-  await ben.sees('Incorrect code');
+  await ben.sees('That code is wrong. Check that it is from the newest email.');
 
   // The next day
   aDayPasses(email);

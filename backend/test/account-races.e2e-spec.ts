@@ -22,6 +22,23 @@ describe('Accounts', () => {
     expect(results.map((r) => r.status).sort()).toEqual([201, 409]);
   });
 
+  it('the same sign-up sent again with corrections keeps those, but never takes a number of someone else', async () => {
+    const digits = String(stamp).slice(-7);
+    const form = { email: `again_${stamp}@example.org`, password: 'Passw0rdNew', name: 'Cara' };
+    const register = (changes: object) => h.http('POST', '/auth/register', { body: { ...form, ...changes } });
+    await register({ email: `other_${stamp}@example.org`, phone: `+1646${digits}` });
+    const first = await register({ name: 'Craa', phone: `+1212${digits}` });
+
+    const second = await register({ phone: `+1917${digits}` });
+    expect(second.body.user).toMatchObject({ id: first.body.user.id, name: 'Cara' });
+    expect((await login(`917${digits}`, form.password)).body.user.id).toBe(first.body.user.id);
+    expect((await login(`212${digits}`, form.password)).status).toBe(401);
+
+    expect((await register({ phone: `+1646${digits}` })).status).toBe(409);
+    expect((await register({ phone: `+1917${digits}`, password: 'N0tTheirsAtAll' })).status).toBe(409);
+    expect((await login(`917${digits}`, form.password)).status).toBe(201);
+  });
+
   it('one reset code sent twice at once sets one password', async () => {
     const email = `reset_${stamp}@example.org`;
     await signUp(email);

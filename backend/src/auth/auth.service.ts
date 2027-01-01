@@ -20,6 +20,12 @@ import { atMost } from '../common/at-most';
 /** How long a repeated sign-up counts as the same one */
 const SAME_SIGN_UP_MS = 15 * 60 * 1000;
 
+/** Two sign-ups at once both pass the checks; the index decides. */
+const takenMeanwhile = (error: any): never => {
+  if (error?.code === '23505') throw new ConflictException('Email or phone already registered');
+  throw error;
+};
+
 @Injectable()
 export class AuthService {
   constructor(
@@ -44,6 +50,11 @@ export class AuthService {
       if (await this.usersService.isEmailTaken(email)) {
         const earlier = await this.sameSignUp(email, password, ip);
         if (earlier) {
+          // With what they corrected on the form meanwhile
+          await this.assertPhoneIsFree(phone, earlier.id);
+          const corrected = { name, phone: phone || null };
+          await this.usersService.update(earlier.id, corrected).catch(takenMeanwhile);
+          Object.assign(earlier, corrected);
           return {
             user: this.publicUser(earlier),
             token: this.jwtService.sign(earlier.tokenPayload()),
@@ -55,11 +66,7 @@ export class AuthService {
       }
     }
 
-    if (phone) {
-      if ((await this.usersService.findAllByPhone(phoneForms(phone))).length) {
-        throw new ConflictException('Phone number already registered. Log in with it instead, or leave it out here.');
-      }
-    }
+    await this.assertPhoneIsFree(phone);
 
     // Hash password
     const hashedPassword = await bcrypt.hash(password, 10);
@@ -67,13 +74,7 @@ export class AuthService {
     // Create user
     const user = await this.usersService
       .create({ email, phone, password: hashedPassword, name })
-      .catch((error) => {
-        // Two sign-ups at once both pass the checks above; the index decides
-        if (error?.code === '23505') {
-          throw new ConflictException('Email or phone already registered');
-        }
-        throw error;
-      });
+      .catch(takenMeanwhile);
 
     // Send the verification code. The app gives up after 15 seconds, so slow mail goes on without it.
     let devCode: string | undefined;
@@ -94,6 +95,13 @@ export class AuthService {
       ...(devCode ? { devVerificationCode: devCode } : {}),
       ...(failed ? { codeSent: false } : {}),
     };
+  }
+
+  private async assertPhoneIsFree(phone?: string, except?: string): Promise<void> {
+    const owners = phone ? await this.usersService.findAllByPhone(phoneForms(phone)) : [];
+    if (owners.some(({ id }) => id !== except)) {
+      throw new ConflictException('Phone number already registered. Log in with it instead, or leave it out here.');
+    }
   }
 
   /** The account they made a moment ago, when the answer to that never reached their phone. */
