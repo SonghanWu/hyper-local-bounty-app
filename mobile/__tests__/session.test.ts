@@ -4,7 +4,9 @@ import { AxiosError } from 'axios';
 import api, { authApi, setSessionExpiredHandler } from '../src/services/api';
 import { clearSession, forgetPreviousInstall } from '../src/services/session';
 import geofencingService from '../src/services/geofencing.service';
-import { chatDrafts, draftKey, takeDraftsBack } from '../src/services/chat-drafts';
+import { chatDrafts, draftKey, dropDraftsAside, takeDraftsBack } from '../src/services/chat-drafts';
+import { interruptedEdits, newGigWords } from '../src/services/interrupted-edits';
+import { rememberMe } from '../src/services/me';
 import { unsentMessages } from '../src/services/unsent-messages';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
@@ -123,9 +125,71 @@ it('an expired login gives back what was never sent, to the same person only', a
 
   await clearSession();
   await leftOnThePhone();
+  await rememberMe({ id: 'eve' } as any);
   takeDraftsBack('eve');
   expect(chatDrafts.size).toBe(0);
   expect(await AsyncStorage.getItem('unsent_messages')).toBeNull();
+});
+
+it('an expired login gives back what was never sent also after the app was closed, once', async () => {
+  const left = async () => {
+    await AsyncStorage.setItem('user', '{"id":"ann"}');
+    await unsentMessages.keep({ id: 'm1', orderId: 'o1', to: 'bob', text: 'At the door' });
+    await clearSession({ expired: true });
+    dropDraftsAside(); // The app was closed: memory is gone
+  };
+  await left();
+  await rememberMe({ id: 'ann' } as any);
+  takeDraftsBack('ann');
+  expect(await unsentMessages.take('o1', () => false)).toEqual([expect.objectContaining({ id: 'm1', to: 'bob', text: 'At the door' })]);
+  expect(await unsentMessages.all()).toEqual([]);
+
+  await clearSession();
+  await left();
+  await rememberMe({ id: 'eve' } as any);
+  expect(await unsentMessages.all()).toEqual([]);
+
+  // Still open: it is in the field already
+  await clearSession();
+  await AsyncStorage.setItem('user', '{"id":"ann"}');
+  await unsentMessages.keep({ id: 'm1', orderId: 'o1', to: 'bob', text: 'At the door' });
+  await clearSession({ expired: true });
+  await rememberMe({ id: 'ann' } as any);
+  takeDraftsBack('ann');
+  expect(await unsentMessages.all()).toEqual([]);
+});
+
+it('changes to a gig that were not saved come back after an expired login, to the same person only', async () => {
+  for (const [who, kept] of [['ann', { reward: '30' }], ['eve', undefined]] as const) {
+    await AsyncStorage.setItem('user', '{"id":"ann"}');
+    interruptedEdits.set('g1', { reward: '30' });
+    await clearSession({ expired: true });
+    expect(interruptedEdits.size).toBe(0);
+    newGigWords.takeBack(who);
+    expect(interruptedEdits.get('g1')).toEqual(kept);
+    await clearSession();
+  }
+});
+
+it("the phone's clock set back three hours: they are still warned when they walk away again", async () => {
+  const warn = jest.spyOn(geofencingService as any, 'triggerWarning').mockImplementation(() => undefined);
+  const gig = { latitude: 40, longitude: -73 };
+  const away = { latitude: 40.1, longitude: -73 };
+  const clock = jest.spyOn(Date, 'now');
+  const fast = new Date().getTime() + 3 * 3_600_000;
+  clock.mockReturnValue(fast);
+  geofencingService.startMonitoring('o1', gig, 'Lawn');
+  geofencingService.checkLocation(gig);
+  geofencingService.checkLocation(away);
+  geofencingService.checkLocation(away);
+  expect(warn).toHaveBeenCalledTimes(1);
+  clock.mockReturnValue(fast - 3 * 3_600_000);
+  geofencingService.checkLocation(gig);
+  geofencingService.checkLocation(away);
+  expect(warn).toHaveBeenCalledTimes(2);
+  warn.mockRestore();
+  clock.mockRestore();
+  geofencingService.stopAllMonitoring();
 });
 
 it.each([true, false])("the next person does not find the last one's sign-in in Stripe's sheet (login expired: %s)", async (expired) => {

@@ -499,6 +499,8 @@ describe('One server dies between asking Stripe and saving, the other goes on', 
     );
     await sleep(20);
     mail.mockImplementation(real);
+    // Started again: what the dead process waited for holds no place in the new one
+    (a.orders as any).heldPlaces = new Turnstile(2);
     await b.orders.retryTeamMails();
     await b.orders.retryTeamMails();
     expect(allMails().filter((m) => m.to === 'team@example.com')).toHaveLength(1);

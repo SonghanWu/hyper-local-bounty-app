@@ -118,6 +118,21 @@ describe('Push and mail never answer', () => {
     expect(kept.map((m: any) => m.message).join()).toContain('Your bank returned your payout of $34.00');
   });
 
+  it('many reports, and news for the team about many gigs: everyone else can still use the app', async () => {
+    const gigs = [];
+    for (let i = 0; i < 12; i++) gigs.push(await h.acceptedOrder(ann, ben));
+    mailHangs();
+    for (let i = 0; i < 12; i++) {
+      const report = { reportedUserId: ben.id, reason: 'SPAM', details: `No. ${i}` };
+      waiting.push(post(ann, '/reports', report).catch(() => undefined));
+      const { id, paymentIntentId } = gigs[i];
+      waiting.push(h.webhook('charge.dispute.created', { id: `dp_${id}`, payment_intent: paymentIntentId }).catch(() => undefined));
+    }
+    for (let i = 0; i < 100 && !held.length; i++) await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 1000));
+    expect(await quick(h.http('GET', '/orders/nearby?latitude=40.8&longitude=-73.9', { as: await h.user('Cat') }))).toBe('ok');
+  });
+
   it('signing up finishes while the mail service hangs (the app gives up after 15 s)', async () => {
     mailHangs();
     const email = `slow_${ann.id.slice(0, 8)}@test.com`;
@@ -137,6 +152,29 @@ describe('Stripe never answers', () => {
     expect(
       await quick(h.http('GET', '/orders/nearby?latitude=40.8&longitude=-73.9', { as: someone })),
     ).toBe('ok');
+  });
+
+  it('a helper can still say no to cancelling while many payments wait', async () => {
+    const asked = await h.acceptedOrder(ann, ben);
+    await post(ann, `/orders/${asked.id}/cancel`);
+    const gigs = [];
+    for (let i = 0; i < 8; i++) gigs.push(await h.acceptedOrder(ann, ben));
+    const hanging = stripeHangs('createTransfer');
+    waiting.push(...gigs.map((gig) => post(ann, `/orders/${gig.id}/complete`).catch(() => undefined)));
+    for (let i = 0; i < 100 && hanging.mock.calls.length < 4; i++) await new Promise((r) => setTimeout(r, 50));
+    expect(await quick(post(ben, `/orders/${asked.id}/cancel-request/decline`))).toBe('ok');
+  });
+
+  it('news from the bank about many gigs at once leaves the app usable', async () => {
+    const gigs = [];
+    for (let i = 0; i < 12; i++) gigs.push(await h.completedOrder(ann, ben));
+    const slow = jest.spyOn(h.stripe, 'reverseTransfer').mockImplementation(hang);
+    undo.push(() => slow.mockRestore());
+    waiting.push(...gigs.map(({ id, paymentIntentId }) =>
+      h.webhook('charge.dispute.created', { id: `dp_${id}`, payment_intent: paymentIntentId }).catch(() => undefined)));
+    for (let i = 0; i < 100 && !slow.mock.calls.length; i++) await new Promise((r) => setTimeout(r, 50));
+    await new Promise((r) => setTimeout(r, 500));
+    expect(await quick(h.http('GET', '/orders/nearby?latitude=40.8&longitude=-73.9', { as: await h.user('Cat') }))).toBe('ok');
   });
 
   it('a newcomer whose payout setup is being checked doesn’t keep the gig from others', async () => {

@@ -499,6 +499,18 @@ describe('Safety reports', () => {
     expect(other.text).not.toContain('I know where you live.');
   });
 
+  it('the same report again brings the team what was written since, and nothing if nothing was', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    const about = { reportedUserId: ben.id, orderId: order.id };
+    await h.say(order, ben, 'You are late');
+    const [first] = await report(ann, about);
+    expect(await report(ann, about)).toHaveLength(1);
+    await h.say(order, ben, 'I know where you live');
+    const [second] = await report(ann, about);
+    expect(second.text).toContain('I know where you live');
+    expect(second).not.toBe(first);
+  });
+
   it('a report about a gig says who posted it', async () => {
     const order = await h.paidOrder(ann);
     const [mail] = await report(ben, { orderId: order.id });

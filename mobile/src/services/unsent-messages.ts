@@ -8,6 +8,8 @@ interface Unsent {
   text: string;
   /** Whom it was written to. Older versions of the app didn't keep this. */
   to?: string;
+  /** Set when their login expired: only they get it back. */
+  owner?: string;
 }
 
 /** What can be read of it: the stored text may be damaged or from another version of the app. */
@@ -49,5 +51,8 @@ export const unsentMessages = {
     return (await change((all) => all.filter((message) => !isLeft(message)))).filter(isLeft);
   },
   all: () => change((all) => all),
+  /** Their login expired. They may close the app before they log in again. */
+  keepFor: (owner: string, messages: Unsent[]) => change(() => messages.map((message) => ({ ...message, owner }))),
+  forgetOthers: (owner: string) => change((all) => all.filter((message) => !message.owner || message.owner === owner)),
   forget: () => change(() => []),
 };

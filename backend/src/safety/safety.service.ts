@@ -7,6 +7,7 @@ import {
 } from '@nestjs/common';
 import { InjectRepository } from '@nestjs/typeorm';
 import { DataSource, EntityManager, In, IsNull, MoreThan, MoreThanOrEqual, Repository } from 'typeorm';
+import { Turnstile } from '../common/turnstile';
 import { MailService } from '../mail/mail.service';
 import { Report } from './report.entity';
 import { UserBlock } from './user-block.entity';
@@ -29,6 +30,8 @@ const REPORTED_MESSAGES = 30;
 @Injectable()
 export class SafetyService {
   private readonly logger = new Logger(SafetyService.name);
+  /** Each holds a database connection while its mail goes out. What has to wait too long is left to the sweep. */
+  private readonly mailing = new Turnstile(1);
 
   constructor(
     @InjectRepository(Report)
@@ -61,6 +64,8 @@ export class SafetyService {
         messageId: dto.messageId ?? IsNull(),
         reason: dto.reason,
         details: dto.details ?? IsNull(),
+        // With something new in the chat, it is worth reading again
+        content: content ?? IsNull(),
         createdAt: MoreThan(new Date(Date.now() - SAME_REPORT_MS)),
       });
       if (same) return { report: same, isNew: false };
@@ -123,7 +128,7 @@ export class SafetyService {
 
   private async mailReport(id: string): Promise<void> {
     try {
-      await this.dataSource.transaction(async (manager) => {
+      await this.mailing.run(() => this.dataSource.transaction(async (manager) => {
         // Not one that is being mailed right now, by this server or another
         const report = await manager.findOne(Report, {
           where: { id, mailedAt: IsNull() },
@@ -154,7 +159,7 @@ export class SafetyService {
             `Message: ${report.messageId ?? '-'}\n\nDetails:\n${report.details ?? '-'}\n\nWhat was reported:\n${report.content ?? '-'}\n\n${act.join('\n')}`,
         );
         await manager.update(Report, id, { mailedAt: new Date() });
-      });
+      }));
     } catch (error) {
       this.logger.error(`Could not mail report ${id}: ${error.message}`);
     }

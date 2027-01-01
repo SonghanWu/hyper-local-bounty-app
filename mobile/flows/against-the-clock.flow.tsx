@@ -248,7 +248,7 @@ test('asking to cancel and marking it done cross each other, both ways round', a
   // Neither page is about the first gig any more
   expect(ann.device.dialogs).toEqual([]);
   expect(ben.device.dialogs).toEqual([]);
-  expect(mailsTo(annsEmail)).toBe(2); // "finished" and what silence then did with the money
+  expect(mailsTo(annsEmail)).toBe(3); // "finished", the refund Ben agreed to, and what silence then did with the money
   await wallet(ann, ['Paid: Hang a picture | −$20.00', 'Paid: Move a sofa | −$20.00', 'Refunded: Move a sofa | +$20.00']);
   await wallet(ben, ['Earned: Hang a picture | +$17.00']);
 });

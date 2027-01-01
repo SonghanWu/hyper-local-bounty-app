@@ -15,6 +15,14 @@ const GONE_AFTER_MS = 23 * 60 * 60 * 1000;
 const AT_ONCE = 300;
 const REDIS_WAIT_MS = 1000;
 
+/** Redis can take a command and never answer, and then no later run would start either. */
+async function answered<T>(command: Promise<T>): Promise<T> {
+  let answer: { value: T } | undefined;
+  await atMost(5 * REDIS_WAIT_MS, command.then((value) => void (answer = { value })));
+  if (!answer) throw new Error('Redis does not answer');
+  return answer.value;
+}
+
 /**
  * Expo's first answer only says that it took a push. Whether Apple or Google
  * took it too, or the app is gone from the phone, stands in a receipt later on.
@@ -48,11 +56,11 @@ export class PushReceiptsService {
 
   async read(expo: Expo, now = Date.now()): Promise<void> {
     const redis = this.redisService.getClient();
-    await redis.zRemRangeByScore(WAITING, 0, now - GONE_AFTER_MS);
+    await answered(redis.zRemRangeByScore(WAITING, 0, now - GONE_AFTER_MS));
     const faults = new Map<string, string>();
     try {
       for (let late = 0; ; ) {
-        const due = await redis.zRangeByScore(WAITING, 0, now - READY_AFTER_MS, { LIMIT: { offset: late, count: AT_ONCE } });
+        const due = await answered(redis.zRangeByScore(WAITING, 0, now - READY_AFTER_MS, { LIMIT: { offset: late, count: AT_ONCE } }));
         if (!due.length) return;
         const tokens = new Map(due.map((value) => value.split(' ') as [string, string]));
         // An error leaves them for the next run
@@ -68,7 +76,7 @@ export class PushReceiptsService {
         if (gone.length) await this.usersRepository.update({ expoPushToken: In(gone) }, { expoPushToken: null });
         // Expo leaves out what it has no receipt for yet: asked again next time
         const read = due.filter((value) => receipts[value.split(' ')[0]]);
-        if (read.length) await redis.zRem(WAITING, read);
+        if (read.length) await answered(redis.zRem(WAITING, read));
         late += due.length - read.length;
       }
     } finally {

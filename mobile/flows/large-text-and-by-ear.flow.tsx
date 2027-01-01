@@ -245,6 +245,10 @@ test.each([
     () => ann.elements().find((n) => (n.type as unknown) === 'Text' && /please check$/.test(textIn(n)))!,
   );
   expect(asked.props.numberOfLines).toBeUndefined();
+  for (const choice of ['Posted (1)', 'Helping (0)']) expect(standsStill(ann, choice)).toBe(small);
+  await ann.tap('Helping (0)');
+  await ann.tap('Posted (1)');
+  await ann.sees('Carry the piano');
   await openMyGig(ann, 'Carry the piano');
   await ann.sees('Is the work done?');
   const title = ann.elements().find((n) => (n.type as unknown) === 'Text' && n.props.accessibilityRole === 'header' && textIn(n) === 'Carry the piano')!;

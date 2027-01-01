@@ -8,6 +8,7 @@ import { Faulty } from './support/faults';
 import { accept, chat, emailFor, logIn, newcomer, openMyGig, openNearbyGig, somewhere } from './support/people';
 import { paidGig, setUpPayouts } from './support/seed';
 
+const jwt = require('../../backend/node_modules/jsonwebtoken');
 const PASSWORD = 'Sunny123day';
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Longer than the longest pause between two attempts to get the live connection back. */
@@ -262,6 +263,36 @@ test('the password is changed on another phone while this one is offline with a 
   expect(ben.reads('Is noon still fine?')).toBe(false);
   const said = ['Hello Ben', 'Hello Ann', 'Noon it is?', 'Yes, noon'];
   expect(bubbles(ben, said)).toEqual(said);
+});
+
+test('a message never left, the app was closed, the login expired, and the app was closed once more: it is still there', async () => {
+  const { ann, ben, email } = await talking('Water the plants', network);
+  network.cut();
+  await sleep(500);
+  await chat(ann, 'The key is under the mat');
+  const stored = async () => (await ann.device.storage.getItem('unsent_messages')) ?? '';
+  for (let i = 0; i < 50 && !(await stored()).includes('under the mat'); i++) await sleep(50);
+  await ann.closeApp();
+
+  const { iat, exp, ...claims } = jwt.decode(ann.device.keychain.get('token')) as Record<string, unknown>;
+  const longAgo = Math.floor(Date.now() / 1000) - 30 * 86400;
+  ann.device.keychain.set('token', jwt.sign({ ...claims, iat: longAgo, exp: longAgo + 7 * 86400 }, 'flow-secret'));
+  network.restore();
+  await ann.openApp();
+  await ann.sees('New to PinGig?');
+  // Off to look up the password
+  await ann.closeApp();
+  await ann.openApp();
+  await ann.sees('New to PinGig?');
+
+  await logIn(ann, email);
+  await openMyGig(ann, 'Water the plants');
+  await ann.tap('Chat with Ben');
+  await ann.until(() => ann.typedIn('Type a message') === 'The key is under the mat', 'to find the words again');
+  ann.putAway();
+  await ann.tap('send');
+  await ben.sees('The key is under the mat');
+  expect(await ann.device.storage.getItem('unsent_messages')).toBeNull();
 });
 
 // ── The gig page ──────────────────────────────────────────────────────

@@ -66,14 +66,6 @@ export class UsersService {
     await manager.update(User, userId, { returnedPayoutId: payoutId });
   }
 
-  knowsReturnedPayout(userId: string, payoutId: string): Promise<boolean> {
-    return this.usersRepository.existsBy({ id: userId, returnedPayoutId: payoutId });
-  }
-
-  async findByStripeAccount(stripeAccountId: string): Promise<User | null> {
-    return this.usersRepository.findOne({ where: { stripeAccountId } });
-  }
-
   async findById(id: string): Promise<User | null> {
     return this.usersRepository.findOne({ where: { id } });
   }

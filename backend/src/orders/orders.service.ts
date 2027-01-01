@@ -159,8 +159,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /** Settles disputes automatically when configured (see makeDisputeJudge). */
   disputeJudge: DisputeJudge | null = makeDisputeJudge();
 
-  /** Each holds a database connection while its mail goes out. */
-  private readonly heldPlaces = new Turnstile(3);
+  /** Each holds a database connection while its mail goes out. With those of money, agents and reports, fewer than there are. */
+  private readonly heldPlaces = new Turnstile(2);
 
   constructor(
     @InjectRepository(Order)
@@ -1712,7 +1712,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
       await manager.save(Order, order);
     };
-    await surely(this.dataSource, async (manager) => {
+    // Stripe is asked meanwhile
+    await this.moneySurely(async (manager) => {
       await apply(manager);
       // Also where apply returned early after it had something to tell
       for (const update of updates) await this.holdUpdateMail(manager, update);
@@ -1778,6 +1779,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
   /** A repeated Stripe event changes nothing, so news that could not be mailed waits for the sweep. */
   private async sendUnsentTeamMail(id: string): Promise<void> {
+    await this.heldPlaces
+      .run(() => this.mailTeamAbout(id))
+      .catch((error) => this.logger.error(`News for the team about order ${id} is left to the sweep: ${error.message}`));
+  }
+
+  private async mailTeamAbout(id: string): Promise<void> {
     // Two servers must not both send it, but the gig itself stays usable: mail can be slow
     await this.dataSource.transaction(async (manager) => {
       const [{ mine }] = await manager.query(`SELECT pg_try_advisory_xact_lock(hashtext('team-mail'), hashtext($1)) AS mine`, [id]);
@@ -1822,8 +1829,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     const news = await this.dataSource.transaction(async (manager) => {
       // The same event can reach two servers at once
       await manager.query(`SELECT pg_advisory_xact_lock(hashtext('payout-returned'), hashtext($1))`, [payout.id]);
-      const helper = await this.usersService.findByStripeAccount(stripeAccountId);
-      if (!helper || (await this.usersService.knowsReturnedPayout(helper.id, payout.id))) return null;
+      // On this same connection: many at once would otherwise each wait for a second one
+      const helper = await manager.findOneBy(User, { stripeAccountId });
+      if (!helper || (await manager.existsBy(User, { id: helper.id, returnedPayoutId: payout.id }))) return null;
       this.logger.warn(`PAYOUT_RETURNED helper=${helper.id} cents=${payout.amount}`);
       const amount = `$${(payout.amount / 100).toFixed(2)}`;
       const next = paydayAfter(new Date().toISOString().slice(0, 7));
@@ -2221,8 +2229,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         // Nobody has accepted, the helper ran out of time, or the helper backs out
         // of a cancellation or dispute (which gives the requester what they asked)
         notify = await this.refundAndCancel(manager, order, isRequester ? order.helperId : order.requesterId, { onlyUnpaid });
-        // The helper let the 48 hours pass, so they may not see a push either
-        if (isRequester && notify) await this.holdUpdateMail(manager, notify);
+        // A helper who let the 48 hours pass may not see a push either, and money back is worth a mail
+        if (notify) await this.holdUpdateMail(manager, notify);
         if (onlyUnpaid) {
           notify = {
             to: order.requesterId,
@@ -2248,6 +2256,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             message: `Your helper withdrew from "${order.title}", so it was cancelled. Your bank is reviewing the payment and decides about the refund.`,
           },
         };
+        await this.holdUpdateMail(manager, notify);
       } else {
         // Helper cancel: return to PENDING (escrow stays held)
         if (order.status === OrderStatus.PENDING) {
@@ -2309,7 +2318,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   /** The helper's answer to a pending cancellation request. */
   async answerCancelRequest(orderId: string, helperId: string, answer: CancelAnswer): Promise<Order> {
     let notify: OrderUpdate | null = null;
-    await this.moneySurely(async (manager) => {
+    const save = async (manager: EntityManager) => {
       const order = await this.lockOrder(manager, orderId);
       if (order.helperId !== helperId) {
         throw new BadRequestException('Only the helper can answer a cancellation request');
@@ -2323,6 +2332,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }
       if (answer === CancelAnswer.APPROVE) {
         notify = await this.refundAndCancel(manager, order, order.requesterId);
+        await this.holdUpdateMail(manager, notify);
         return;
       }
       // The 48 hours stand still while the bank decides
@@ -2346,7 +2356,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         },
       };
       await this.holdUpdateMail(manager, notify);
-    });
+    };
+    // A no moves no money, so it need not wait behind those that wait for Stripe
+    await (answer === CancelAnswer.APPROVE ? this.moneySurely(save) : surely(this.dataSource, save));
     this.notifyOrderUpdate(notify);
     return this.findOrderById(orderId);
   }
@@ -2669,7 +2681,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     // One address that is always refused must not hold up the others, but if mail is down they all fail
     let isFromTheStart = !this.lastMailTried;
     for (let failures = 0; failures < 3 && !this.isStopping; ) {
-      const next = await this.sendNextUnsentMail({ id: MoreThan(this.lastMailTried) });
+      const next = await this.heldPlaces.run(() => this.sendNextUnsentMail({ id: MoreThan(this.lastMailTried) })).catch((error) => {
+        this.logger.error(`Could not send kept mail: ${error.message}`);
+        return null;
+      });
       this.lastMailTried = next?.id ?? 0;
       if (!next && isFromTheStart) return;
       isFromTheStart ||= !next;

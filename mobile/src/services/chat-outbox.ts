@@ -100,7 +100,8 @@ export class ChatOutbox {
           const place = this.waiting.indexOf(message);
           if (place >= 0) this.waiting.splice(place, 1);
           watchers.get(this.key)?.();
-          unsentMessages.settled(message.id);
+          // After their login expired it stays for when they are back
+          if (this.key === keyOf(this.orderId)) unsentMessages.settled(message.id);
           resolve(result);
         },
       };
