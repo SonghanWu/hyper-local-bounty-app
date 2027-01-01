@@ -40,6 +40,18 @@ it('does not connect without a login', async () => {
   expect(io).not.toHaveBeenCalled();
 });
 
+it('a first attempt still under way ends when another one or a log out takes its place', async () => {
+  const first = await connect();
+  const second = await connect();
+  expect(await first.result).toBe(false);
+  second.socket.up();
+  expect(await second.result).toBe(true);
+
+  const third = await connect();
+  websocketService.disconnect();
+  expect(await third.result).toBe(false);
+});
+
 it('connects although the login could not be read at first', async () => {
   token.mockRejectedValueOnce(new Error('User interaction is not allowed'));
   websocketService.connect();

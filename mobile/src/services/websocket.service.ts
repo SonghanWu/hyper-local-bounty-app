@@ -44,6 +44,7 @@ class WebSocketService {
   private readonly listeners = new Map<string, Set<Listener>>();
   private appState: NativeEventSubscription | null = null;
   private leftAt: number | null = null;
+  private giveUp: (() => void) | null = null;
   private readonly alongside = new Set<Socket>();
 
   /** Another socket that has to come back with the app. Socket.IO often gives it a connection of its own. */
@@ -108,8 +109,9 @@ class WebSocketService {
           console.error('❌ WebSocket connection error:', error.message);
           resolve(false);
         });
-        // Logged out or reconnected by hand in the meantime
         socket.on('disconnect', () => resolve(false));
+        // Logged out or reconnected by hand before it was ever up: the socket says nothing
+        this.giveUp = () => resolve(false);
       });
     } catch (error) {
       console.error('❌ Failed to connect WebSocket:', error);
@@ -174,6 +176,8 @@ class WebSocketService {
     this.leftAt = null;
     this.socket?.disconnect();
     this.socket = null;
+    this.giveUp?.();
+    this.giveUp = null;
   }
 
   /**
