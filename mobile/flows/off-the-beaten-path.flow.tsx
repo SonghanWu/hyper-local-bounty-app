@@ -27,6 +27,18 @@ test('My gigs without signal: "Try again" brings them, and an empty list leads t
   await ann.tap('Try again');
   await ann.sees('Carry a sofa');
 
+  // Later the list stays, also after a look at the empty tab
+  network.cut();
+  await ann.pullToRefresh();
+  await ann.sees("Couldn't refresh. This may be out of date.");
+  await ann.tap('Helping (0)');
+  await ann.sees("You're not helping with a gig yet");
+  await ann.sees("Couldn't refresh. This may be out of date.");
+  expect(ann.hasButton('Try again')).toBe(false);
+  await ann.tap('Posted (1)');
+  await ann.sees('Carry a sofa');
+  network.restore();
+
   const ben = await newcomer(phoneFor('Ben'));
   await ben.tap('My gigs');
   await ben.sees("You haven't posted a gig yet");
