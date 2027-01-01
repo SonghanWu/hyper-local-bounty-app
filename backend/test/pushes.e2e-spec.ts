@@ -152,6 +152,19 @@ describe('Who hears what over the life of a gig', () => {
 });
 
 describe('Which phone', () => {
+  it('one with notifications turned off in Settings is not counted on, but says so only for itself', async () => {
+    const ann = await person('Ann');
+    const token = async () => (await h.db.getRepository(User).findOneByOrFail({ id: ann.id })).expoPushToken;
+    const off = (expoPushToken: unknown) => h.http('DELETE', '/users/push-token', { as: ann, body: { expoPushToken } });
+    // Her old phone, while the new one has taken over
+    expect((await off('ExponentPushToken[old-phone]')).status).toBe(200);
+    expect(await token()).toBe(phone(ann));
+    for (const odd of [undefined, null, 7, {}, ['x'], '']) expect((await off(odd)).status).toBe(400);
+    expect(await token()).toBe(phone(ann));
+    expect((await off(phone(ann))).status).toBe(200);
+    expect(await token()).toBeNull();
+  });
+
   it('a phone passed to someone else gets only their news; a logged-out one gets none', async () => {
     const [ann, ben] = [await person('Ann'), await person('Ben')];
     const [eve, fay] = [await person('Eve'), await person('Fay')];

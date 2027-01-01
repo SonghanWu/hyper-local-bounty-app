@@ -2336,7 +2336,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       if (ifRefunded && order.paymentStatus === OrderPaymentStatus.REFUNDED) {
         await this.holdUpdateMail(manager, ifRefunded);
       }
-      if (ifLeft) await this.holdUpdateMail(manager, ifLeft);
+      if (ifLeft) {
+        // It may be open again or over
+        ifLeft.payload.status = order.status;
+        await this.holdUpdateMail(manager, ifLeft);
+      }
     });
 
     this.notifyOrderUpdate(notify);

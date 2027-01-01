@@ -5,6 +5,7 @@ jest.mock('expo-location', () => ({
   Accuracy: { Balanced: 3, High: 4 },
   getCurrentPositionAsync: jest.fn(),
   getLastKnownPositionAsync: jest.fn(),
+  hasServicesEnabledAsync: jest.fn(),
   requestForegroundPermissionsAsync: jest.fn(),
   watchPositionAsync: jest.fn(),
 }));
@@ -152,6 +153,7 @@ describe('sharing the location', () => {
     });
     mockSocket.updateLocation.mockResolvedValue(true);
     mockSocket.getConnectionStatus.mockReturnValue(true);
+    (Location.hasServicesEnabledAsync as jest.Mock).mockResolvedValue(true);
     await service.startTracking();
   });
   afterEach(() => jest.useRealTimers());
@@ -171,6 +173,19 @@ describe('sharing the location', () => {
     move(at(40.1));
     await pass(29 * 60_000);
     expect(sent()).toEqual([40.1, 40.1, 40.1]);
+  });
+
+  it("doesn't repeat it while the phone's location is off: they may have gone anywhere", async () => {
+    move(at(40.1));
+    await pass(1000);
+    (Location.hasServicesEnabledAsync as jest.Mock).mockResolvedValue(false);
+    const [, handleConnect] = mockSocket.on.mock.calls.find(([event]) => event === 'connect')!;
+    handleConnect();
+    await pass(45 * 60_000);
+    expect(sent()).toEqual([40.1]);
+    (Location.hasServicesEnabledAsync as jest.Mock).mockResolvedValue(true);
+    await pass(10 * 60_000);
+    expect(sent()).toEqual([40.1, 40.1]);
   });
 
   it('sends the position again on a new connection, which starts without one', async () => {
