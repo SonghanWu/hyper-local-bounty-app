@@ -418,7 +418,7 @@ test('"Confirm" is slow and they back out of the app: paid once, both wallets sa
   await takenGig(ann, ben, 'Stack wood');
   const [gig] = await ben.myGigs();
   await ben.call('post', `/orders/${gig.id}/mark-done`);
-  ann.device.dialogs.length = 0;
+  ann.putAway();
   await openMyGig(ann, 'Stack wood');
   const release = await tapAndHold(ann, /\/complete$/, async () => {
     await ann.tap("Confirm it's done");

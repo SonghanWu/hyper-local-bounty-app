@@ -82,7 +82,8 @@ async function takenGig(ann: Phone, bo: Phone, title: string) {
   await setUpPayouts(bo);
   const id = await paidGig(ann, title);
   await bo.call('post', `/orders/${id}/accept`);
-  ann.device.dialogs.length = bo.device.dialogs.length = 0;
+  ann.putAway();
+  bo.putAway();
   return id;
 }
 
@@ -278,7 +279,7 @@ test.each(BOTH)('%s: killed while confirming: completed and paid out once', asyn
   expect(ann.hasButton("Confirm it's done")).toBe(false);
   expect(ann.hasButton('Report a problem')).toBe(false);
   expect(await sentToHelper(id)).toBe('$17.00');
-  bo.device.dialogs.length = 0;
+  bo.putAway();
   await bo.goHome();
   await bo.tap('Wallet');
   await bo.sees('Earned: Hang curtains');
@@ -337,7 +338,7 @@ test('killed while asking to cancel an accepted gig, and while the helper agrees
   await ann.sees('Cancellation requested');
   expect(ann.hasButton('Cancel gig')).toBe(false);
 
-  bo.device.dialogs.length = 0;
+  bo.putAway();
   await openMyGig(bo, 'Rake a lawn', 'Helping');
   await killedBeforeTheAnswer(bo, /approve$/, async () => {
     await bo.tap('Agree to cancel');
@@ -504,7 +505,7 @@ test('killed while changing the password: asked to log in again, and the new one
   phoneClock(1);
   await later.openApp();
   await later.sees('New to PinGig?');
-  later.device.dialogs.length = 0;
+  later.putAway();
   await logIn(later, email, 'Rainy456day');
   await later.sees('Gigs near you');
 });
@@ -523,7 +524,7 @@ test('Android: killed while deleting the account: opens signed out, and the acco
   phoneClock(24);
   await later.openApp();
   await later.sees('New to PinGig?');
-  later.device.dialogs.length = 0;
+  later.putAway();
   await logIn(later, email);
   await later.sees('Invalid credentials');
   await fillInAccount(later, email);
@@ -606,7 +607,7 @@ test('a tap starts the app days after the password was changed elsewhere: log in
   await hal.sees('New to PinGig?');
   await awhile(hal, 1);
   expect(hal.reads('Sharpen a saw')).toBe(false);
-  hal.device.dialogs.length = 0;
+  hal.putAway();
   await logIn(hal, email);
   await hal.sees('Gigs near you');
 });

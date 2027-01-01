@@ -105,7 +105,7 @@ test('a refund of a gig already paid out reaches the open Wallet', async () => {
   await eve.goHome();
   await eve.tap('Wallet');
   await eve.sees('Paid: Refunded later');
-  eve.device.dialogs.length = 0;
+  eve.putAway();
 
   const gig = (await eve.myGigs()).find((g) => g.id === id)!;
   await stripeEvent('charge.refunded', { payment_intent: gig.paymentIntentId, refunded: true });

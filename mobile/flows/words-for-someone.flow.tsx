@@ -47,7 +47,7 @@ async function openChat(phone: Phone, other: string) {
 /** Gig updates show a pop-up, which is not what these tests are about. */
 const putAway = async (phone: Phone) => {
   for (let i = 0; i < 10; i++) await phone.rest();
-  phone.device.dialogs.length = 0;
+  phone.putAway();
 };
 
 test('half-written words to one helper are not in the field for the next', async () => {

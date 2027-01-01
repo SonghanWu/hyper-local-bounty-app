@@ -214,8 +214,7 @@ test('storage full while switching "Share my location" off: the server no longer
   const { user } = await sam.call('get', '/users/me');
   const located = 'SELECT 1 FROM users WHERE id = $1 AND "lastLocationUpdatedAt" IS NOT NULL';
   const kept = () => database(located, [user.id]).length > 0;
-  const on = () =>
-    sam.elements().find((n) => n.props.accessibilityLabel === 'Share my location' && n.props.onChange)!.props.value;
+  const on = () => sam.isOn('Share my location');
   await sam.toggle('Share my location');
   await until(sam, kept);
   expect(kept()).toBe(true);

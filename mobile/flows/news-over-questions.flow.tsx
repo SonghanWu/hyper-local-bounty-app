@@ -169,7 +169,6 @@ test('the team takes the gig down while the reasons for a report are up: the rep
 
   await takeDown(id);
   // Android's alerts hold three buttons, so this reason is on the second page
-  if (ben.device.os === 'android') await ben.answer('Why are you reporting this?', 'More…');
   await ben.answer('Why are you reporting this?', 'Scam or fraud');
   await ben.answer('Report sent');
   expect(database('SELECT reason FROM reports WHERE "orderId" = $1', [id])).toEqual([{ reason: 'SCAM' }]);

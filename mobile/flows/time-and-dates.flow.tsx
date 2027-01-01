@@ -125,9 +125,8 @@ test('the 72 hours run out while the requester is about to report a problem', as
 
   happenedAt(id, 'doneAt', ago(72 * HOUR + 1000));
   // Both are told the gig was paid
-  await ann.sees('"Mow the lawn" was completed automatically and the helper was paid');
-  await ann.answer('Gig updated');
-  await ann.answer('Report a problem?', 'Report problem');
+  const paid = await ann.answerWithNews('Gig updated', 'Report a problem?', 'Report problem');
+  expect(paid.message).toContain('"Mow the lawn" was completed automatically and the helper was paid');
   await ann.answer('Could not report the problem');
   await ann.sees('Completed');
   for (const gone of ['Report a problem', "Confirm it's done"]) {
@@ -151,9 +150,8 @@ test('the 48 hours run out while the helper is deciding whether to decline', asy
   await ben.tap('Decline');
 
   happenedAt(id, 'cancelRequestedAt', ago(48 * HOUR + 1000));
-  await ben.sees('"Walk the dog" has been cancelled and the reward refunded');
-  await ben.answer('Gig updated');
-  await ben.answer('Decline cancellation?', 'Decline');
+  const cancelled = await ben.answerWithNews('Gig updated', 'Decline cancellation?', 'Decline');
+  expect(cancelled.message).toContain('"Walk the dog" has been cancelled and the reward refunded');
   await ben.answer('Could not decline');
   await ben.sees('Cancelled');
   for (const gone of ['Decline', 'Agree to cancel', 'Mark as done', /^Chat with/]) {

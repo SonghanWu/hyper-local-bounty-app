@@ -178,7 +178,7 @@ test('requester and helper on the same day: three chats, two drafts, and both si
   await ada.answer('Work finished?', 'Mark as done');
   await ada.sees('Waiting for confirmation');
   await bo.goHome();
-  bo.device.dialogs.length = 0;
+  bo.putAway();
   await openMyGig(bo, 'Fix the shelf');
   await bo.tap("Confirm it's done");
   await bo.answer('Is the work done?', 'Complete');
@@ -225,7 +225,7 @@ test('the helper swaps mid-chat and then takes another gig: everything stays wit
   await chat(hal, 'Hal can come at two');
   await hal.sees('Hal can come at two');
   await hal.goBack();
-  ann.device.dialogs.length = 0;
+  ann.putAway();
   await notified(ann, leaves, 'Rake the leaves');
   await ann.tap('Chat with Hal');
   await ann.sees('Hal can come at two');
@@ -236,14 +236,15 @@ test('the helper swaps mid-chat and then takes another gig: everything stays wit
   await hal.answer('You dropped out');
   expect(record(leaves)).toBe('PENDING PAID 20 -');
   await hal.goHome();
-  ivy.device.dialogs.length = 0;
+  ivy.putAway();
   await openNearbyGig(ivy, 'Rake the leaves');
   await accept(ivy);
   expect(record(leaves)).toBe('ACCEPTED PAID 20 Ivy');
 
   // Ann never left the chat
   await ann.until(() => field(ann) === '', 'an empty field for Ivy');
-  ann.device.dialogs.length = 0;
+  await ann.until(() => ann.news().some((n) => n.message?.startsWith('Ivy accepted')), 'the news of Ivy');
+  ann.putAway();
   await chat(ann, 'Welcome Ivy');
   await ann.until(() => said(leaves).includes('Ann: Welcome Ivy'), 'the message to arrive');
   await ivy.tap('Chat with Ann');
@@ -259,7 +260,7 @@ test('the helper swaps mid-chat and then takes another gig: everything stays wit
   const roses = gigId('Water the roses', annMail);
   await openNearbyGig(hal, 'Water the roses');
   await accept(hal);
-  ann.device.dialogs.length = 0;
+  ann.putAway();
   await notified(ann, roses, 'Water the roses');
   await ann.sees('Hal');
   expect(ann.reads('Ivy')).toBe(false);
@@ -301,7 +302,7 @@ test('the helper swaps mid-chat and then takes another gig: everything stays wit
     await helper.answer('Work finished?', 'Mark as done');
     await helper.sees('Waiting for confirmation');
     await ann.goHome();
-    ann.device.dialogs.length = 0;
+    ann.putAway();
     await openMyGig(ann, title);
     await ann.sees(helper.owner);
     await ann.tap("Confirm it's done");
@@ -397,7 +398,7 @@ test('a bad afternoon: no code mail, no position, lost messages, killed while pa
   await max.sees('Waiting for confirmation');
 
   // Confirmed, but the answer never arrives
-  ann.device.dialogs.length = 0;
+  ann.putAway();
   await notified(ann, sofa, 'Carry the sofa');
   await ann.tap("Confirm it's done");
   network.swallows = 'down';

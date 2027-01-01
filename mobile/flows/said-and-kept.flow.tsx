@@ -48,8 +48,10 @@ test("the phone's location switched off: posting says that, not that access is r
   await eve.closeApp();
   eve.device.locationOn = false;
   await eve.openApp();
+  if (eve.device.os === 'android') await eve.answer('Turn on device location?', 'No thanks');
   await eve.sees('Turn on location');
   await fillInAndContinue(eve);
+  if (eve.device.os === 'android') await eve.answer('Turn on device location?', 'No thanks');
   expect((await eve.answer('Location is off')).message).not.toMatch(/Allow location access/);
 });
 
@@ -134,7 +136,7 @@ test('a message still queued when the helper changes does not reach the new one'
 
   expect(await toldNotSent(ann)).toContain('Ben, the gate code is 1234');
   expect(stored('Ben, the gate code is 1234')).toBe(0);
-  ann.device.dialogs.length = 0;
+  ann.putAway();
   await ann.until(() => field(ann) === '', 'an empty field for Cat');
 });
 
@@ -149,7 +151,7 @@ test('the app missed that another helper took over: the message is refused, then
 
   expect(await toldNotSent(ann)).toContain('no longer in this gig');
   expect(stored('Ben, ring twice')).toBe(0);
-  ann.device.dialogs.length = 0;
+  ann.putAway();
   await ann.until(() => field(ann) === '', 'an empty field for Cat');
   await chat(ann, 'Hello Cat');
   await ann.until(() => stored('Hello Cat') === 1, 'the message to Cat');
@@ -169,7 +171,7 @@ async function findsOut(phone: Phone) {
     if (!phone.lines().includes('New to PinGig?')) throw error;
   });
   await phone.answer('Please log in again');
-  phone.device.dialogs.length = 0;
+  phone.putAway();
   await phone.sees('New to PinGig?');
 }
 

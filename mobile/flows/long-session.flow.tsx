@@ -96,7 +96,8 @@ async function talk(ann: Phone, ben: Phone, title: string, previous?: string) {
   }
   await ann.goBack();
   await ben.goBack();
-  ann.device.dialogs.length = ben.device.dialogs.length = 0;
+  ann.putAway();
+  ben.putAway();
 }
 
 async function markDone(ann: Phone, ben: Phone) {
@@ -213,7 +214,7 @@ test('eight gigs in a row, every ending, then the phone changes hands: nothing i
   await ben.answer('Gig cancelled');
   await ben.sees('Cancelled');
   await ann.sees('Cancelled');
-  ann.device.dialogs.length = 0;
+  ann.putAway();
   over(ann, ben);
   ended('Five', 'Cancelled');
   refunded('Five');
@@ -247,7 +248,8 @@ test('eight gigs in a row, every ending, then the phone changes hands: nothing i
   await ann.sees('Cancelled');
   await ben.sees('Cancelled');
   expect((await ben.answer('Gig updated')).message).toMatch(/refunded the requester/);
-  ann.device.dialogs.length = ben.device.dialogs.length = 0;
+  ann.putAway();
+  ben.putAway();
   over(ann, ben);
   ended('Seven', 'Cancelled');
   refunded('Seven');

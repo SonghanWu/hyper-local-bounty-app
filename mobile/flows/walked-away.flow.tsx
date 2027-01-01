@@ -85,7 +85,7 @@ test('"Accept", then off to read another gig: what comes back is not taken to be
   expect(bo.reads('Paint the fence')).toBe(true);
   expect(bo.hasButton(/^Accept for \$/)).toBe(true);
   expect(unnamed(bo, 'Mow the lawn')).toEqual([]);
-  bo.device.dialogs.length = 0;
+  bo.putAway();
   await bo.goHome();
   await openMyGig(bo, 'Mow the lawn', 'Helping');
   await bo.sees('In progress');
@@ -331,13 +331,13 @@ test('"Confirm", then away and into the gig again: completed once, and nothing l
   await takenGig(ann, bo, 'Trim the hedge');
   const [gig] = await bo.myGigs();
   await bo.call('post', `/orders/${gig.id}/mark-done`);
-  ann.device.dialogs.length = 0;
+  ann.putAway();
   await openMyGig(ann, 'Trim the hedge');
   const release = await tapAndHold(ann, /\/complete$/, async () => {
     await ann.tap("Confirm it's done");
     await ann.answer('Is the work done?', 'Complete');
   });
-  ann.device.dialogs.length = 0;
+  ann.putAway();
   await ann.goBack();
   await openMyGig(ann, 'Trim the hedge');
   await ann.sees('Completed');
@@ -360,7 +360,8 @@ test('"Report problem", "Agree to cancel", then a new gig half typed: the form i
   const light = (await bo.myGigs()).find((gig) => gig.title === 'Fix the light')!;
   await bo.call('post', `/orders/${tap.id}/mark-done`);
   await ann.call('post', `/orders/${light.id}/cancel`);
-  ann.device.dialogs.length = bo.device.dialogs.length = 0;
+  ann.putAway();
+  bo.putAway();
 
   await openMyGig(ann, 'Fix the tap');
   const report = await tapAndHold(ann, /dispute$/, async () => {
@@ -381,7 +382,8 @@ test('"Report problem", "Agree to cancel", then a new gig half typed: the form i
   await bo.tap('Nearby');
   await bo.tap('Post a gig');
   await bo.type(TITLE_FIELD, 'My own errand');
-  ann.device.dialogs.length = bo.device.dialogs.length = 0;
+  ann.putAway();
+  bo.putAway();
   report();
   agree();
   await awhile(ann);

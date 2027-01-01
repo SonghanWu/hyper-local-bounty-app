@@ -17,7 +17,7 @@ async function until(condition: () => boolean) {
 const known = (email: string) =>
   database('SELECT "lastLatitude" AS latitude FROM users WHERE email = $1', [email])[0].latitude as number | null;
 
-const isOn = (phone: Phone) => phone.elements().find((n) => n.props.accessibilityLabel === 'Share my location')!.props.value;
+const isOn = (phone: Phone) => phone.isOn('Share my location');
 
 async function someone(name: string) {
   const email = emailFor(name);

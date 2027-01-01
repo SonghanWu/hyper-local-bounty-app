@@ -94,8 +94,7 @@ async function neighbourhood(spot: Spot) {
 }
 
 const said = (phone: Phone) => phone.device.dialogs.map((d) => `${d.title}: ${d.message ?? ''}`);
-const switchedOn = (phone: Phone, label = SWITCH): boolean =>
-  phone.elements().find((n) => n.props.accessibilityLabel === label && n.props.onChange)!.props.value;
+const switchedOn = (phone: Phone, label = SWITCH) => phone.isOn(label);
 
 async function awhile(phone: Phone, seconds = 2) {
   for (let i = 0; i < seconds * 10; i++) await phone.rest();

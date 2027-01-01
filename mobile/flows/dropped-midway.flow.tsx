@@ -293,7 +293,7 @@ test('news arrives but reading the gig meets a 502: the requester is not thrown 
   await ann.sees('Gig updated');
   for (let i = 0; i < 10; i++) await ann.rest();
   expect(server.hits).toBe(1);
-  ann.device.dialogs.length = 0;
+  ann.putAway();
 
   expect(ann.reads('Requester')).toBe(true);
 });
@@ -321,7 +321,7 @@ test('Accept hangs, the helper taps it again: one helper, and the requester is t
   await ann.sees('Chat with Ben');
   await sleep(1500);
   expect(updates(ann)).toHaveLength(1);
-  ann.device.dialogs.length = 0;
+  ann.putAway();
   expect(ben.device.dialogs).toEqual([]);
   expect((await ben.myGigs()).map((gig) => gig.title)).toEqual(['Hang a shelf']);
 
@@ -355,9 +355,9 @@ test('"Cancel gig", "Mark as done" and "Confirm" each hang once and are tapped a
   await sleep(1500);
   // The second tap may be answered "already marked"; that is all it may say
   expect(ben.device.dialogs.map((d) => d.message).join()).toMatch(/^$|already marked/);
-  ben.device.dialogs.length = 0;
+  ben.putAway();
   expect(updates(ann)).toHaveLength(1);
-  ann.device.dialogs.length = 0;
+  ann.putAway();
   expect(mailsTo(email)).toBe(mails + 1);
 
   slow = await hold(id);
@@ -376,7 +376,8 @@ test('"Cancel gig", "Mark as done" and "Confirm" each hang once and are tapped a
   await sleep(1500);
   expect(updates(ben)).toHaveLength(1);
   expect(ann.device.dialogs.map((d) => d.message).join()).not.toMatch(JARGON);
-  ann.device.dialogs.length = ben.device.dialogs.length = 0;
+  ann.putAway();
+  ben.putAway();
   await ann.goBack();
   await ben.goBack();
   await ben.tap('Wallet');

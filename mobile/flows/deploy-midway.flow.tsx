@@ -132,7 +132,7 @@ test('the server is replaced while Accept is being answered: the second tap take
   await ann.sees('Chat with Ben');
   await sleep(1000);
   expect(updates(ann).map((d) => d.message)).toEqual(['Ben accepted "Walk the dog".']);
-  ann.device.dialogs.length = 0;
+  ann.putAway();
   await ben.goBack();
   await ben.tap('My gigs');
   await ben.sees('Helping (1)');
@@ -172,7 +172,7 @@ test('a cancel request is waiting across a deploy, and another deploy eats the a
   await ann.sees('Cancelled');
   await sleep(1000);
   expect(updates(ann)).toHaveLength(1);
-  ann.device.dialogs.length = 0;
+  ann.putAway();
   for (const phone of [ann, ben]) {
     for (const gone of ['Agree to cancel', 'Cancel gig', "Confirm it's done", 'Mark as done']) {
       expect(phone.hasButton(gone)).toBe(false);
@@ -202,7 +202,7 @@ test('"Mark as done" and then "Confirm" are each cut off by a deploy: done once,
   await ann.sees('Is the work done?');
   await sleep(1000);
   expect(updates(ann)).toHaveLength(1);
-  ann.device.dialogs.length = 0;
+  ann.putAway();
 
   takeOver = await cloud.prepare();
   slow = await hold(id);
@@ -221,7 +221,7 @@ test('"Mark as done" and then "Confirm" are each cut off by a deploy: done once,
   await ben.sees('Completed');
   await sleep(1000);
   expect(updates(ben)).toHaveLength(1);
-  ben.device.dialogs.length = 0;
+  ben.putAway();
 
   await ann.goBack();
   await ben.goBack();

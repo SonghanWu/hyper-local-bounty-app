@@ -169,7 +169,8 @@ describe.each(Object.entries(BUTTONS))('%s', (name, the) => {
     else if (the.before.length) await openMyGig(ben, 'Carry a box', 'Helping');
     else await openNearbyGig(ben, 'Carry a box');
     for (const titles of [shown.get(me)!, shown.get(other)!]) titles.length = 0;
-    me.device.dialogs.length = other.device.dialogs.length = 0;
+    me.putAway();
+    other.putAway();
 
     network.delayMs = SLOW_MS;
     await press(me, the.button, habit);
@@ -188,7 +189,8 @@ describe.each(Object.entries(BUTTONS))('%s', (name, the) => {
     }
     expect(shown.get(other)!.filter((title) => title !== 'Gig updated')).toEqual([]);
     expect(shown.get(other)!.length).toBeLessThanOrEqual(1);
-    me.device.dialogs.length = other.device.dialogs.length = 0;
+    me.putAway();
+    other.putAway();
     network.delayMs = 0;
 
     if (habit === 'back') {
@@ -209,7 +211,7 @@ describe.each(Object.entries(BUTTONS))('%s', (name, the) => {
 const only = async (phone: Phone, titles: string[]) => {
   await rest(phone, 20);
   expect(shown.get(phone)).toEqual(titles);
-  phone.device.dialogs.length = 0;
+  phone.putAway();
   shown.get(phone)!.length = 0;
 };
 

@@ -161,7 +161,7 @@ test('the gig is cancelled while the requester is without signal with the chat o
 
     await ann.sees(CLOSED);
     expect(canWrite(ann)).toBe(false);
-    ann.device.dialogs.length = 0;
+    ann.putAway();
     await ann.goBack();
     await ann.sees('Cancelled');
     expect(await gig('Carry boxes', ann)).toMatchObject({ status: 'CANCELLED', paymentStatus: 'REFUNDED' });
@@ -319,7 +319,7 @@ test('the same two cancel by agreement over and over, taking turns as helper, ea
     await requester.goTo('active');
     await requester.sees(CLOSED);
     expect(canWrite(requester)).toBe(false);
-    requester.device.dialogs.length = 0;
+    requester.putAway();
     expect(await gig(title, requester)).toMatchObject({ status: 'CANCELLED', paymentStatus: 'REFUNDED' });
     rows.get(requester)!.push(`Paid: ${title} | −$20.00`, `Refunded: ${title} | +$20.00`);
   }

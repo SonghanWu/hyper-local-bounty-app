@@ -207,7 +207,7 @@ test('chat left open after the gig was completed: a message nobody can open must
   await chat(ben, 'I left my wrench at yours');
   for (let i = 0; i < 15; i++) await ben.rest();
   const refused = ben.device.dialogs.some((d) => d.title === 'Message not sent');
-  ben.device.dialogs.length = 0;
+  ben.putAway();
   // Either it is refused, or Ann still has a way to read it
   await ann.sees('Completed');
   expect(refused || ann.hasButton(/chat/i)).toBe(true);

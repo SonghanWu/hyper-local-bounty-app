@@ -663,7 +663,7 @@ test('old notifications tapped newest last, from a chat, a wallet and a closed a
       const gig = book.find((g) => g.id === push.orderId)!;
       phone.device.tapNotification(gig.id);
       await expectPage(phone, gig);
-      phone.device.dialogs.length = 0;
+      phone.putAway();
     }
     // From inside the chat of another gig
     await open(phone, going);

@@ -195,7 +195,7 @@ async function lostWhileAway(title: string) {
     await sleep(500);
   }
   expect((await ann.myGigs()).find((gig) => gig.title === title)!.status).toBe('CANCELLED');
-  ben.device.dialogs.length = 0;
+  ben.putAway();
   await ben.openApp();
   await openMyGig(ben, title, 'Helping');
   await ben.sees('Cancelled');
@@ -223,7 +223,7 @@ test('paid by itself after 72 hours: the requester, coming back later, is not le
   await ann.closeApp();
   happenedAt(await gigId(ben, 'Deliver a cake'), 'doneAt', new Date(Date.now() - 73 * 3_600_000));
   await ben.sees('Completed');
-  ann.device.dialogs.length = 0;
+  ann.putAway();
   await ann.openApp();
   await openMyGig(ann, 'Deliver a cake');
   await ann.sees('Completed');
@@ -246,8 +246,7 @@ test('alerts switched off stay off when the login ends and the same person logs 
   const email = emailFor('sam');
   const spot = somewhere();
   const sam = await newcomer(phoneFor('Sam'), spot, email);
-  const alerts = () =>
-    sam.elements().find((n) => n.props.accessibilityLabel === 'Alerts for new gigs' && n.props.onChange)!.props.value;
+  const alerts = () => sam.isOn('Alerts for new gigs');
   await sam.toggle('Alerts for new gigs');
   expect(alerts()).toBe(false);
 
