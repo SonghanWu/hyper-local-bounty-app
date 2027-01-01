@@ -19,7 +19,7 @@ import { formatTimestamp } from '../utils/dateFormatter';
 import { formatMoney } from '../utils/format';
 import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
 import { NewStamps } from '../components/Stamps';
-import { Button, Coin, Loading, Message, StatusPill } from '../components/ui';
+import { Button, Coin, Loading, Message, StatusPill, useLargeText } from '../components/ui';
 import { colors, fonts, radius, type } from '../theme';
 import { cameBack, helperShare } from '../utils/reward';
 import { inWords, isLoginExpired, showError } from '../utils/showError';
@@ -87,6 +87,7 @@ const ABOUT_WHERE = 'Shows about where it is. You get the exact place when you a
 export default function OrderDetailScreen({ navigation, route }: Props) {
   const { orderId } = route.params;
   const insets = useSafeAreaInsets();
+  const largeText = useLargeText();
   const [order, setOrder] = useState<OrderDetail | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [currentUserId, setCurrentUserId] = useState('');
@@ -678,12 +679,78 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const hasMainAction =
     (cancelPending && isHelper) || canPay || canAccept || canMarkDone || canComplete || canChat;
 
+  const mainActions = hasMainAction && (
+    <View style={[styles.actions, { paddingBottom: insets.bottom + 12 }]}>
+      {cancelPending && isHelper && (
+        <View style={largeText ? styles.stack : styles.pair}>
+          <Button
+            kind="danger"
+            label="Agree to cancel"
+            style={largeText ? undefined : styles.fill}
+            onPress={() => answerCancelRequest('approve')}
+            disabled={isProcessing}
+          />
+          <Button
+            kind="secondary"
+            label="Decline"
+            style={largeText ? undefined : styles.fill}
+            onPress={() => answerCancelRequest('decline')}
+            disabled={isProcessing}
+          />
+        </View>
+      )}
+      {canPay && (
+        <Button
+          kind="money"
+          label={`Pay $${Number(order.rewardAmount).toFixed(2)} to publish`}
+          onPress={handlePay}
+          loading={isProcessing}
+        />
+      )}
+      {canAccept && (
+        <Button
+          label={`Accept for ${formatMoney(order.rewardAmount)}`}
+          onPress={handleAcceptOrder}
+          loading={isProcessing}
+        />
+      )}
+      {canMarkDone && (
+        <Button label="Mark as done" onPress={handleMarkDone} loading={isProcessing} />
+      )}
+      {canComplete && (
+        <Button
+          label="Confirm it's done"
+          onPress={handleCompleteOrder}
+          loading={isProcessing}
+        />
+      )}
+      {awaitingConfirmation && isRequester && (
+        <Button
+          kind="danger"
+          label="Report a problem"
+          onPress={handleDispute}
+          disabled={isProcessing}
+        />
+      )}
+      {canChat && (
+        <Button
+          kind="secondary"
+          icon="chatbubble-ellipses-outline"
+          label={`Chat with ${others[0].name}`}
+          onPress={() =>
+            navigation.navigate('Chat', { orderId: order.id, orderTitle: order.title })
+          }
+        />
+      )}
+    </View>
+  );
+
   return (
     <View style={styles.screen}>
       <ScrollView
         contentContainerStyle={[
           styles.content,
-          { paddingBottom: hasMainAction ? 24 : insets.bottom + 24 },
+          { paddingBottom: hasMainAction ? (largeText ? 0 : 24) : insets.bottom + 24 },
         ]}
       >
         <View style={styles.top}>
@@ -800,73 +867,10 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             )}
           </View>
         )}
+        {largeText && mainActions}
       </ScrollView>
 
-      {hasMainAction && (
-        <View style={[styles.actions, { paddingBottom: insets.bottom + 12 }]}>
-          {cancelPending && isHelper && (
-            <View style={styles.pair}>
-              <Button
-                kind="danger"
-                label="Agree to cancel"
-                style={styles.fill}
-                onPress={() => answerCancelRequest('approve')}
-                disabled={isProcessing}
-              />
-              <Button
-                kind="secondary"
-                label="Decline"
-                style={styles.fill}
-                onPress={() => answerCancelRequest('decline')}
-                disabled={isProcessing}
-              />
-            </View>
-          )}
-          {canPay && (
-            <Button
-              kind="money"
-              label={`Pay $${Number(order.rewardAmount).toFixed(2)} to publish`}
-              onPress={handlePay}
-              loading={isProcessing}
-            />
-          )}
-          {canAccept && (
-            <Button
-              label={`Accept for ${formatMoney(order.rewardAmount)}`}
-              onPress={handleAcceptOrder}
-              loading={isProcessing}
-            />
-          )}
-          {canMarkDone && (
-            <Button label="Mark as done" onPress={handleMarkDone} loading={isProcessing} />
-          )}
-          {canComplete && (
-            <Button
-              label="Confirm it's done"
-              onPress={handleCompleteOrder}
-              loading={isProcessing}
-            />
-          )}
-          {awaitingConfirmation && isRequester && (
-            <Button
-              kind="danger"
-              label="Report a problem"
-              onPress={handleDispute}
-              disabled={isProcessing}
-            />
-          )}
-          {canChat && (
-            <Button
-              kind="secondary"
-              icon="chatbubble-ellipses-outline"
-              label={`Chat with ${others[0].name}`}
-              onPress={() =>
-                navigation.navigate('Chat', { orderId: order.id, orderTitle: order.title })
-              }
-            />
-          )}
-        </View>
-      )}
+      {!largeText && mainActions}
 
       <GigFormSheet
         visible={showEditForm}
@@ -975,4 +979,5 @@ const styles = StyleSheet.create({
     borderTopColor: colors.line,
   },
   pair: { flexDirection: 'row', gap: 10 },
+  stack: { gap: 10 },
 });

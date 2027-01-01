@@ -20,7 +20,7 @@ import { followMyGigs } from '../utils/followGig';
 import { formatRelativeTime } from '../utils/dateFormatter';
 import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
 import { StreetScene } from '../components/loading/LoadingScene';
-import { Button, Choices, GigRow, Message } from '../components/ui';
+import { Button, Choices, GigRow, Message, useLargeText } from '../components/ui';
 import { colors, fonts, type } from '../theme';
 import { isAnswerLost, isLoginExpired, showError, inWords } from '../utils/showError';
 import { useReload } from '../utils/useReload';
@@ -54,6 +54,7 @@ const SAME_GIG_METERS = 200;
 const MAX_RADIUS = RADII[RADII.length - 1];
 
 export default function HomeScreen({ navigation }: Props) {
+  const largeText = useLargeText();
   const [isConnected, setIsConnected] = useState(false);
   const [isStarting, setIsStarting] = useState(true);
   const [isTracking, setIsTracking] = useState(false);
@@ -511,16 +512,20 @@ export default function HomeScreen({ navigation }: Props) {
 
   const ready = !!currentLocation && (isConnected || !!gigs);
 
+  const header = (
+    <View style={styles.header}>
+      <Text accessibilityRole="header" style={type.title}>Gigs near you</Text>
+      <Choices
+        options={RADII.map((value) => ({ value, label: formatDistance(value) }))}
+        value={searchRadius}
+        onChange={setSearchRadius}
+      />
+    </View>
+  );
+
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
-      <View style={styles.header}>
-        <Text accessibilityRole="header" style={type.title}>Gigs near you</Text>
-        <Choices
-          options={RADII.map((value) => ({ value, label: formatDistance(value) }))}
-          value={searchRadius}
-          onChange={setSearchRadius}
-        />
-      </View>
+      {!largeText && header}
 
       <FlatList
         style={styles.list}
@@ -536,7 +541,9 @@ export default function HomeScreen({ navigation }: Props) {
           />
         }
         ListHeaderComponent={
-          ready ? (
+          <>
+            {largeText && <View style={styles.headerInList}>{header}</View>}
+            {ready && (
             <View style={styles.alerts}>
               <View style={styles.setting}>
                 <View style={styles.settingText}>
@@ -570,7 +577,8 @@ export default function HomeScreen({ navigation }: Props) {
                 />
               </View>
             </View>
-          ) : null
+            )}
+          </>
         }
         ListEmptyComponent={emptyState()}
         renderItem={({ item }) => (
@@ -630,6 +638,7 @@ const styles = StyleSheet.create({
   link: { fontFamily: fonts.semibold, color: colors.navy, textDecorationLine: 'underline' },
   screen: { flex: 1, backgroundColor: colors.paper },
   header: { paddingHorizontal: 20, paddingTop: 12, paddingBottom: 16, gap: 14 },
+  headerInList: { backgroundColor: colors.paper },
   list: { flex: 1, backgroundColor: colors.white, borderTopWidth: 1, borderTopColor: colors.line },
   listContent: { flexGrow: 1 },
   alerts: {

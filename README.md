@@ -492,12 +492,14 @@ if (userBalance < rewardAmount) {
 Push to `main`. The pipeline runs integration tests, builds the image, registers a new task
 definition revision, runs migrations **on that new revision**, and then updates the service.
 
-To run a one-off task (migration or diagnostic) by hand:
+To run a one-off task (a script of `backend/src/scripts`, a migration) by hand, always with a command of its own:
+without `--overrides` the task is a second server, which also pays and refunds, and never stops.
 
 ```bash
 aws ecs run-task --cluster pingig-cluster --task-definition pingig-app:<rev> \
   --launch-type FARGATE --network-configuration \
-  'awsvpcConfiguration={subnets=[...],securityGroups=[sg-00033e9c0f871ae51],assignPublicIp=ENABLED}'
+  'awsvpcConfiguration={subnets=[...],securityGroups=[sg-00033e9c0f871ae51],assignPublicIp=ENABLED}' \
+  --overrides '{"containerOverrides":[{"name":"pingig-app","command":["node","dist/scripts/resolve-dispute.js","<orderId>","refund"]}]}'
 ```
 
 ### Known gotchas

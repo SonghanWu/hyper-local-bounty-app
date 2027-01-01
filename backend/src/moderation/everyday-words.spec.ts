@@ -135,6 +135,18 @@ const CHAT = lines(`
   经得起时代考验
   年代考古展览门票
   帮忙支援交通
+  白色情人节
+  红色情人节礼物
+  买一张彩色情侣照片的相框
+  我们需要一位女性服务员
+  王小姐服务很好
+  交代考试时间
+  老师交代考勤的事
+  需要暑假证明
+  我有5k粉丝
+  Can you escort my wife to the clinic?
+  Escort my neighbor home after her surgery
+  Need someone to escort me to the dentist and back
   看看墙面颜色情况
   我们提供个性服务
   这是一次性服务
@@ -198,6 +210,12 @@ const STOPPED = lines(`
   nude model for my private show
   escort
   Escorts available tonight
+  escort for tonight
+  my escort is here
+  色情人物
+  提供性服务
+  找小姐服务
+  卖k粉
   escort service in Midtown
   prostitute
   prostitution

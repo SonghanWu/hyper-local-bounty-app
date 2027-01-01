@@ -23,6 +23,7 @@ jest.mock('expo-secure-store', () => {
 });
 jest.mock('expo-notifications', () => ({
   setNotificationHandler: jest.fn(),
+  addNotificationReceivedListener: () => ({ remove: () => undefined }),
   getPermissionsAsync: async () => ({ status: 'granted' }),
   getExpoPushTokenAsync: async () => ({ data: 'ExponentPushToken[this-phone]' }),
 }));

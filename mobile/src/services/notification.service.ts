@@ -165,6 +165,11 @@ class NotificationService {
     }
   }
 
+  /** Those on the lock screen name people and gigs, which are not for whoever logs in next. */
+  async clearShown(): Promise<void> {
+    await Notifications.dismissAllNotificationsAsync();
+  }
+
   /** Works without a login. Offline, it tries again until it gets through or someone logs in. */
   finishForgetting(): Promise<void> {
     return this.inTurn(() => this.tellForget());

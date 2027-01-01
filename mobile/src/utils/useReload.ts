@@ -1,6 +1,7 @@
 import { useCallback, useRef } from 'react';
 import { AppState } from 'react-native';
 import { useFocusEffect } from '@react-navigation/native';
+import notificationService from '../services/notification.service';
 import websocketService from '../services/websocket.service';
 
 /** One may be stuck on a connection that is gone. More would only make a slow network slower. */
@@ -8,7 +9,7 @@ const MAX_AT_ONCE = 2;
 
 /**
  * Runs `load` each time this screen opens and, while it is open, when the app
- * comes back, a gig changes or the connection returns. The last two happen
+ * comes back, a gig changes, one opens nearby or the connection returns. The last three happen
  * without the person doing anything, so `load` is told to be quiet about them.
  * Loads that would be too many at once become a single one afterwards.
  */
@@ -42,6 +43,10 @@ export function useReload(load: (quietly?: boolean) => Promise<unknown>) {
       const handleNews = () => run(true);
       websocketService.on('order_accepted', handleNews);
       websocketService.on('connect', handleNews);
+      // Told by a push only, and the list should have what it tells of
+      const pushes = notificationService.addNotificationReceivedListener(({ request }) => {
+        if (request.content.data?.type === 'NEW_ORDER') handleNews();
+      });
       const appState = AppState.addEventListener('change', (state) => {
         if (state === 'active') run();
       });
@@ -49,6 +54,7 @@ export function useReload(load: (quietly?: boolean) => Promise<unknown>) {
         Object.assign(mine, { isWaiting: false, quietly: true, next: () => {} });
         websocketService.off('order_accepted', handleNews);
         websocketService.off('connect', handleNews);
+        pushes.remove();
         appState.remove();
       };
     }, [load]),

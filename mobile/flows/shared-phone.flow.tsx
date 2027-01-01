@@ -277,6 +277,14 @@ test('deleting the account and registering again with the same address starts fr
   expect(messageField(phone)).toBe('');
 });
 
+test('logging out takes their news off the lock screen', async () => {
+  const phone = phoneFor('Ann');
+  await newcomer(phone);
+  phone.device.tray.push('Ben: I am at the side door, apartment 4');
+  await logOut(phone);
+  await phone.until(() => !phone.device.tray.length, 'the lock screen to be cleared');
+});
+
 test('logging out after paying: Stripe\'s sheet forgets who used it', async () => {
   const spot = somewhere();
   const [ann, ben] = [await account('Ann', spot), await account('Ben', spot)];

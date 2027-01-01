@@ -130,9 +130,11 @@ async function history(seed: number, log: string[]) {
     await new Promise((resolve) => setTimeout(resolve, 40));
 
     const turn = turnOf(order);
+    // Sent again by one who left: the owner's chat must not turn back to them
+    const isHere = from === ann || from.id === order.helperId;
     for (const [userId, socket] of sockets) {
       const reads = userId === ann.id || (userId === order.helperId && (earlier ?? { turn }).turn === turn);
-      const expected = ok && reads && !deleted.has(userId) && socket.connected ? [id] : [];
+      const expected = ok && isHere && reads && !deleted.has(userId) && socket.connected ? [id] : [];
       expect([userId === ann.id, got.get(socket).slice(heard.get(socket))]).toEqual([userId === ann.id, expected]);
     }
     expect(pushes.slice(buzzed)).toEqual(ok && !earlier ? [otherId] : []);

@@ -39,6 +39,47 @@ function withinTime<T>(ms: number, request: Promise<T>): Promise<T> {
   return Promise.race([request, tooLate]).finally(() => clearTimeout(timer));
 }
 
+/** The phone lost itself for a moment, e.g. underground. */
+const WATCH_AGAIN_MS = 10_000;
+
+/**
+ * On an iPhone one error ends a watch for good, without a word unless asked
+ * (LocationsStreamer.swift), so start it again then. Throws if it can't start the first time.
+ */
+async function keepWatching(
+  options: Location.LocationOptions,
+  onLocation: Location.LocationCallback,
+): Promise<{ remove: () => void }> {
+  let isOver = false;
+  let current: Location.LocationSubscription | undefined;
+  let timer: ReturnType<typeof setTimeout>;
+  const startAgain = () => {
+    current?.remove();
+    current = undefined;
+    clearTimeout(timer);
+    // Nobody asked this time, so no dialog about it
+    if (!isOver) timer = setTimeout(() => start({ ...options, mayShowUserSettingsDialog: false }).catch(startAgain), WATCH_AGAIN_MS);
+  };
+  const start = async (how: Location.LocationOptions) => {
+    let hasFailed = false;
+    const watch = await Location.watchPositionAsync(how, onLocation, () => {
+      hasFailed = true;
+      if (current === watch) startAgain();
+    });
+    if (isOver) return watch.remove();
+    current = watch;
+    if (hasFailed) startAgain();
+  };
+  await start(options);
+  return {
+    remove: () => {
+      isOver = true;
+      clearTimeout(timer);
+      current?.remove();
+    },
+  };
+}
+
 const toUserLocation = ({ coords, timestamp }: Location.LocationObject): UserLocation => ({
   latitude: coords.latitude,
   longitude: coords.longitude,
@@ -47,7 +88,7 @@ const toUserLocation = ({ coords, timestamp }: Location.LocationObject): UserLoc
 });
 
 class LocationService {
-  private watchSubscription: Location.LocationSubscription | null = null;
+  private watchSubscription: { remove: () => void } | null = null;
   private lastUpdateTime = 0;
   private updateInterval = 5000; // Update every 5 seconds
   private isTracking = false;
@@ -234,7 +275,7 @@ class LocationService {
 
       console.log('🎯 Starting location tracking...');
 
-      const watch = await Location.watchPositionAsync(
+      const watch = await keepWatching(
         {
           accuracy: Location.Accuracy.High,
           timeInterval: this.updateInterval,
@@ -373,7 +414,7 @@ class LocationService {
    */
   async follow(onLocation: (location: UserLocation) => void): Promise<(() => void) | null> {
     try {
-      const watch = await Location.watchPositionAsync(
+      const watch = await keepWatching(
         { accuracy: Location.Accuracy.Balanced, distanceInterval: 50, mayShowUserSettingsDialog: false },
         (location) => onLocation(toUserLocation(location)),
       );

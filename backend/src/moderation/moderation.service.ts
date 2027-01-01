@@ -38,18 +38,19 @@ const ZH_TERMS = [
 
 /** Everyday phrases that contain a blocked term: "a big hassle", "get documents", "spotless". */
 const HARMLESS_PHRASES = [
-  /大麻[烦袋绳花将雀]|办证明|(?<=[a-z])k\s*粉|办证件|枪手队/,
+  /大麻[烦袋绳花将雀]|办证明|(?<=[a-z\d])\s*k\s*粉|k\s*粉丝|办证件|枪手队/,
   // The term starts inside another word: "disinfectant", "sick note", "test of time"
-  /(?<=[消病])毒品|(?<=[放请病休产事])假证明|现代考|古代考|时代考验|代考古|(?<=[支救])援交/,
-  /(?<=[颜肤气脸角景特])色情|(?<![一二两三四五几每这整\d])个性服务|(?<=一次|弹|稳定)性服务|(?<=[水胶喷钉焊])枪(?:手|支架)/,
+  /(?<=[消病])毒品|(?<=[放请病休产事婚寒暑])假证明|(?<=交)代考|现代考|古代考|时代考验|代考古|(?<=[支救])援交/,
+  /(?<=[颜肤气脸角景特])色情|色情(?=人节|侣|歌|绪)|性服务(?=[员生器])|小姐服务(?=[很真也挺]|非常|态度|周到)|(?<![一二两三四五几每这整\d])个性服务|(?<=一次|弹|稳定)性服务|(?<=[水胶喷钉焊])枪(?:手|支架)/,
   // Nail gun staples, labour cost, wallet
   /[买卖]枪钉|砍人工|洗钱[包币]/,
   /\b(?:en|du|le|un|de)\s+retard\b/,
   /\bspic[\s-]+(?:and|&|n)[\s-]+span\b|\bford\s+escorts?\b/,
   /\btake\s+my\s+test\s+(?:kit|sample|tube|strip|result)s?\b/,
   /\b(?:while|when|before|after|so)\s+i\s+(?:can\s+)?take\s+my\s+(?:test|exam)\b/,
-  // Taking a relative somewhere
-  /\bescort\s+(?:my|our)\s+(?:elderly\s+)?(?:mom|mum|dad|mother|father|grandma|grandpa|grandmother|grandfather|parents|son|daughter|kids?|child|children|aunt|uncle)\b/,
+  // Taking someone somewhere
+  /\bescort\s+(?:my|our|his|her|their|an?|the)\s+(?:(?:elderly|old|older|younger|little|blind|disabled)\s+)?(?:mom|mum|dad|mother|father|grandma|grandpa|grandmother|grandfather|parents?|son|daughter|kids?|child|children|aunt|uncle|wife|husband|partner|sister|brother|niece|nephew|cousin|friends?|neighbou?rs?|roommate|family|guests?|visitors?|patient|dog)\b/,
+  /\bescort\s+(?:me|us|him|her|them)\s+(?:to|from|home|back|through|across|while|when)\b/,
   // A colour
   /\bnude[\s-]+(?:colou?r(?:ed)?|shade|beige|heels|pumps|lipstick|tights|sandals|shoes|nail\s+polish)\b/,
   // Tools, not weapons

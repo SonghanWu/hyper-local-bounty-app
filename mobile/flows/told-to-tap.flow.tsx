@@ -7,7 +7,7 @@
 import fs from 'fs';
 import { database, Network, phoneFor, stripeEvent, type Phone } from './support';
 import type { Tapped } from './support/device';
-import { chat, emailFor, logIn, logOut, newcomer, openMyGig, somewhere } from './support/people';
+import { chat, emailFor, logIn, logOut, neighbours, newcomer, openMyGig, somewhere } from './support/people';
 import { paidGig, setUpPayouts } from './support/seed';
 
 const jwt = require('../../backend/node_modules/jsonwebtoken');
@@ -294,6 +294,17 @@ test.each(KINDS)('%s (%s): tapped with the app closed, then again from the backg
   await check();
   await backToTabs(phone);
   await phone.sees('Save changes');
+});
+
+test('a gig opens nearby while Nearby is on screen: the list has what the banner tells of', async () => {
+  const [ann, ben] = await neighbours('Ann', 'Ben');
+  await ben.sees('Gigs near you');
+  const title = 'Hold the ladder';
+  const id = await paidGig(ann, title, 20);
+  await ben.rest();
+  expect(ben.reads(title)).toBe(false);
+  ben.device.pushListeners.forEach((listener) => listener({ request: { content: { data: { type: 'NEW_ORDER', orderId: id } } } }));
+  await ben.sees(title);
 });
 
 test('"your payout was returned" names no gig: tapping it leaves them where they were, app closed or open', async () => {

@@ -25,6 +25,18 @@ export const normalizePhone = (value: unknown) => {
   return /\d/.test(digits) ? digits : '';
 };
 
+/**
+ * The ways one number may have been stored, for looking it up: people leave out their own
+ * country's code, which here is +1. The first one is the same for all of them.
+ */
+export const phoneForms = (phone: string): string[] => {
+  const number = normalizePhone(phone) as string;
+  const american = number.match(/^(?:\+?1|001)?([2-9]\d{2}[2-9]\d{6})$/)?.[1];
+  if (american) return [`+1${american}`, `1${american}`, american, `001${american}`];
+  const abroad = number.match(/^(?:\+|00)(\d+)$/)?.[1];
+  return abroad ? [`+${abroad}`, `00${abroad}`] : [number];
+};
+
 export class RegisterDto {
   // Email is required: it's how accounts are verified (no SMS costs).
   @Transform(({ value }) => (typeof value === 'string' ? value.trim().toLowerCase() : value))

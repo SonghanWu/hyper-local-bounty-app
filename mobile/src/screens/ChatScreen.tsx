@@ -453,7 +453,7 @@ export default function ChatScreen({ route, navigation }: ChatScreenProps) {
           icon="chatbubble-ellipses-outline"
           title="This chat isn't yours any more"
           problem
-          body="Only the two people in a gig can read its chat, and you are no longer one of them."
+          body="This chat is for the two people in the gig, and you are no longer one of them."
         />
       </View>
     );

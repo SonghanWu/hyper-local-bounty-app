@@ -131,6 +131,25 @@ test('into a tunnel and out far away: no fixes, then everything is about the new
   await ben.sees('1 gig within 2 km');
 });
 
+test('the iPhone loses its position for a moment: the server and the map go on following', async () => {
+  const spot = somewhere();
+  const ann = await newcomer(phoneFor('Ann'), spot);
+  await share(ann);
+  await ann.tap('Map');
+  await ann.until(() => ann.device.watchers.size === 2, 'sharing and the map to follow');
+  [...ann.device.watchFailures].forEach((fail) => fail());
+  expect(ann.device.watchers.size).toBe(0);
+  await new Promise((resolve) => setTimeout(resolve, 11_000));
+  await ann.until(() => ann.device.watchers.size === 2, 'both to follow again');
+  // Leaving the map and switching off still end them
+  await ann.tap('Nearby');
+  await ann.until(() => ann.device.watchers.size === 1, 'the map to stop following');
+  [...ann.device.watchFailures].forEach((fail) => fail());
+  await logOut(ann);
+  await new Promise((resolve) => setTimeout(resolve, 11_000));
+  expect(ann.device.watchers.size).toBe(0);
+}, 90_000);
+
 test('walking with the app open: after the map has found the new place, the list is about it too', async () => {
   const start = somewhere();
   const end = north(start, 3000);

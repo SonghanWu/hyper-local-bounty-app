@@ -99,6 +99,14 @@ export interface DeviceState {
   notificationsAllowed: boolean;
   /** Where pushes reach this phone. Null is a simulator, which gets none. */
   pushToken: string | null;
+  /** What the lock screen shows. */
+  tray: string[];
+  /** Who hears of a push that arrives while the app is open. */
+  pushListeners: Set<(notification: object) => void>;
+  /** Calling these is the phone losing its position for a moment. */
+  watchFailures: Set<() => void>;
+  /** The text size in the phone's settings. Android's largest is 2, the iPhone's 3.57. */
+  fontScale: number;
   /** Google's or Apple's push service can't be reached. */
   pushServiceDown: boolean;
   /** Expo hands the token out only once this resolves, as on a slow network. */
@@ -158,6 +166,10 @@ jest.mock('./device-state', () => ({
     modalStuck: false,
     notificationsAllowed: true,
     pushToken: null,
+    fontScale: 1,
+    watchFailures: new Set(),
+    tray: [],
+    pushListeners: new Set(),
     pushServiceDown: false,
     pushTokenHeld: null,
     startedFrom: null,
@@ -292,6 +304,7 @@ jest.mock('expo-location', () => {
     watchPositionAsync: async (
       options: { mayShowUserSettingsDialog?: boolean },
       onLocation: (p: unknown) => void,
+      onError?: (reason: string) => void,
     ) => {
       // No watch without permission (LocationModule.kt watchPositionImplAsync, EXPermissionsMethodsDelegate on iOS)
       if (!device.locationAllowed) throw new Error('Location permission is not granted');
@@ -299,7 +312,14 @@ jest.mock('expo-location', () => {
       if (device.watchStartsAfter) await new Promise((resolve) => setTimeout(resolve, device.watchStartsAfter));
       if (device.locationOn && device.gpsMs !== Infinity) onLocation(position());
       device.watchers.add(onLocation);
-      return { remove: () => void device.watchers.delete(onLocation) };
+      // One error ends the watch, and only who asked hears of it (LocationsStreamer.swift)
+      const fail = () => {
+        device.watchers.delete(onLocation);
+        device.watchFailures.delete(fail);
+        onError?.('The operation couldn’t be completed. (kCLErrorDomain error 0.)');
+      };
+      device.watchFailures.add(fail);
+      return { remove: () => void (device.watchers.delete(onLocation), device.watchFailures.delete(fail)) };
     },
   };
 });
@@ -373,7 +393,11 @@ jest.mock('expo-notifications', () => {
       return device.lastTap;
     },
     clearLastNotificationResponse: () => void (device.lastTap = null),
-    addNotificationReceivedListener: () => ({ remove: () => undefined }),
+    addNotificationReceivedListener: (listener: (notification: object) => void) => {
+      device.pushListeners.add(listener);
+      return { remove: () => void device.pushListeners.delete(listener) };
+    },
+    dismissAllNotificationsAsync: async () => void (device.tray.length = 0),
     addNotificationResponseReceivedListener: (onTap: (response: unknown) => void) => {
       device.tapNotification = (what: Tapped) => onTap((device.lastTap = tapOn(what)));
       return { remove: () => undefined };

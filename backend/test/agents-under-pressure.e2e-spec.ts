@@ -343,6 +343,11 @@ describe('the owner edits the gig', () => {
 });
 
 describe('text and notices', () => {
+  it('refuses a gig without a description, which would read "undefined"', async () => {
+    const { key } = await setUp();
+    for (const description of [undefined, null, '']) expect((await draft(key, { description })).status).toBe(400);
+  });
+
   it('takes the longest description with the note added, also in emoji', async () => {
     const { key } = await setUp();
     for (const letter of ['a', '\u{1F600}']) {

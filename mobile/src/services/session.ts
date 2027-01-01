@@ -38,6 +38,7 @@ export async function clearSession({ expired = false } = {}) {
   const steps = [
     () => authApi.logout(),
     () => notificationService.forgetThisPhone(),
+    () => notificationService.clearShown(),
     () => (owner ? locationService.keepChoiceFor(owner) : locationService.forgetChoice()),
     () => locationService.forgetShared(),
     () => (owner ? unfinishedGig.keepFor(owner) : unfinishedGig.forget()),

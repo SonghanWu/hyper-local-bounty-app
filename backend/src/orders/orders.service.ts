@@ -1162,6 +1162,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
             });
           tell(order.helperId, 'you were');
           tell(order.requesterId, 'the helper was');
+          for (const update of updates) await this.holdUpdateMail(manager, update);
         }).catch((error) => this.tellIfHelperCannotBePaid(error));
         updates.forEach((update) => this.notifyOrderUpdate(update));
       } catch (error) {
@@ -1286,6 +1287,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       const restCents = toCents(order.rewardAmount) - (disputedCents ?? toCents(order.rewardAmount));
       /** Rare: the bank wants only a part of the payment back. */
       const partOf = restCents > 0 ? `${dollars(disputedCents)} of the ${dollars(toCents(order.rewardAmount))}` : null;
+      /** With what a refund in Stripe returned before, which the bank can't ask for again. */
+      const isAllThatIsLeft = restCents <= (order.refundedCents ?? 0);
       const tell = (to: string | null, status: string, message: string) => {
         if (to) updates.push({ to, payload: { orderId: order.id, title: order.title, status, message } });
       };
@@ -1379,7 +1382,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           }
           if (held) {
             mail = 'The bank opened a chargeback. The reward is frozen. Answer it in the Stripe dashboard before its deadline.';
-          } else if (partOf && order.paymentStatus === OrderPaymentStatus.PAID_OUT) {
+          } else if (partOf && !isAllThatIsLeft && order.paymentStatus === OrderPaymentStatus.PAID_OUT) {
             mail = `The bank opened a chargeback over ${partOf} after the order was completed. The helper keeps their payment. Answer it in the Stripe dashboard before its deadline.`;
           } else if (
             order.paymentStatus === OrderPaymentStatus.PAID_OUT &&
@@ -1534,7 +1537,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
               ? kept > 0
                 ? `The chargeback was lost, so the requester has ${partOf} back and the order is cancelled. PinGig still holds the other ${dollars(kept)}: refund it in the Stripe dashboard${order.helperId ? ', or decide whether to pay the helper for work already done' : ''}.`
                 : `The chargeback over ${partOf} was lost and the order is cancelled. Nothing of the reward is left to refund: the rest was refunded before.${order.helperId ? ' Decide whether to pay the helper for work already done.' : ''}`
-              : `The chargeback over ${partOf} was lost after the helper was paid. PinGig bears the loss.`;
+              : order.stripeTransferReversalId
+                ? mail
+                : `The chargeback over ${partOf} was lost after the helper was paid. PinGig bears the loss.`;
           }
           if (ours) {
             close(
@@ -2420,6 +2425,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           if (order.status !== OrderStatus.ACCEPTED || order.chargebackAt || !this.cancelRequestExpired(order)) return;
           const toHelper = await this.refundAndCancel(manager, order, order.helperId);
           updates.push(toHelper, { ...toHelper, to: order.requesterId });
+          for (const update of updates) await this.holdUpdateMail(manager, update);
         });
         updates.forEach((update) => this.notifyOrderUpdate(update));
       } catch (error) {
@@ -2584,7 +2590,10 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     await this.mailOrderUpdate(
       userId,
       message,
-      !hours ? '' : `This mail is ${hours === 1 ? 'an hour' : `${hours} hours`} late, so you have less time than it says. The gig's page in the app shows until when.\n\n`,
+      // News like "you were paid" is as good hours later
+      !hours || !/\d+ hours/.test(message)
+        ? ''
+        : `This mail is ${hours === 1 ? 'an hour' : `${hours} hours`} late, so you have less time than it says. The gig's page in the app shows until when.\n\n`,
     );
   }
 

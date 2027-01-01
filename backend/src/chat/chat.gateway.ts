@@ -92,6 +92,8 @@ export class ChatGateway implements OnGatewayInit, OnGatewayConnection, OnGatewa
     exceptSocketId?: string,
   ) {
     const rooms = participants.filter(Boolean).map((userId) => this.room(orderId, userId));
+    // No room at all would be everybody
+    if (!rooms.length) return;
     this.server
       .to(rooms)
       .except(exceptSocketId ?? [])
