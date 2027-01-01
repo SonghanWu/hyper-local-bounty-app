@@ -66,14 +66,16 @@ export interface PaymentGateway {
 
 /**
  * Stripe repeats its first answer to an idempotency key for a day, a refusal
- * too. Nothing moved under a key that was refused, so once the reason is gone
- * the next try gets a key of its own.
+ * and a server error too. Nothing moved under a key that was refused, so once the
+ * reason is gone the next try gets a key of its own. After a server error something
+ * may have: callers look for it first, and Stripe moves no more than was paid.
  */
 async function pastRefusals<T>(key: string, send: (idempotencyKey: string) => Promise<T>): Promise<T> {
   try {
     return await send(key);
   } catch (error) {
-    if (error?.type !== 'StripeInvalidRequestError' || error.headers?.['idempotent-replayed'] !== 'true') throw error;
+    const isAnswer = error?.type === 'StripeInvalidRequestError' || error?.type === 'StripeAPIError';
+    if (!isAnswer || error.headers?.['idempotent-replayed'] !== 'true') throw error;
     return send(`${key}-${Date.now()}`);
   }
 }
@@ -103,18 +105,18 @@ export class StripeGateway implements PaymentGateway {
   }
 
   async createPaymentIntent({ amountCents, customerId, orderId, requesterId, insteadOf = undefined, isNewCustomer = false }) {
-    const pi = await this.stripe.paymentIntents.create(
-      {
-        amount: amountCents,
-        currency: 'usd',
-        customer: customerId,
-        automatic_payment_methods: { enabled: true },
-        transfer_group: `order_${orderId}`,
-        metadata: { orderId, requesterId },
-        description: `PinGig task ${orderId}`,
-      },
-      { idempotencyKey: ['pi', orderId, insteadOf, isNewCustomer && customerId].filter(Boolean).join('-') },
-    );
+    const payment = {
+      amount: amountCents,
+      currency: 'usd',
+      customer: customerId,
+      automatic_payment_methods: { enabled: true },
+      transfer_group: `order_${orderId}`,
+      metadata: { orderId, requesterId },
+      description: `PinGig task ${orderId}`,
+    };
+    const key = ['pi', orderId, insteadOf, isNewCustomer && customerId].filter(Boolean).join('-');
+    // One made twice is paid once: only the newest reaches the phone
+    const pi = await pastRefusals(key, (idempotencyKey) => this.stripe.paymentIntents.create(payment, { idempotencyKey }));
     return { id: pi.id, clientSecret: pi.client_secret! };
   }
 
