@@ -489,7 +489,7 @@ test.each(BOTH)('%s: words in the chat field when the phone closes the app twice
 });
 
 test('a message that arrived without the phone knowing, then the app closed twice: in the chat once, and not in the field', async () => {
-  const link = await Faulty.start();
+  const link = await Network.start();
   const spot = somewhere();
   const ann = await newcomer(phoneFor('Ann'), spot);
   let bo = await newcomer(phoneFor('Bo', link), spot);
@@ -498,7 +498,7 @@ test('a message that arrived without the phone knowing, then the app closed twic
   await openMyGig(bo, 'Lend a ladder', 'Helping');
   await bo.tap('Chat with Ann');
   await chatIsLive(bo);
-  link.deafen();
+  link.swallows = 'down';
   await chat(bo, 'Ladder is in the car');
   // The phone waits 10 seconds for the answer
   const since = Date.now();
