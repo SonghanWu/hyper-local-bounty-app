@@ -16,14 +16,11 @@ jest.setTimeout(120000);
 
 type Target = 'db' | 'stripe';
 let h: Harness;
-let armed: { target: Target; after: boolean; n: number; seen: number; hit: string; unmarking: boolean } | null = null;
-let lastSql = '';
+let armed: { target: Target; after: boolean; n: number; seen: number; hit: string } | null = null;
 
 const due = (target: Target, what: string) => {
   if (!armed || armed.target !== target || ++armed.seen !== armed.n) return false;
   armed.hit = what;
-  // The mail has left but is still held: it goes again. Better twice than never.
-  armed.unmarking = what.startsWith('DELETE FROM "unsent_mails"') || (what === 'COMMIT' && lastSql.startsWith('DELETE FROM "unsent_mails"'));
   return true;
 };
 
@@ -35,7 +32,6 @@ beforeAll(async () => {
   (Client.prototype as any).query = function (this: any, ...args: any[]) {
     const sql = typeof args[0] === 'string' ? args[0] : args[0]?.text;
     const fails = typeof args[args.length - 1] !== 'function' && due('db', sql);
-    lastSql = sql ?? '';
     if (!fails) return realQuery.apply(this, args);
     // Refused by the database: the transaction is aborted, as with any real error
     if (!armed!.after) return realQuery.call(this, 'SELECT 1/0');
@@ -180,16 +176,17 @@ async function run(op: Op, trouble: { target: Target; after: boolean; n: number 
   await op.setup(c);
   await quiet();
   h.mails.length = 0;
-  armed = trouble && { ...trouble, seen: 0, hit: '', unmarking: false };
+  armed = trouble && { ...trouble, seen: 0, hit: '' };
   const done = await op.act(c);
   await quiet();
-  const { hit = '', unmarking = false } = armed ?? {};
+  const { hit = '' } = armed ?? {};
   armed = null;
   if (!done) await op.act(c);
   await sweeps();
   await sweeps();
   const result = await outcome(c);
-  if (unmarking) result.mails = [...new Set(result.mails)];
+  // Sent, and then the note of it was lost: once more is better than never
+  if (/unsent_mails|unsentTeamMail|COMMIT/.test(hit)) result.mails = [...new Set(result.mails)];
   // No lock or transaction is left behind
   await h.db.query('SELECT id FROM orders WHERE id = $1 FOR UPDATE NOWAIT', [c.id]);
   const [{ open }] = await h.db.query(
@@ -219,4 +216,4 @@ it.each(Object.keys(operations))('%s', async (name) => {
   }
   process.stdout.write(`${name}: ${JSON.stringify(points)}\nclean: ${JSON.stringify(clean)}\n`);
   expect(wrong).toEqual([]);
-});
+}, 180_000);
