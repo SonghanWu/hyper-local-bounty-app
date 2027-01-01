@@ -459,6 +459,7 @@ test('the login ends as the payment sheet opens: paid once, and there after logg
   expect(phone.device.sheetsShown).toBe(1);
 
   await logIn(phone, amy, NEW_PASSWORD);
+  await phone.answer('Gig posted');
   await openMyGig(phone, 'Move the piano');
   await phone.sees('Open');
   expect(phone.hasButton(/^Pay \$/)).toBe(false);

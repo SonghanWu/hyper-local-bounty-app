@@ -138,13 +138,14 @@ class GeofencingService {
     });
   }
 
-  /** Those whose warning may still be in the phone's list. */
-  private warned = new Set<string>();
+  /** Those with surely no warning in the phone's list: it can have one from before the app was closed. */
+  private clean = new Set<string>();
 
   /** A warning that is not true any more, in the app and in the phone's list. */
   private takeBack(orderId: string) {
     dropAlerts(warningKey(orderId));
-    if (!this.warned.delete(orderId)) return;
+    if (this.clean.has(orderId)) return;
+    this.clean.add(orderId);
     Notifications.dismissNotificationAsync(warningKey(orderId)).catch((error) =>
       console.warn('Could not take back a warning:', error),
     );
@@ -186,7 +187,7 @@ class GeofencingService {
    */
   private async sendLocalNotification(title: string, body: string, orderId: string) {
     try {
-      this.warned.add(orderId);
+      this.clean.delete(orderId);
       await Notifications.scheduleNotificationAsync({
         // The next one about this gig takes its place
         identifier: warningKey(orderId),
@@ -223,6 +224,7 @@ class GeofencingService {
     this.monitoredOrders.forEach((_, orderId) => this.takeBack(orderId));
     this.monitoredOrders.clear();
     this.heard.clear();
+    this.clean.clear();
     this.here = null;
     console.log('🛑 Stopped monitoring all orders');
   }

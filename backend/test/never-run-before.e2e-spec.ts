@@ -180,6 +180,18 @@ describe('Mail that is down for a while', () => {
     expect(h.mails.filter((m) => m.to === ann.email && m.text.includes('dropped out'))).toHaveLength(2);
   });
 
+  it('a helper who let the 48 hours pass is mailed that the requester cancelled', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    await h.orders.cancelOrder(order.id, ann.id);
+    await allTold(5000);
+    await h.db.query(`UPDATE orders SET "cancelRequestedAt" = now() - interval '49 hours' WHERE id = $1`, [order.id]);
+    h.mails.length = 0;
+    await h.orders.cancelOrder(order.id, ann.id);
+    await allTold(5000);
+    expect(h.mails.filter((m) => m.to === ben.email && m.text.includes('has been cancelled'))).toHaveLength(1);
+    expect(h.mails.filter((m) => m.to === ann.email)).toHaveLength(0);
+  });
+
   it('the database dropping out as a cancellation is mailed does not lose that mail', async () => {
     const order = await h.acceptedOrder(ann, ben);
     const queue = () => h.db.getRepository(UnsentMail).countBy({ userId: ben.id });

@@ -2150,6 +2150,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         // Nobody has accepted, the helper ran out of time, or the helper backs out
         // of a cancellation or dispute (which gives the requester what they asked)
         notify = await this.refundAndCancel(manager, order, isRequester ? order.helperId : order.requesterId, { onlyUnpaid });
+        // The helper let the 48 hours pass, so they may not see a push either
+        if (isRequester && notify) await this.holdUpdateMail(manager, notify);
         if (onlyUnpaid) {
           notify = {
             to: order.requesterId,

@@ -131,16 +131,29 @@ test('asked to cancel: nobody is told to hurry back, or to cancel, while that is
   await ann.tap('Cancel gig');
   await ann.answer('Cancel this gig?', 'Cancel gig');
   await ann.answer('Cancellation requested');
-  await openMyGig(ben, 'Fix the gate', 'Helping');
-  await ben.sees('Agree to cancel');
-  expect(inTray(ben)).toBe(0);
+  // Heard of on whichever screen they are
+  await ben.until(() => inTray(ben) === 0, 'for the warning to go');
   await walk(ben, north(spot, 900), 600);
   expect(warnings(ben)).toEqual([]);
+  await openMyGig(ben, 'Fix the gate', 'Helping');
 
   await ben.tap('Decline');
   await ben.answer('Decline cancellation?', 'Decline');
   await walk(ben, north(spot, 1000), 600);
   expect(warnings(ben)).toEqual([]);
+});
+
+test('the helper drops out: the requester is not warned about a gig nobody is coming to', async () => {
+  const { spot, ann, ben } = await takenGig();
+  await openMyGig(ann, 'Fix the gate');
+  await share(ann);
+  await openMyGig(ben, 'Fix the gate', 'Helping');
+  await ben.tap('Cancel gig');
+  await ben.answer(/./, 'Drop out');
+  await ann.until(() => ann.device.dialogs.length > 0 || ann.reads('Gigs near you'), 'to hear of it');
+  for (let i = 0; i < 10; i++) await ann.rest();
+  await walk(ann, north(spot, 900), 600);
+  expect(warnings(ann)).toEqual([]);
 });
 
 test('the app closed and opened while helping: the warning still comes, without visiting My gigs first', async () => {

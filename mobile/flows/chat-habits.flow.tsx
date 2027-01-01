@@ -176,6 +176,7 @@ test('a link without http is the whole address, not its first half', async () =>
     'example.com',
     'https://en.wikipedia.org/wiki/Café',
     'münchen.de',
+    'bạnhmì.com',
   ];
   await chat(ann, `One ${links.join(' two ')} end`);
   await ben.sees(/^ end$|end$/);
