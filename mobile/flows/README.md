@@ -48,6 +48,7 @@ services. It also fails if the backend logged an error that no screen showed.
 | `blocking` | Blocking and reporting from a gig, the chat and the wallet, on iPhone and Android, then unblocking |
 | `server-trouble` | Restarts, 500, 502 pages, 429 and late answers (`support/server-trouble.ts`): nothing done twice, no programmer's words |
 | `two-phones` | One account on two phones, two accounts on one phone: who gets the notifications, logins that ended elsewhere |
+| `old-and-new-phone` | One account on two phones: a tablet with location refused, one chat typed in from both, the same button on both |
 | `gig-page-waits` | What the gig page asks and says while the bank holds the payment; a day of three gigs with every page checked against the server after each step |
 | `time-and-dates` | Time zones, New Year, "… ago", a wrong phone clock, the 48 and 72 hours running out on screen |
 | `typed-text` | Emoji, Chinese, Arabic, very long text, pasted spaces and line breaks, amounts, words wrongly taken as banned |
