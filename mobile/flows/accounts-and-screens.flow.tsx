@@ -62,7 +62,7 @@ test('someone who skipped the code can still verify when they first post', async
   await phone.answer('Verify your email first', 'Send code');
   await phone.type('6-digit code', '000000');
   await phone.tap('Verify email');
-  await phone.sees(/invalid|incorrect|expired/i);
+  await phone.sees(/^That code is wrong/);
   await phone.type('6-digit code', await mailedCode(email));
   await phone.tap('Verify email');
   await phone.answer('Email verified');
