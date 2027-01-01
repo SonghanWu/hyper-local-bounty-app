@@ -106,14 +106,17 @@ export default function HomeScreen({ navigation }: Props) {
     };
     unfinishedGig.read().then((gig) => (posting.current ??= gig));
     tellAboutStartedPayment();
-    locationService.isSwitchedOff().then((off) => {
-      setWantsAlerts(!off);
-      // The server may not have heard of it yet, or got a position from another phone
+    // The server may not have heard of it yet, or got a position from another phone
+    const keepOff = async () => {
+      const off = await locationService.isSwitchedOff();
       if (off) locationService.forgetPosition();
-    });
+      return off;
+    };
+    keepOff().then((off) => setWantsAlerts(!off));
     websocketService.on('connect', handleConnect);
     const appState = AppState.addEventListener('change', (state) => {
       if (state !== 'active') return;
+      keepOff();
       locateAgain();
       followMine();
       notificationService.isRefused().then(setRefusesNotifications);
