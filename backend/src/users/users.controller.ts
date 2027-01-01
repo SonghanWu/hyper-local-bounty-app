@@ -138,7 +138,7 @@ export class UsersController {
       throw new BadRequestException('Invalid Expo push token format');
     }
 
-    await this.usersService.savePushToken(userId, expoPushToken);
+    await this.usersService.savePushToken(userId, expoPushToken, req.user);
 
     console.log(`Push token saved for user ${userId}`);
 
