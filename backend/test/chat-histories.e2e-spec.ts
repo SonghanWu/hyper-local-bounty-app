@@ -111,7 +111,7 @@ async function history(seed: number, log: string[]) {
       !deleted.has(otherId) &&
       order.status !== OrderStatus.CANCELLED;
     if (how === 'agent') {
-      const now = said.filter((s) => s.turn === turnOf(order));
+      const now = said.filter((s) => isTheirs(s.turn, turnOf(order)));
       const lastReply = now.map((s) => s.from !== ann).lastIndexOf(true);
       fits &&= order.status === OrderStatus.ACCEPTED && now.slice(lastReply + 1).filter((s) => s.agent).length < 3;
       // After a handover it has to look who it is writing to
