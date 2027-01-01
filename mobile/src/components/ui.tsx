@@ -151,6 +151,17 @@ export function useAnnounce(message: string | false | null | undefined) {
   }, [message]);
 }
 
+/** VoiceOver or TalkBack is on. */
+export function useScreenReader(): boolean {
+  const [isOn, setIsOn] = useState(false);
+  useEffect(() => {
+    AccessibilityInfo.isScreenReaderEnabled().then(setIsOn, () => undefined);
+    const changes = AccessibilityInfo.addEventListener('screenReaderChanged', setIsOn);
+    return () => changes.remove();
+  }, []);
+  return isOn;
+}
+
 /** The keyboard's return key leads to the next field. */
 export const goOn = (next: RefObject<TextInput | null>) => ({
   returnKeyType: 'next' as const,
