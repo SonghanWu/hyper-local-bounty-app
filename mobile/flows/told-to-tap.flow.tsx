@@ -119,7 +119,7 @@ async function showsGig(phone: Phone, id: string) {
   const right = () => phone.reads(title) && phone.reads('Requester') && phone.reads(statusWord(id));
   await until(phone, () => {
     // News that arrives while looking is read and put away
-    if (phone.reads('Gig updated')) phone.device.dialogs.length = 0;
+    if (phone.reads('Gig updated')) phone.putAway();
     return right();
   });
   expect({ title: phone.reads(title), page: phone.reads('Requester'), state: phone.reads(statusWord(id)), lines: right() ? [] : phone.lines() }).toEqual({
@@ -133,7 +133,7 @@ async function showsGig(phone: Phone, id: string) {
 
 /** One Back, and they are on the tabs. */
 async function backToTabs(phone: Phone) {
-  phone.device.dialogs.length = 0;
+  phone.putAway();
   await phone.goBack();
   await until(phone, () => phone.hasButton('My gigs'));
   expect(phone.hasButton('My gigs')).toBe(true);
@@ -486,7 +486,7 @@ test('news tapped while "Accept this gig?" is up for another gig: what they acce
   expect(bo.device.dialogs.map((d) => `${d.title}: ${d.message}`)).toEqual([
     `Gig accepted: About "${asked}": Use the chat to agree on the details.`,
   ]);
-  bo.device.dialogs.length = 0;
+  bo.putAway();
   await showsGig(bo, otherId);
   expect([row(askedId).status, row(otherId).status]).toEqual(['ACCEPTED', 'PENDING']);
 });
@@ -567,7 +567,7 @@ test('the login ran out weeks ago and a notification starts the app: asked to lo
   await tapClosed(ann, id);
   await ann.sees('New to PinGig?');
   expect(ann.reads(title)).toBe(false);
-  ann.device.dialogs.length = 0;
+  ann.putAway();
   await logIn(ann, email);
   await ann.sees('Gigs near you');
   await openMyGig(ann, title);

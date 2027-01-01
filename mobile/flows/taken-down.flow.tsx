@@ -233,7 +233,7 @@ describe('an account is suspended while its app is open', () => {
       await ben.phone.tap('Wallet');
       await aMoment(ben.phone);
       expect(ben.phone.reads('Please log in again')).toBe(false);
-      ben.phone.device.dialogs.length = 0;
+      ben.phone.putAway();
       network.restore();
       await ben.phone.leaveAndReturn();
       await thrownOut(ben.phone);

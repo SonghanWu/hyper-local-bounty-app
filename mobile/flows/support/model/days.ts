@@ -231,7 +231,7 @@ export class Days {
     await phone.closeApp();
     // What the dead app would still have said, nobody hears
     await this.quiet(who, 900);
-    phone.device.dialogs.length = 0;
+    phone.putAway();
     await phone.openApp();
     await phone.sees('Gigs near you');
   }

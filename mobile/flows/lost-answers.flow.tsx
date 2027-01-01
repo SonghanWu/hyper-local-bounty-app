@@ -284,7 +284,6 @@ test('report, answer lost: sending it again does not file it twice', async () =>
     await ann.tap('Report or block');
     await ann.answer('Options', 'Report');
     // Android shows the reasons two at a time
-    if (ann.device.os === 'android') for (let page = 0; page < 2; page++) await ann.answer('Why are you reporting this?', 'More…');
     await ann.answer('Why are you reporting this?', 'Spam');
   };
   link.next = 'lost';
@@ -305,7 +304,7 @@ test('drop out, mark done, report a problem, ask to cancel, decline, agree: the 
     await bo.goHome();
     await openNearbyGig(bo, 'Many buttons');
     await accept(bo);
-    ann.device.dialogs.length = 0;
+    ann.putAway();
   };
 
   // Drop out: a 502 first changes nothing, then the answer is lost

@@ -132,7 +132,7 @@ describe('Logins', () => {
     await changePassword(mine, 'Rainy456day');
     await other.tap('My gigs');
     await other.answer('Please log in again');
-    other.device.dialogs.length = 0;
+    other.putAway();
     await other.sees('New to PinGig?');
     await logIn(other, email);
     await other.sees('Invalid credentials');

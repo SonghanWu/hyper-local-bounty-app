@@ -177,7 +177,7 @@ test('one person, two phones: saving the details on one does not undo the new ti
   await tablet.tap('Save changes');
   await pause(tablet);
   const told = popups(tablet);
-  tablet.device.dialogs.length = 0;
+  tablet.putAway();
   await mine.leaveAndReturn();
   await mine.sees('Mower is in the shed');
   // Fine too: saying that it changed elsewhere, instead of saving over it

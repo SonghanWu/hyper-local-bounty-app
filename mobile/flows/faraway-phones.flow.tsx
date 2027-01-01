@@ -233,7 +233,7 @@ test.each([
 async function mapsLink(phone: Phone): Promise<Spot> {
   await phone.tap('Open in Maps');
   const link = phone.device.openedLinks.at(-1)!;
-  const [latitude, longitude] = link.split('daddr=')[1].split(',').map(Number);
+  const [latitude, longitude] = link.match(/(?:daddr|destination)=([^&]+)/)![1].split(',').map(Number);
   return { latitude, longitude };
 }
 

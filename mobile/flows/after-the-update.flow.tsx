@@ -54,7 +54,7 @@ async function chatting(title: string, network?: Network) {
   await setUpPayouts(bo);
   const id = await paidGig(ann, title);
   await bo.call('post', `/orders/${id}/accept`);
-  bo.device.dialogs.length = 0;
+  bo.putAway();
   return { ann, bo, id };
 }
 

@@ -45,11 +45,7 @@ test('a 502 page while the payment opens: said in plain words, and paid once lat
   const [ann] = await annAndBen();
   server.on(/payment-sheet$/, { status: 502 });
   await fillInGig(ann, 'Fix a shelf');
-  // Android shows them in the order they came, an iPhone the newest on top
-  const failedFirst = process.env.FLOW_OS === 'android';
-  if (!failedFirst) await ann.answer('Payment needed');
-  const told = await ann.answer('Payment failed');
-  if (failedFirst) await ann.answer('Payment needed');
+  const [told] = await ann.answerBoth('Payment failed', 'Payment needed');
   await openMyGig(ann, 'Fix a shelf');
   await ann.tap(/^Pay /);
   await ann.answer('Payment received');

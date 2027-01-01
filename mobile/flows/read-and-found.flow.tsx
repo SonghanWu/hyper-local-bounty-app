@@ -83,8 +83,7 @@ test('notifications refused: "Alerts for new gigs" does not sit there switched o
   sam.device.notificationsAllowed = false;
   await newcomer(sam);
   await sam.sees('Alerts for new gigs');
-  const isOn = () =>
-    sam.elements().find((n) => n.props.accessibilityLabel === 'Alerts for new gigs' && n.props.onChange)!.props.value;
+  const isOn = () => sam.isOn('Alerts for new gigs');
   const saysWhy = sam.reads(/notifications (are )?(off|turned off|not allowed)|allow notifications/i);
   expect({ switchedOn: isOn(), saysWhy }).not.toEqual({ switchedOn: true, saysWhy: false });
 });

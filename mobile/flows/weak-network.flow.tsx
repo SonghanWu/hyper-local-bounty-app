@@ -142,7 +142,7 @@ test('without a connection every tab says so, and works again afterwards', async
   for (const tab of ['My gigs', 'Wallet', 'Map', 'Nearby']) {
     await ann.tap(tab);
     await ann.rest();
-    ann.device.dialogs.length = 0;
+    ann.putAway();
   }
   network.restore();
   await ann.tap('My gigs');
@@ -159,7 +159,7 @@ test('with a third of all connections failing, an insistent person still gets th
   for (let i = 0; i < 15; i++) {
     await ann.tap(['My gigs', 'Wallet', 'Nearby', 'Map'][i % 4]);
     await ann.rest();
-    ann.device.dialogs.length = 0;
+    ann.putAway();
   }
   network.loss = 0;
   await openMyGig(ann, 'Stubborn gig');

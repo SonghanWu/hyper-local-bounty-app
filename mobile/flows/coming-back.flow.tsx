@@ -205,7 +205,7 @@ test('the password is changed elsewhere while away: one request to log in, and n
   await ann.sees('Please log in again');
   await sleep(3000);
   expect(titles(ann)).toEqual(['Please log in again']);
-  ann.device.dialogs.length = 0;
+  ann.putAway();
   await ann.goTo('background');
   await ann.goTo('active');
   await sleep(2000);

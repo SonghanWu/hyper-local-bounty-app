@@ -331,7 +331,7 @@ test('logging out while a new name is being saved: the next person still sees th
   await signIn(phone, boEmail);
   release();
   await sleep(AFTERMATH_MS);
-  phone.device.dialogs.length = 0;
+  phone.putAway();
 
   await phone.tap('My gigs');
   await phone.sees("Bo's own gig");
@@ -360,7 +360,7 @@ test('saving a password, logging out before the answer, then opening the app aga
   await logOut(phone);
   release();
   await sleep(AFTERMATH_MS);
-  phone.device.dialogs.length = 0;
+  phone.putAway();
 
   await phone.closeApp();
   await phone.openApp();
@@ -387,7 +387,7 @@ test('saving a password, logging out before the answer, then someone else loggin
   await signIn(phone, boEmail);
   release();
   await sleep(AFTERMATH_MS);
-  phone.device.dialogs.length = 0;
+  phone.putAway();
 
   expect((await phone.call('get', '/users/me')).user.email).toBe(boEmail);
 });

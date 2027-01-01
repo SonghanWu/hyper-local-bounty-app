@@ -40,7 +40,7 @@ function measure(phone: Phone, where: string) {
     const name = props.accessibilityLabel ?? textIn(node);
 
     // Links within a sentence are as high as their line
-    if (props.onClick && type !== 'Text' && type !== 'TextInput' && props.accessible !== false && !PIN.test(name) && !/, tab, /.test(name)) {
+    if (props.onClick && type !== 'Text' && type !== 'TextInput' && props.accessible !== false && !PIN.test(name) && !/, tab, /.test(name) && !TABS.includes(name)) {
       const slop = (a: string) => (typeof props.hitSlop === 'number' ? props.hitSlop : (props.hitSlop?.[a] ?? 0));
       const height = size(node, 'height');
       const width = size(node, 'width');
@@ -84,7 +84,8 @@ const announced = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
 /** Read out on an iPhone, and on Android by a live region around it. */
 async function isAnnounced(phone: Phone, words: string) {
   await phone.sees(words);
-  await phone.until(() => announced.mock.calls.some(([said]) => said.startsWith(words)), `"${words}" to be announced`);
+  // VoiceOver has to be told. TalkBack reads the live region by itself
+  if (phone.device.os === 'ios') await phone.until(() => announced.mock.calls.some(([said]) => said.startsWith(words)), `"${words}" to be announced`);
   const live = phone
     .elements()
     .some((n) => n.props.accessibilityLiveRegion === 'polite' && textIn(n).includes(words));
@@ -196,8 +197,12 @@ test('what goes wrong is read out: the list, the map, a chat and the wallet', as
     await ann.closeApp();
     ann.device.locationOn = false;
     ann.device.lastKnown = null;
+    // Android asks to switch it on, once by each screen that needs it
+    const declines = () => ann.device.os === 'android' && ann.answer('Turn on device location?', 'No thanks');
     await ann.openApp();
+    await declines();
     await ann.tap('Map');
+    await declines();
     await isAnnounced(ann, "Can't find your location");
     look(ann, 'Map without a position');
     expect([...problems]).toEqual([]);

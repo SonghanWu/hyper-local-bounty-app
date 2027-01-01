@@ -369,13 +369,21 @@ export class Phone {
   }
 
   /** Read the dialog on screen and press one of its buttons. */
-  async answer(title: Match, button = 'OK') {
+  async answer(title: Match, button = 'OK'): Promise<Dialog> {
     let dialog: Dialog | undefined;
     await this.until(() => {
       dialog = device.dialogs[device.dialogs.length - 1];
       return !!dialog && matches(dialog.title, title);
     }, `the dialog ${title}`);
     const choice = dialog!.buttons.find((b) => (b.text ?? 'OK') === button);
+    // Android shows three buttons at most, so the app puts the rest behind this one
+    const more = dialog!.buttons.find((b) => b.text === 'More…');
+    if (!choice && more) {
+      device.dialogs.pop();
+      more.onPress?.();
+      await this.settle();
+      return this.answer(title, button);
+    }
     if (!choice) {
       throw new Error(`${title} has no ${button}: ${dialog!.buttons.map((b) => b.text).join(', ')}`);
     }
@@ -383,6 +391,13 @@ export class Phone {
     choice.onPress?.();
     await this.settle();
     return dialog!;
+  }
+
+  /** Two that came one after the other: Android shows them in that order, an iPhone the newest on top. */
+  async answerBoth(first: string, second: string) {
+    const inTurn = device.os === 'android' ? [first, second] : [second, first];
+    const read = [await this.answer(inTurn[0]), await this.answer(inTurn[1])];
+    return device.os === 'android' ? read : read.reverse();
   }
 
   /**
@@ -450,14 +465,18 @@ export class Phone {
     this.checkForCrash('after the back button');
   }
 
+  /** Which way a switch stands. Android's calls it `on`. */
+  isOn(label: string): boolean {
+    const { props } = this.nodes().find((n) => n.props.accessibilityLabel === label && n.props.onChange)!;
+    return props.value ?? props.on;
+  }
+
   /** Flip a switch. */
   async toggle(label: string) {
     const find = () =>
       this.nodes().find((n) => n.props.accessibilityLabel === label && n.props.onChange);
     await this.until(() => !this.isCovered() && !!find(), `to switch ${label}`);
-    const { props } = find()!;
-    // Android's switch calls it `on`
-    props.onChange({ nativeEvent: { value: !(props.value ?? props.on) } });
+    find()!.props.onChange({ nativeEvent: { value: !this.isOn(label) } });
     await this.settle();
   }
 

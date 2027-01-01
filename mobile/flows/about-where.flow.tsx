@@ -34,7 +34,7 @@ const FAR = 'You are far from this gig';
 async function heard(phone: Phone, shows: () => boolean) {
   for (const end = realNow() + 15_000; !shows() && realNow() < end; ) await phone.rest();
   expect(shows()).toBe(true);
-  phone.device.dialogs.length = 0;
+  phone.putAway();
 }
 
 /** The phones' clocks can be moved on, instead of waiting. */

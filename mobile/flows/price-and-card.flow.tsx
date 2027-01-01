@@ -218,8 +218,8 @@ test('two cards declined, a bank check given up, the app killed after the next o
   const { ann, ben } = await pair();
   ann.device.card = 'decline';
   await fillInGig(ann, 'Errand with a fussy bank', '47.05');
-  await ann.answer('Payment needed');
-  expect((await ann.answer('Payment failed')).message).toBe('Your card was declined.');
+  const [failed] = await ann.answerBoth('Payment failed', 'Payment needed');
+  expect(failed.message).toBe('Your card was declined.');
   await openMyGig(ann, 'Errand with a fussy bank');
   await ann.tap('Pay $47.05 to publish');
   await ann.answer('Payment failed');
@@ -239,7 +239,7 @@ test('two cards declined, a bank check given up, the app killed after the next o
   await ann.closeApp();
   // Jest can't kill what the app had started: let it run out, and drop what it left
   await new Promise((resolve) => setTimeout(resolve, 7000));
-  ann.device.dialogs.length = 0;
+  ann.putAway();
   await ann.closeApp();
   await ann.openApp();
   await openMyGig(ann, 'Errand with a fussy bank');

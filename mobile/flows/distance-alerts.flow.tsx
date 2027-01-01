@@ -151,6 +151,7 @@ test('two gigs at once: each warns by its own name; finished, handed over or can
   expect(warnings(ben)).toEqual(['"Trim the hedge" - You are 900m away (max: 500m)']);
 
   // Ben drops out of the hedge and Cat takes it
+  ben.putAway();
   await openMyGig(ben, 'Trim the hedge', 'Helping');
   await ben.tap('Cancel gig');
   await ben.answer('Drop out of this gig?', 'Drop out');

@@ -516,7 +516,7 @@ class Walk {
   private async toTab(d: Device, tab: string) {
     const { phone } = d;
     for (let i = 0; i < 6; i++) {
-      phone.device.dialogs.length = 0;
+      phone.putAway();
       if (await press(phone, tab)) return true;
       if (!(await press(phone, 'Close'))) {
         if (!phone.canGoBack()) return false;
@@ -865,11 +865,11 @@ class Walk {
   private async leftOpen(d: Device) {
     const { phone } = d;
     for (let i = 0; i < 4; i++) await phone.rest();
-    phone.device.dialogs.length = 0;
+    phone.putAway();
     await phone.leaveAndReturn();
     await sleep(600);
     await phone.rest();
-    phone.device.dialogs.length = 0;
+    phone.putAway();
     if (onLogin(phone) || phone.device.modalOnScreen) return;
     const { world, rows } = await this.truth();
     const who = d.account.name;
@@ -966,7 +966,7 @@ class Walk {
     }
     for (let i = 0; i < 4; i++) {
       for (let r = 0; r < 4; r++) await phone.rest();
-      phone.device.dialogs.length = 0;
+      phone.putAway();
       if (onLogin(phone)) {
         await this.logIn(d);
         continue;
@@ -998,7 +998,7 @@ class Walk {
     await phone.goHome();
     await phone.walkTo(this.spot);
     for (const tab of [...TABS.slice(1), 'Nearby']) {
-      phone.device.dialogs.length = 0;
+      phone.putAway();
       await phone.tap(tab);
       await sleep(150);
       await this.settled(d, tab);
@@ -1018,7 +1018,7 @@ class Walk {
   /** The pins and their cards hold the gigs the server has around here, no others. */
   private async map(d: Device) {
     const { phone } = d;
-    phone.device.dialogs.length = 0;
+    phone.putAway();
     await phone.tap('Map');
     await phone.tap('2 km');
     const { latitude, longitude } = this.spot;
@@ -1052,7 +1052,7 @@ class Walk {
     for (const d of this.devices) {
       const { phone } = d;
       await phone.goHome();
-      phone.device.dialogs.length = 0;
+      phone.putAway();
       await phone.tap('Nearby');
       for (let i = 0; i < 60 && !alertsSwitch(phone); i++) await phone.rest();
       if (d.alerts === undefined) continue;
@@ -1096,7 +1096,7 @@ class Walk {
     const open = g.status === 'PENDING' && g.money === 'PAID';
     if (!mine && !open) return;
     await phone.goHome();
-    phone.device.dialogs.length = 0;
+    phone.putAway();
     if (mine) {
       await phone.tap('My gigs');
       await phone.tap(new RegExp(`^${g.by === who ? 'Posted' : 'Helping'} \\(`));

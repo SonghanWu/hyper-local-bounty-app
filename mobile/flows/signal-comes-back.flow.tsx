@@ -69,7 +69,8 @@ async function takenGig(requester: Phone, helper: Phone, title: string) {
   await setUpPayouts(helper);
   const id = await paidGig(requester, title);
   await helper.call('post', `/orders/${id}/accept`);
-  requester.device.dialogs.length = helper.device.dialogs.length = 0;
+  requester.putAway();
+  helper.putAway();
   return id;
 }
 
@@ -458,7 +459,7 @@ test('ten blinks while the gig is finished from the other phone: the open page e
   }
   await back(ann, 'Is the work done?');
   await ann.sees('Is the work done?');
-  ann.device.dialogs.length = 0;
+  ann.putAway();
   await ann.goBack();
   await ann.tap('Nearby');
   await postGig(ann, 'After the blinking');

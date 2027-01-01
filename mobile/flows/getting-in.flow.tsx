@@ -453,7 +453,7 @@ test('the login ends as the payment sheet opens: paid once, and there after logg
   await phone.sees('Please log in again');
   await phone.sees('New to PinGig?');
   await sleep(AFTERMATH_MS * 2);
-  phone.device.dialogs.length = 0;
+  phone.putAway();
   expect(phone.device.sheetsShown).toBe(1);
 
   await logIn(phone, amy, NEW_PASSWORD);
@@ -497,7 +497,7 @@ test('the login ends in an open chat: it says so by itself, and only the same pe
   await phone.sees(/Requester|Couldn't load this gig/);
   expect(phone.lines().join('\n')).not.toMatch(/2580|key is|Still there/);
   expect(phone.hasButton(/^Chat with/)).toBe(false);
-  phone.device.dialogs.length = 0;
+  phone.putAway();
   await phone.goHome();
   await logOut(phone);
 

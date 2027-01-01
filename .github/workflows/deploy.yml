@@ -88,12 +88,13 @@ jobs:
   # The real app on simulated phones, tapping its way through whole gigs
   # against a real backend with the in-memory Stripe.
   click-through:
-    name: Click-through Tests (${{ matrix.part }})
+    name: Click-through Tests (${{ matrix.phone }} ${{ matrix.part }})
     runs-on: ubuntu-latest
-    # About 25 minutes on one machine
+    # About 25 minutes for each kind of phone on one machine
     strategy:
       fail-fast: false
       matrix:
+        phone: [ios, android]
         part: [1, 2, 3, 4, 5, 6]
 
     steps:
@@ -127,6 +128,8 @@ jobs:
 
       - name: Click-through tests
         working-directory: mobile
+        env:
+          FLOW_OS: ${{ matrix.phone }}
         run: npm run test:flows -- --shard=${{ matrix.part }}/6
 
   # ── CI: Integration Tests ─────────────────────────────────────────────

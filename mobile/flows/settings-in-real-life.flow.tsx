@@ -109,7 +109,7 @@ test('the distance changed again and again, Save hammered on a slow line: the la
     line.next = 'slow';
     await ann.tap('Save changes', { times: 3 });
     await ann.answer('Changes saved');
-    ann.device.dialogs.length = 0;
+    ann.putAway();
     await shows(ann, '1 km');
     expect(record(email).radius).toBe(1000);
     await ann.tap('5 km');

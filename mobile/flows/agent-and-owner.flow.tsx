@@ -257,8 +257,8 @@ test('a draft withdrawn just as the owner pays is not announced as visible to he
   };
   await ann.tap(PAY);
   await ann.sees('Cancelled');
-  await until(() => ann.device.dialogs.some((d) => d.title !== 'Gig updated'), 'a word about the payment');
-  const said = ann.device.dialogs.map((d) => `${d.title}: ${d.message}`).join(' ');
+  await until(() => ann.news().some((d) => d.title !== 'Gig updated'), 'a word about the payment');
+  const said = ann.news().map((d) => `${d.title}: ${d.message}`).join(' ');
   expect(said).not.toMatch(/visible to helpers|Helpers can see/);
 });
 

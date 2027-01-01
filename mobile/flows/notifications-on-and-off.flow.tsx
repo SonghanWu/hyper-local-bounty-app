@@ -268,8 +268,7 @@ test('one account on two phones: the one in use takes the notifications, and log
 
 // ── The switch ────────────────────────────────────────────────────────
 
-const sharing = (phone: Phone): boolean =>
-  phone.elements().find((n) => n.props.accessibilityLabel === 'Share my location' && n.props.onChange)!.props.value;
+const sharing = (phone: Phone): boolean => phone.isOn('Share my location');
 
 test('"Share my location" switched off again: no more news of gigs near that spot', async () => {
   const home = somewhere();

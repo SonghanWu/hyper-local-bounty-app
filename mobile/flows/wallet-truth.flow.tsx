@@ -58,7 +58,8 @@ async function disputed(ann: Phone, ben: Phone, title: string, reward: number, r
   await ann.call('post', `/orders/${id}/dispute`);
   await until(async () => (await gig(ann, id)).status !== 'ACCEPTED', `a ruling on ${title}`);
   for (let i = 0; i < 5; i++) await ann.rest();
-  ann.device.dialogs.length = ben.device.dialogs.length = 0;
+  ann.putAway();
+  ben.putAway();
   return id;
 }
 
@@ -149,7 +150,7 @@ test('chargebacks opened, won and lost: the helper reads what was taken back and
   await news(ann, won, 'charge.dispute.closed', { ...dispute(won), status: 'won' });
   await news(ann, lost, 'charge.dispute.closed', { ...dispute(lost), status: 'lost' });
   await news(ann, held, 'charge.dispute.closed', { ...dispute(held), status: 'lost' });
-  ben.device.dialogs.length = 0;
+  ben.putAway();
 
   const rows = await wallet(ben, 'Earned: Won case');
   expect(rows).toEqual({

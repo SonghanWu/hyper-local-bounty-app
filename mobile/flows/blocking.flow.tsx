@@ -118,7 +118,6 @@ test('after the gig: reported and blocked from the wallet, the history stays on 
   await ann.tap('Report or block');
   await ann.answer('Options', 'Report');
   // Android shows the reasons two at a time
-  if (ann.device.os === 'android') await ann.answer('Why are you reporting this?', 'More…');
   await ann.answer('Why are you reporting this?', 'Scam or fraud');
   await ann.answer('Report sent');
   await block(ann, 'Ben');
