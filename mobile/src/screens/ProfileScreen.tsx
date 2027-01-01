@@ -271,7 +271,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
         behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
       >
         <ScrollView contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
-          <Text style={[type.title, styles.title]}>Profile</Text>
+          <Text accessibilityRole="header" style={[type.title, styles.title]}>Profile</Text>
 
           <StampRow />
 
@@ -338,7 +338,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
 
           {blocked.length > 0 && (
             <View style={styles.blocked}>
-              <Text style={[type.strong, styles.section]}>Blocked people</Text>
+              <Text accessibilityRole="header" style={[type.strong, styles.section]}>Blocked people</Text>
               {blocked.map((person) => (
                 <View key={person.id} style={styles.linkRow}>
                   <Text style={[type.body, styles.fill]}>

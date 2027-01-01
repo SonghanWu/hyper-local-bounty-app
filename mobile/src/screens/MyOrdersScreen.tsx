@@ -140,7 +140,7 @@ export default function MyOrdersScreen({ navigation }: Props) {
   return (
     <SafeAreaView style={styles.screen} edges={['top']}>
       <View style={styles.header}>
-        <Text style={type.title}>My gigs</Text>
+        <Text accessibilityRole="header" style={type.title}>My gigs</Text>
         <Choices
           options={[
             { value: 'posted', label: `Posted (${posted.length})` },

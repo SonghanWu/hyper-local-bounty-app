@@ -98,7 +98,7 @@ export default function RegisterScreen({ navigation }: Props) {
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
         keyboardShouldPersistTaps="handled"
       >
-        <Text style={type.title}>Create your account</Text>
+        <Text accessibilityRole="header" style={type.title}>Create your account</Text>
         <Text style={[type.body, styles.subtitle]}>
           Post gigs, or pick them up and get paid.
         </Text>

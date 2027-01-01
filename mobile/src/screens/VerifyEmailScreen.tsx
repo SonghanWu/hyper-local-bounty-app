@@ -140,7 +140,7 @@ export default function VerifyEmailScreen({ navigation, route }: Props) {
         contentContainerStyle={[styles.content, { paddingBottom: insets.bottom + 24 }]}
         keyboardShouldPersistTaps="handled"
       >
-        <Text style={type.title}>Check your email</Text>
+        <Text accessibilityRole="header" style={type.title}>Check your email</Text>
         <Text style={[type.body, styles.subtitle]}>
           {codeSent
             ? `We sent a 6-digit code to ${email}. Enter it to start posting and accepting gigs.`

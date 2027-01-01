@@ -107,7 +107,7 @@ export default function LoginScreen({ navigation }: Props) {
             <Image source={require('../../assets/logo.png')} style={styles.logo} />
             <Text style={styles.wordmark}>PinGig</Text>
           </View>
-          <Text style={styles.headline}>Local help,{'\n'}on the map</Text>
+          <Text accessibilityRole="header" style={styles.headline}>Local help,{'\n'}on the map</Text>
         </View>
 
         <View style={[styles.form, { paddingBottom: insets.bottom + 16 }]}>
