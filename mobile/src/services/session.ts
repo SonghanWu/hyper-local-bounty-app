@@ -25,7 +25,7 @@ const INSTALLED = 'installed';
 export async function clearSession({ expired = false } = {}) {
   const owner = expired && (await me(false).catch(() => null))?.id;
   // With what the app was closed on, which only the phone still has
-  if (owner) await Promise.all([restoreDrafts(), newGigWords.restore()]);
+  if (owner) await Promise.all([restoreDrafts(), newGigWords.restore(false)]);
   const stored = owner ? await unsentMessages.all() : [];
   const sending = [...stored, ...stillSending().filter(({ id }) => !stored.some((message) => message.id === id))];
   loginChanged();

@@ -86,14 +86,14 @@ const onPhone = keptOnPhone<Drafts>('chat_drafts', () => {
 });
 
 function putBack({ drafts, people, sent }: Drafts): void {
-  // Written since, it is newer
-  drafts.forEach(([key, text]) => chatDrafts.has(key) || change(key, text));
   people.forEach(([orderId, person]) => chattingWith.has(orderId) || chattingWith.set(orderId, person));
   sent.forEach(([id, message]) => {
     unconfirmed.set(id, message);
     // In its field again, so not to be put there a second time
     void unsentMessages.settled(id);
   });
+  // Last, as this writes all of it to the phone. Written since, it is newer
+  drafts.forEach(([key, text]) => chatDrafts.has(key) || change(key, text));
 }
 
 /** From before the app was closed, if it was them. */

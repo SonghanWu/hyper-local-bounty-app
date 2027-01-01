@@ -1,3 +1,4 @@
+import api from './api';
 import { keptOnPhone } from './kept-on-phone';
 import { unfinishedGig } from './unfinished-gig';
 
@@ -22,6 +23,19 @@ const onPhone = keptOnPhone<TypedGig>('new_gig_words', () => {
   return aside?.words ? { of: aside.words, owner: aside.owner } : null;
 });
 
+/** Sent, but the app was closed before the answer: then it is under My gigs already. */
+async function hasArrived(title: string, description: string): Promise<boolean> {
+  try {
+    const gig = await unfinishedGig.read();
+    const sent = JSON.parse(gig?.content ?? '{}');
+    if (!gig || sent.title !== title.trim() || sent.description !== description.trim()) return false;
+    return !!(await api.get(`/orders/${gig.id}`)).data.order;
+  } catch {
+    // It never arrived, or nobody can say: posted again it keeps its id, so it is there once
+    return false;
+  }
+}
+
 export const newGigWords = {
   keep(typed: TypedGig): void {
     words = typed.title || typed.description || typed.reward ? typed : null;
@@ -34,12 +48,10 @@ export const newGigWords = {
     onPhone.reset();
   },
   /** From before the app was closed, if it was them. */
-  async restore(): Promise<void> {
+  async restore(mayAsk = true): Promise<void> {
     const { title, description, reward } = (await onPhone.read()) ?? {};
     if (typeof title !== 'string' || typeof description !== 'string' || typeof reward !== 'string') return;
-    // That one was sent, and is under My gigs unless it never arrived
-    const sent = await unfinishedGig.read().then((gig) => JSON.parse(gig?.content ?? '{}')).catch(() => ({}));
-    if (sent?.title === title.trim() && sent.description === description.trim()) return;
+    if (mayAsk && (await hasArrived(title, description))) return onPhone.save();
     if (!words && !aside) words = { title, description, reward };
   },
   /** `owner`: whose login expired. Without one they logged out, and nothing stays. */

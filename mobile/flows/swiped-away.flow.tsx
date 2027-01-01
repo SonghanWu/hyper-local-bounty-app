@@ -488,6 +488,35 @@ test.each(BOTH)('%s: words in the chat field when the phone closes the app twice
   network.stop();
 });
 
+test('a message that arrived without the phone knowing, then the app closed twice: in the chat once, and not in the field', async () => {
+  const link = await Faulty.start();
+  const spot = somewhere();
+  const ann = await newcomer(phoneFor('Ann'), spot);
+  let bo = await newcomer(phoneFor('Bo', link), spot);
+  const id = await takenGig(ann, bo, 'Lend a ladder');
+  const field = () => bo.elements().find((n) => n.props.placeholder === 'Type a message')?.props.value;
+  await openMyGig(bo, 'Lend a ladder', 'Helping');
+  await bo.tap('Chat with Ann');
+  await chatIsLive(bo);
+  link.deafen();
+  await chat(bo, 'Ladder is in the car');
+  // The phone waits 10 seconds for the answer
+  const since = Date.now();
+  while (Date.now() - since < 25000 && field() !== 'Ladder is in the car') await bo.rest();
+  expect(field()).toBe('Ladder is in the car');
+  bo = await killed(bo);
+  link.stop();
+  await reopen(bo);
+  await awhile(bo, 1);
+  bo = await killed(bo);
+  await reopen(bo);
+  await openMyGig(bo, 'Lend a ladder', 'Helping');
+  await bo.tap('Chat with Ann');
+  await bo.sees('Ladder is in the car');
+  await bo.until(() => field() === '', 'an empty field');
+  expect(database('SELECT 1 FROM chat_messages WHERE "orderId" = $1 AND message = $2', [id, 'Ladder is in the car'])).toHaveLength(1);
+});
+
 // ── Forms and accounts ──────────────────────────────────────────────
 
 test.each(BOTH)('%s: the phone closes the app over a half-written gig: nothing was posted, and the words are still there', async (os) => {
@@ -513,6 +542,34 @@ test.each(BOTH)('%s: the phone closes the app over a half-written gig: nothing w
   await ann.tap('Post a gig');
   await ann.sees(/your current location/);
   expect(ann.typedIn(TITLE_FIELD)).toBe('');
+});
+
+test('posting failed and the phone closed the app: the words are there if the gig is not, and gone if it is', async () => {
+  const network = await Network.start();
+  let ann = await newcomer(phoneFor('Ann', network));
+  const inTheForm = async () => {
+    await ann.tap('Post a gig');
+    await ann.sees(/your current location/);
+    return ann.typedIn(TITLE_FIELD);
+  };
+  await ann.tap('Post a gig');
+  await ann.type(TITLE_FIELD, 'Sweep the yard');
+  await ann.type('Reward in dollars', '20');
+  network.cut();
+  await ann.tap('Continue to payment');
+  await ann.answer('Could not post your gig');
+  ann = await killed(ann, 'ios', server);
+  network.stop();
+  await reopen(ann);
+  await awhile(ann, 1);
+  expect(await inTheForm()).toBe('Sweep the yard');
+  // This time it arrives, and the answer doesn't
+  await killedBeforeTheAnswer(ann, /^POST \/orders$/, () => ann.tap('Continue to payment'));
+  ann = await killed(ann);
+  await reopen(ann);
+  await awhile(ann, 1);
+  expect(await inTheForm()).toBe('');
+  expect(count(await ann.myGigs(), 'Sweep the yard')).toBe(1);
 });
 
 test('a half-written gig and the app closed: for whoever wrote it, not for the next person on the phone', async () => {
