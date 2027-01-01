@@ -252,6 +252,7 @@ export default function HomeScreen({ navigation }: Props) {
     const login = currentLogin();
     setWantsAlerts(true);
     await locationService.forgetChoice();
+    if (login !== currentLogin()) return;
     await locate();
     // Without location nothing is sent, and no alert would ever come
     // Switched off, wait for their answer to Android's question, which may still be open
