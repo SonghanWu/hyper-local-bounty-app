@@ -205,7 +205,7 @@ export class Phone {
     forgetDrafts();
     dropDraftsAside();
     interruptedEdits.clear();
-    newGigWords.setAside();
+    newGigWords.reset();
     // Nothing that was still on its way or waiting for a next try goes on
     loginChanged();
     const pushes = notificationService as any;

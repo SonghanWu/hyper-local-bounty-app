@@ -106,6 +106,7 @@ export default function HomeScreen({ navigation }: Props) {
       followMine();
     };
     unfinishedGig.read().then((gig) => (posting.current ??= gig));
+    void newGigWords.restore();
     tellAboutStartedPayment();
     // The server may not have heard of it yet, or got a position from another phone
     const keepOff = async () => {

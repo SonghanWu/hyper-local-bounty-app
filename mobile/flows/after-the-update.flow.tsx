@@ -87,6 +87,7 @@ const EVERY_KEY = [
   'started_payment',
   'unsent_messages',
   'notifications_asked',
+  'new_gig_words',
 ];
 
 test.each([
