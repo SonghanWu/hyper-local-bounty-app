@@ -661,10 +661,13 @@ class World {
             if (step.seen !== undefined && step.seen !== y.title && !retry) return false;
             return TAPS[step.do](m, y, who, step.title);
           },
-          run: () =>
-            step.do === 'edit'
+          run: async () => {
+            // Their page is open, and shows who helps now
+            if (step.do === 'complete') await http('GET', `/orders/${x.id}`);
+            return step.do === 'edit'
               ? http('PUT', `/orders/${x.id}`, { title: step.title })
-              : http('POST', `/orders/${x.id}/${path}`, step.seen === undefined ? {} : { title: step.seen }),
+              : http('POST', `/orders/${x.id}/${path}`, step.seen === undefined ? {} : { title: step.seen });
+          },
         };
       }
       case 'chat': {
