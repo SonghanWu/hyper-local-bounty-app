@@ -509,7 +509,7 @@ test('cancelled, and the alert tapped hours later with the app open on the walle
   await hal.phone.doesNotSee('Changed their mind');
 });
 
-test('the server is down when an old alert is tapped: said plainly, and the gig opens on the next tap', async () => {
+test('the server is down when an old alert is tapped: said plainly, and the gig opens once it is back', async () => {
   const server = await ServerTrouble.start();
   try {
     const home = somewhere();
@@ -519,10 +519,11 @@ test('the server is down when an old alert is tapped: said plainly, and the gig 
     const gig = await street.post('Try me twice');
     server.on(/^GET \/orders\/[0-9a-f-]{36}$/, { status: 502 });
     await openFromAlert(hal.phone, gig);
-    await hal.phone.answer("Couldn't load this gig");
-    await hal.phone.sees('Gigs near you');
-    await hal.phone.tap('Try me twice');
+    await hal.phone.sees("Couldn't load this gig");
+    await hal.phone.sees(/^PinGig has a problem right now/);
+    // By itself: they tap nothing
     await hal.phone.sees('Requester');
+    await hal.phone.sees('Try me twice');
     expect(server.hits).toBe(1);
   } finally {
     server.stop();

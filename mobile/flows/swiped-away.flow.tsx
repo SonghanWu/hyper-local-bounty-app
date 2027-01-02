@@ -753,7 +753,7 @@ test.each(BOTH)('%s: a tap on "done" starts the app: the gig is there to confirm
   await ann.sees('Gigs near you');
 });
 
-test('a tap starts the app, with no signal: said plainly, and the gig opens on a tap once it is back', async () => {
+test('a tap starts the app, with no signal: said plainly, and the gig opens once it is back', async () => {
   const network = await Network.start();
   const spot = somewhere();
   const ann = await newcomer(phoneFor('Ann', network), spot);
@@ -764,9 +764,9 @@ test('a tap starts the app, with no signal: said plainly, and the gig opens on a
   network.cut();
   ann.device.startedFrom = id;
   await ann.openApp();
-  await ann.answer("Couldn't load this gig");
+  await ann.sees("Couldn't load this gig");
   network.restore();
-  ann.device.tapNotification(id);
+  // By itself: the page kept asking
   await ann.sees('Is the work done?');
   network.stop();
 });

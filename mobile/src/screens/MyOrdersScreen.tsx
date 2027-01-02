@@ -35,6 +35,7 @@ interface Order {
   chargebackAt?: string | null;
   cancelRequestedAt?: string | null;
   cancelDeclinedAt?: string | null;
+  refundFailedAt?: string | null;
   requester: {
     id: string;
     name: string;
@@ -157,6 +158,8 @@ export default function MyOrdersScreen({ navigation }: Props) {
   const describe = (order: Order) => {
     const waiting = toDo(order);
     if (waiting) return waiting;
+    // Theirs to know, not to do: the team sends it another way
+    if (activeTab === 'posted' && order.refundFailedAt) return "Your refund didn't reach your card";
     const when = formatTimestamp(order.createdAt);
     if (activeTab === 'helping') return `For ${order.requester.name}, posted ${when}`;
     return order.helper && order.status !== 'CANCELLED'

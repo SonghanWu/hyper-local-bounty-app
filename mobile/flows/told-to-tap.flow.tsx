@@ -633,21 +633,20 @@ test('the login ran out weeks ago and a notification starts the app: asked to lo
 
 // ── No signal ───────────────────────────────────────────────────────
 
-test('no signal, tapped with the app closed: it says so, leaves them signed in, and works once the signal is back', async () => {
+test('no signal, tapped with the app closed: it says so, leaves them signed in, and opens by itself once the signal is back', async () => {
   const network = await Network.start();
   const { ann, id } = await taken(unique('Offline tap'), network);
   await ann.closeApp();
   network.cut();
   await tapClosed(ann, id);
-  await ann.answer("Couldn't load this gig");
-  await until(ann, () => ann.hasButton('My gigs'));
-  expect({ tabs: ann.hasButton('My gigs'), stuck: ann.canGoBack(), login: ann.reads('New to PinGig?') }).toEqual({
-    tabs: true,
+  await ann.sees("Couldn't load this gig");
+  await ann.sees("Can't reach PinGig. Check your connection and try again.");
+  expect({ stuck: !ann.canGoBack(), login: ann.reads('New to PinGig?'), dialogs: ann.device.dialogs }).toEqual({
     stuck: false,
     login: false,
+    dialogs: [],
   });
   network.restore();
-  ann.device.tapNotification(id);
   await showsGig(ann, id);
   await backToTabs(ann);
   network.stop();

@@ -103,4 +103,7 @@ test('a refund that fails: the gig page stops saying the money is back', async (
   await stripeEvent('refund.failed', { payment_intent: ann.device.lastPayment });
   await ann.answer('Gig updated');
   await ann.sees("Your refund didn't reach your card");
+  await ann.goBack();
+  await ann.sees('My gigs');
+  await ann.sees("Your refund didn't reach your card");
 });
