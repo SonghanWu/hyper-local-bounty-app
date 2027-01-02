@@ -1,3 +1,5 @@
+import { existsSync } from 'fs';
+import { join } from 'path';
 import { Logger } from '@nestjs/common';
 import { PaymentsService } from './payments.service';
 import { StripeGateway } from './stripe-gateway';
@@ -40,6 +42,14 @@ describe('Payment settings', () => {
     const service = start(env);
     expect(service.enabled).toBe(true);
     expect((service as any).gateway).toBeInstanceOf(StripeGateway);
+  });
+
+  it('sends helpers back from Stripe to pages that the website has', () => {
+    const { onboardingReturnUrl, onboardingRefreshUrl } = start(LIVE) as any;
+    expect([onboardingReturnUrl, onboardingRefreshUrl]).toEqual(['https://pin-gig.com/payouts/done', 'https://pin-gig.com/payouts/retry']);
+    for (const url of [onboardingReturnUrl, onboardingRefreshUrl]) {
+      expect(existsSync(join(__dirname, '../../../website', `${new URL(url).pathname}.html`))).toBe(true);
+    }
   });
 
   it.each(['strpe', 'Stripe', 'stripe ', ''])('refuses PAYMENTS_MODE="%s"', (mode) => {
