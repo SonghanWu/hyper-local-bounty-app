@@ -34,7 +34,7 @@ async function boot(): Promise<Instance> {
   const child = spawn('node', ['-r', path.join(__dirname, 'month-end.js'), path.join(BACKEND, 'dist/main.js')], {
     cwd: BACKEND,
     // No deadline sweeps: the shared backend does those, for every file's gigs
-    env: { ...process.env, PORT: String(port), CANCEL_SWEEP_SECONDS: '86400' },
+    env: { ...process.env, TZ: 'UTC', PORT: String(port), CANCEL_SWEEP_SECONDS: '86400' },
     stdio: ['ignore', out, out],
   });
   process.on('exit', () => child.kill('SIGKILL'));

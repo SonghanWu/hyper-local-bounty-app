@@ -20,7 +20,7 @@ async function takeDown(id: string) {
   await promisify(execFile)(
     'node',
     [...stand('month-end.js'), ...stand('pushes.js'), 'dist/scripts/moderate.js', 'remove-gig', id],
-    { cwd: BACKEND, env: { ...process.env, CANCEL_SWEEP_SECONDS: '86400' } },
+    { cwd: BACKEND, env: { ...process.env, TZ: 'UTC', CANCEL_SWEEP_SECONDS: '86400' } },
   );
 }
 

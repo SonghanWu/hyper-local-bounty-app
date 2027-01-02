@@ -54,5 +54,5 @@ export function happenedAt(
       .finally(() => client.end());
   `;
   const cwd = path.resolve(__dirname, '../../../backend');
-  execFileSync('node', ['-e', script, when.toISOString(), orderId], { cwd });
+  execFileSync('node', ['-e', script, when.toISOString(), orderId], { cwd, env: { ...process.env, TZ: 'UTC' } });
 }
