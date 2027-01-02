@@ -293,12 +293,13 @@ export default function MapScreen({ navigation }: Props) {
       : null;
   /** An older position still shows gigs, but not where they are now. */
   const isLost = !!currentLocation && (isDenied || isOff);
+  // Only for test accounts: they are spread around the world
   const hasFarGigs = nearbyOrders.some((order) => order.distance > searchRadius);
   const count =
     trouble ??
     (!hasLoaded || pinsRadius !== searchRadius
       ? 'Looking for gigs'
-      : `${nearbyOrders.length} gig${nearbyOrders.length === 1 ? '' : 's'}${hasFarGigs ? '' : ` within ${formatDistance(searchRadius)}`}`);
+      : `${nearbyOrders.length} gig${nearbyOrders.length === 1 ? '' : 's'}${hasFarGigs ? ' at any distance (test account)' : ` within ${formatDistance(searchRadius)}`}`);
   // Trouble, or the answer to a distance they chose: the pins changing can't be heard
   useAnnounce(!isLoadingLocation && (trouble || (count !== 'Looking for gigs' && count)));
 

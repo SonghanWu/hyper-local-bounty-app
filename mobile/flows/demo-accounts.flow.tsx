@@ -1,6 +1,7 @@
 import { phoneFor, type Phone } from './support';
-import { chat, logIn, logOut, openMyGig, openNearbyGig, signUp, somewhere } from './support/people';
+import { chat, logIn, logOut, newcomer, openMyGig, openNearbyGig, signUp, somewhere } from './support/people';
 import { PIN } from './support/pin';
+import { paidGig } from './support/seed';
 
 /** Sign up one of the addresses the backend treats as a demo account. */
 async function demoUser(name: string, address: string, location = somewhere()) {
@@ -147,8 +148,10 @@ test('the map does not call gigs on the other side of the world nearby', async (
   await viewer.tap('Nearby');
   await viewer.pullToRefresh();
   await viewer.sees('London errand');
+  // A testers' report called it a broken filter
+  await viewer.sees('Test account: practice gigs are shown at any distance.');
   await viewer.tap('Map');
-  await viewer.sees(/^\d+ gigs?\b/);
+  await viewer.sees(/^\d+ gigs? at any distance \(test account\)$/);
   expect(viewer.lines().filter((line) => /within 2 km/.test(line) && /^[1-9]/.test(line))).toEqual([]);
 });
 
@@ -171,3 +174,25 @@ test('a block on a shared account can be undone, as the app promises', async () 
   await next.answer('Unblock Zed?', 'Unblock');
   await next.doesNotSee('Blocked people');
 });
+
+test('for everyone else the distance counts: the list and the map show the same gigs at each', async () => {
+  const home = somewhere();
+  const north = (km: number) => ({ ...home, latitude: home.latitude + km / 111.2 });
+  const poster = await newcomer(phoneFor('Ben'), home);
+  for (const km of [0.2, 0.75, 1.5, 4, 8, 13]) {
+    poster.device.location = north(km);
+    await paidGig(poster, `Errand ${km} km away`);
+  }
+  const ann = await newcomer(phoneFor('Ann'), home);
+  const wanted = { '500 m': 1, '1 km': 2, '5 km': 4, '10 km': 5, '2 km': 3 };
+  for (const [distance, count] of Object.entries(wanted)) {
+    await ann.tap(distance);
+    await ann.until(() => ann.lines().filter((line) => /^Errand/.test(line)).length === count, `${count} gigs at ${distance} in the list`);
+    expect(ann.reads(/Test account/)).toBe(false);
+  }
+  await ann.tap('Map');
+  for (const [distance, count] of Object.entries(wanted)) {
+    await ann.tap(distance);
+    await ann.sees(`${count} gig${count === 1 ? '' : 's'} within ${distance}`);
+  }
+}, 60_000);

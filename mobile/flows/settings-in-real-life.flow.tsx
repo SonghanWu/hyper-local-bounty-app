@@ -103,6 +103,24 @@ test('opening "Change password" while a slow name save is on its way: what is ty
     expect([field(ann, 'Current password'), field(ann, 'New password')]).toEqual(['Sunny123day', 'Rainy456day']);
   }));
 
+test('"Change password" opened by mistake: a way back, and nothing typed there is asked for later', async () => {
+  const email = emailFor('Ann');
+  const phone = await newcomer(phoneFor('Ann'), somewhere(), email);
+  const before = database('SELECT password FROM users WHERE email = $1', [email]);
+  await phone.tap('Profile');
+  await phone.tap('Change password');
+  await phone.type('New password', 'Half');
+  await phone.tap('Keep my password');
+  expect(field(phone, 'New password')).toBeUndefined();
+  await phone.type('Name', 'Annabel');
+  await save(phone);
+  expect(record(email).name).toBe('Annabel');
+  expect(database('SELECT password FROM users WHERE email = $1', [email])).toEqual(before);
+
+  await phone.tap('Change password');
+  expect(field(phone, 'New password')).toBe('');
+});
+
 test('the distance changed again and again, Save hammered on a slow line: the last choice wins, also after reopening', () =>
   onSlowLine(async (ann, line, email) => {
     for (const distance of ['500 m', '5 km', '2 km', '500 m', '1 km']) await ann.tap(distance);

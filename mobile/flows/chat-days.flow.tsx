@@ -142,6 +142,8 @@ async function days(seed: number, log: string[]) {
     },
     async swallow(s) {
       s.net.swallows = s.net.swallows ? null : pick(['up', 'down'] as const);
+      // What was swallowed never comes, and a real network would not go on after that as if nothing were missing
+      if (s.net.swallows) s.isDeaf = true;
       log.push(`   ${s.net.swallows ?? 'nothing'}`);
     },
     /** The message gets there but its answer doesn't, until the app gives up; half of the time they send it again. */
@@ -149,6 +151,7 @@ async function days(seed: number, log: string[]) {
       if (!s.inChat || field(s) === null || !isGood(s)) return;
       if (!field(s)) await moves.write(s);
       s.net.swallows = 'down';
+      s.isDeaf = true;
       await moves.send(s);
       await s.phone.until(() => s.phone.device.dialogs.length > 0, 'for word of the message').catch(() => undefined);
       await s.phone.until(() => s.phone.device.dialogs.length > 0, 'for word of the message').catch(() => undefined);

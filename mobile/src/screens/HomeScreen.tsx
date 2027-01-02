@@ -627,6 +627,9 @@ export default function HomeScreen({ navigation }: Props) {
                 {staleWords}
               </Text>
             )}
+            {isDemo && gigsRadius !== null && !!gigs?.some((gig) => gig.distance > gigsRadius) && (
+              <Text style={[type.small, styles.stale]}>Test account: practice gigs are shown at any distance.</Text>
+            )}
             {ready && (
             <View style={styles.alerts}>
               <View style={styles.setting}>
