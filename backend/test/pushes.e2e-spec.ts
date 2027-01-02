@@ -161,6 +161,10 @@ describe('Which phone', () => {
     expect(await token()).toBe(phone(ann));
     for (const odd of [undefined, null, 7, {}, ['x'], '']) expect((await off(odd)).status).toBe(400);
     expect(await token()).toBe(phone(ann));
+    // Somebody else's phone is not theirs to turn off, e.g. one they passed on
+    const ben = await person('Ben');
+    expect((await h.http('DELETE', '/users/push-token', { as: ben, body: { expoPushToken: phone(ann) } })).status).toBe(200);
+    expect(await token()).toBe(phone(ann));
     expect((await off(phone(ann))).status).toBe(200);
     expect(await token()).toBeNull();
   });

@@ -73,6 +73,7 @@ services. It also fails if the backend logged an error that no screen showed.
 | `lost-answers` | Sign up, log in, codes, passwords, profile, account deletion, block, report, gig buttons, payouts, log out: done but never answered, a 502, or 20 seconds |
 | `wallet-truth` | Every ending, chargebacks, support refunds, payout day and a returned payout: wallets against what Stripe did, to the cent |
 | `where-am-i` | Only approximate location, a late fix, moving with the form open or the app away, the date line and the pole |
+| `whereabouts` | Found by `alert-days`: location refused, or logged out and in again, without signal; the server then knows where they are exactly if it may |
 | `reviewer` | A store reviewer on the two demo accounts: refused permissions, links, report, block, filter, the next day's reviewer, money wording, password and deletion |
 | `every-way-back` | Back, swipe, Android back, tabs, notifications, cold starts and ended logins: where each one lands and what is still typed |
 | `shared-phone` | A household on one phone, an account deleted and made again, and answers that arrive after the next person has logged in |
@@ -133,6 +134,7 @@ services. It also fails if the backend logged an error that no screen showed.
 | `said-and-kept` | Location allowed but no position, location switched off under the Map, a code mail that fails late, words for a helper who has gone, drafts over an expired login |
 | `long-days` | The same accounts all day: requester and helper at once with three chats and drafts, a helper swap in an open chat before the first helper takes another gig, and a bad afternoon (code mail, location, swallowed messages, killed while paying) with one payout |
 | `large-text-and-by-ear` | One gig from sign-up to report, and failed lists, map and chat: names and states for a screen reader, errors read out, room for large text, targets of 44 points |
+| `keyboards` | Every field: which keyboard it brings up, what the phone may fill in, correct or capitalise, and its return key |
 | `busy-people` | Much going on at once: a helper with three gigs in different stages, four gigs posted back to back, both roles with one person, two gigs with one title, a notification over a half written gig, payouts Stripe cannot send to, a late "verify your email" |
 | `asked-and-answered` | Yes to a question the gig has moved past, a code from an older mail or typed after the app was closed, a chat nobody can write in |
 | `release-review` | Remembered too long: a code mail that fails after "Send a new code" was refused, and a lost answer to a password change before a new code was asked for |

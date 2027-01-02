@@ -441,6 +441,8 @@ class LocationService {
    * that back: on a tablet that never did, the position is the other phone's.
    */
   async forgetOwnPosition() {
+    // Or the next connection would be told again
+    this.latest = this.followed = null;
     if (await AsyncStorage.getItem(SHARED).catch(() => '1')) await this.forgetPosition();
   }
 

@@ -57,6 +57,11 @@ async function days(seed: number, log: string[]) {
   }
   /** Logged out of a phone without notifications: the server erases where they were by itself, a day later. */
   const unheard = new Set<string>();
+  /**
+   * Logged in where location is refused: what the server still knows may be from another phone of
+   * theirs, so this one leaves it alone until it has said something itself. It is used for a day.
+   */
+  const fromElsewhere = new Set<string>();
   const inSettings = async ({ phone }: Seat, change: () => void) => {
     await phone.goTo('background');
     change();
@@ -120,6 +125,7 @@ async function days(seed: number, log: string[]) {
       log.push(`   ${who} logs in`);
       await logIn(s.phone, who);
       await s.phone.sees('Gigs near you');
+      if (!s.phone.device.locationAllowed) fromElsewhere.add(who);
       Object.assign(s, { who, wants: true });
     },
     async restart(s) {
@@ -147,6 +153,7 @@ async function days(seed: number, log: string[]) {
         const [row] = database('SELECT "expoPushToken" AS push, "lastLatitude"::float AS lat, "lastLongitude"::float AS lng FROM users WHERE email = $1', [email]) as any[];
         if (row.push !== want.push) return `news goes to ${row.push}, not ${want.push}`;
         if (!want.at && unheard.has(email) && seats.every((x) => x.who !== email)) return;
+        if (!want.at && fromElsewhere.has(email)) return;
         if (!want.at !== (row.lat === null)) return `the server ${want.at ? "doesn't know" : 'still knows'} where they are`;
         // Some 50 metres
         if (want.at && Math.abs(row.lat - want.at.latitude) + Math.abs(row.lng - want.at.longitude) > 0.0005) return 'the server thinks they are elsewhere';
@@ -156,6 +163,7 @@ async function days(seed: number, log: string[]) {
         for (const { phone } of seats) await phone.rest();
       }
       if (wrong()) throw new Error(`${email}: ${wrong()}`);
+      if (want.at) fromElsewhere.delete(email);
     }
     for (const s of seats) {
       if (!s.who || hasNoList(s)) continue;

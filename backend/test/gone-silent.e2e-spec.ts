@@ -539,6 +539,24 @@ describe('A deploy while nothing answers', () => {
     await until(() => phone('GET', '/health/deep', { url }).then((r) => r.status === 200, () => false), 20_000);
   });
 
+  it('Redis goes away with live messages half way: the server stays up, and live messages come back', async () => {
+    const { server, url, gone } = await start();
+    const on = { url } as Harness;
+    const { ann, ben, order } = await pair();
+    const [hers, his] = [await chat(on, ann, order.id), await chat(on, ben, order.id)];
+    redisWay.silence();
+    expect(await his.say('Said without Redis')).toHaveProperty('success', true);
+    await until(() => hers.heard.includes('Said without Redis'));
+    await pause(300);
+    // What Redis was asked meanwhile now fails, and nobody waits for it
+    redisWay.cut();
+    expect(await within(2000, gone)).toBe('no answer');
+    expect(server.exitCode).toBeNull();
+    await until(() => phone('GET', '/health/deep', { url }).then((r) => r.status === 200), 20_000);
+    expect(await hers.say('Said afterwards')).toHaveProperty('success', true);
+    await until(() => his.heard.includes('Said afterwards'));
+  });
+
   // The load balancer keeps its connections open for a minute
   it('SIGTERM during a request: it is answered, and the process leaves by itself soon after', async () => {
     const { server, port, gone } = await start();
