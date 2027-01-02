@@ -51,7 +51,7 @@ export class PaymentsController {
   @UseGuards(JwtAuthGuard)
   async paymentSheet(@Request() req, @Param('id', ParseUUIDPipe) id: string) {
     const order = await this.dataSource.getRepository(Order).findOne({ where: { id } });
-    if (!order || order.requesterId !== req.user.id) throw new NotFoundException('Order not found');
+    if (!order || order.requesterId !== req.user.id) throw new NotFoundException('This gig is no longer available');
     return { success: true, ...(await this.payments.preparePayment(order, req.user)) };
   }
 

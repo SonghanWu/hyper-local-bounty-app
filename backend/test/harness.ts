@@ -37,7 +37,7 @@ const SECRETS =
 const SLIP = /undefined|\bnull\b|\bNaN\b|\[object|\$\$|\$ |[^.]\.\.(?!\.)|[a-z,.] {2,}[a-z]|\{|\}/;
 
 /** What only the two people are told, in their own words for each other. */
-const NOT_FOR_TEAM = /\byour (helper|requester|payment|bank)\b|confirm again/i;
+const NOT_FOR_TEAM = /\byour (helper|requester|payment|bank)\b|(^|[.!] )confirm again/im;
 
 /** The real app on a real database; only Stripe, the judge and mail are stand-ins. */
 export class Harness {
