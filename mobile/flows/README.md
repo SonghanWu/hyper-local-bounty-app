@@ -159,3 +159,5 @@ touch areas and native crashes still need a look on a device.
 | `two-phones-one-away` | One account on two phones, one without signal: missed messages read out, unsent words after the gig moved on, old buttons, a lost answer, a changed password |
 | `changed-while-waiting` | A gig edit whose answers are slow: saved and left before the page reloaded, then changed on another phone; the form closed while saving |
 | `years-behind-them` | Hundreds of payments, gigs and 1,500 messages: only rows near the screen are drawn, the oldest still open, an old gig waiting for an answer says so, sixty gigs at one pin |
+| `chat-days` | Seeded random days in one chat on two phones: cut and dead connections, lost answers, closed apps, blocks. Every word written ends up in the chat once, or back in its writer's field |
+| `news-days` | Seeded random taps on new and old notifications, with the app open, in a pocket, closed, offline, on a form or in a chat, on a phone that changes hands. Each leads to its own gig as it is now, or says there is nothing to see |
