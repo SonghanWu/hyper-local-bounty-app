@@ -69,3 +69,34 @@ export function nativeNetwork() {
     clearCookies: () => undefined,
   };
 }
+
+/** The same for the live connection: React Native's own WebSocket, on top of this. */
+export function nativeWebSockets(emitter: { emit: (type: string, event: object) => void }) {
+  // Only on a phone is the app given React Native's: here it has to be made out of something
+  const { WebSocket: Link } = jest.requireActual('ws');
+  const links = new Map<number, any>();
+  return {
+    connect(url: string, protocols: string[] | null, { headers }: { headers?: object }, id: number) {
+      const link = new Link(url, protocols ?? [], { headers });
+      links.set(id, link);
+      let failed: string | null = null;
+      link.on('open', () => emitter.emit('websocketOpen', { id, protocol: link.protocol }));
+      link.on('message', (data: Buffer, binary: boolean) =>
+        emitter.emit('websocketMessage', { id, type: binary ? 'binary' : 'text', data: data.toString(binary ? 'base64' : 'utf8') }),
+      );
+      link.on('error', (error: Error) => (failed = error.message));
+      link.on('close', (code: number, reason: Buffer) => {
+        links.delete(id);
+        // Gone without a goodbye is a failure on a phone, with an 'error' of its own
+        if (failed !== null || code === 1006) emitter.emit('websocketFailed', { id, message: failed ?? 'Socket is not connected' });
+        else emitter.emit('websocketClosed', { id, code, reason: reason.toString(), clean: true });
+      });
+    },
+    send: (text: string, id: number) => links.get(id)?.readyState === 1 && links.get(id).send(text),
+    sendBinary: (data: string, id: number) => links.get(id)?.readyState === 1 && links.get(id).send(Buffer.from(data, 'base64')),
+    ping: (id: number) => links.get(id)?.ping(),
+    close: (code: number, reason: string, id: number) => links.get(id)?.close(code, reason),
+    addListener: () => undefined,
+    removeListeners: () => undefined,
+  };
+}

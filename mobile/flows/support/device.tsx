@@ -218,6 +218,11 @@ jest.mock('react-native/Libraries/Network/RCTNetworking', () => {
   return { __esModule: true, default: network };
 });
 
+jest.mock('react-native/Libraries/WebSocket/NativeWebSocketModule', () => ({
+  __esModule: true,
+  default: require('./native-network').nativeWebSockets(require('react-native/Libraries/EventEmitter/RCTDeviceEventEmitter').default),
+}));
+
 jest.mock('expo-secure-store', () => {
   const { device } = require('./device-state');
   const store: Map<string, string> = device.keychain;

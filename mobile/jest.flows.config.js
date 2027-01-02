@@ -3,6 +3,8 @@
  * local backend. See flows/README.md. Run with `npm run test:flows`.
  */
 const preset = require('jest-expo/jest-preset');
+/** FLOW_NET=phone: with the network code that is in the app on a phone, see flows/support/native-network.ts */
+const asOnAPhone = process.env.FLOW_NET === 'phone';
 
 module.exports = {
   preset: 'jest-expo',
@@ -29,10 +31,11 @@ module.exports = {
   // The app's React Native builds of these expect a phone's network stack
   moduleNameMapper: {
     '^axios$':
-      process.env.FLOW_NET === 'phone'
+      asOnAPhone
         ? '<rootDir>/node_modules/axios/dist/browser/axios.cjs'
         : '<rootDir>/node_modules/axios/dist/node/axios.cjs',
     '^socket.io-client$': '<rootDir>/node_modules/socket.io-client/build/cjs/index.js',
+    ...(asOnAPhone && { '^(\\./|\\.\\./|\\./transports/)(globals|websocket|polling-xhr)\\.node\\.js$': '<rootDir>/flows/support/engine/$2.js' }),
     '^engine.io-client$': '<rootDir>/node_modules/engine.io-client/build/cjs/index.js',
   },
   testTimeout: 120000,

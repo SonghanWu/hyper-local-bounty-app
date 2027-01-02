@@ -34,7 +34,8 @@ export function phoneFor(owner: string, network?: { url: string }, os: 'ios' | '
     if (process.env.FLOW_NET === 'phone') {
       // What the network library finds on a phone, and looks for as it loads
       const { default: XMLHttpRequest } = require('react-native/Libraries/Network/XMLHttpRequest');
-      Object.assign(globalThis, { XMLHttpRequest });
+      const { default: WebSocket } = require('react-native/Libraries/WebSocket/WebSocket');
+      Object.assign(globalThis, { XMLHttpRequest, WebSocket });
       Object.defineProperty(globalThis, 'navigator', { value: { product: 'ReactNative' }, configurable: true });
     }
     // An address of its own, since the server counts some requests per address
