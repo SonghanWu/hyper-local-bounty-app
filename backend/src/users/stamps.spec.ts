@@ -43,6 +43,12 @@ it('needs both roles for both sides', () => {
   expect(stamp([...gigs, gig('me', 'ann')], 'both-sides').orderId).toBe('g3');
 });
 
+it('means the times it names', () => {
+  const how = (id: string) => stamp([], id).how;
+  expect([how('quick-start'), QUICK_MS / 60_000]).toEqual([expect.stringContaining('within 10 minutes'), 10]);
+  expect([how('on-a-roll'), ROLL_MS / (24 * HOUR)]).toEqual([expect.stringContaining('within 7 days'), 7]);
+});
+
 it('counts ten minutes to the millisecond, and only for the helper', () => {
   expect(earned([gig('ann', 'me', 0, QUICK_MS)])).toContain('quick-start');
   expect(earned([gig('ann', 'me', 0, QUICK_MS + 1)])).not.toContain('quick-start');

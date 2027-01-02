@@ -262,3 +262,12 @@ it('reports about one person are the same only if they are about the same gig an
   const saved = await h.db.getRepository(Report).findBy({ reporterId: ann.id });
   expect(saved.map(({ orderId }) => orderId).sort()).toEqual([gigs[0].id, gigs[1].id, null].sort());
 });
+
+it('deadlines are looked after by a clock that starts with the server', () => {
+  const orders = h.orders as any;
+  const sweep = jest.spyOn(orders, 'sweep').mockResolvedValue(undefined);
+  expect(orders.sweepTimer._repeat).toBe(Number(process.env.CANCEL_SWEEP_SECONDS) * 1000);
+  orders.sweepTimer._onTimeout();
+  expect(sweep).toHaveBeenCalledTimes(1);
+  sweep.mockRestore();
+});

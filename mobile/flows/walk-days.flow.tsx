@@ -196,4 +196,4 @@ test.each(SEEDS)('walking about, days %d', async (seed) => {
     // Not the error itself: one of a request can't be passed on to Jest
     throw new Error(`seed ${seed}\n${log.join('\n')}\n${JSON.stringify(error.response?.data) ?? ''} ${error.stack ?? error.message}`);
   }
-});
+}, 120_000 + 300 * Number(process.env.FLOW_LATE_MS ?? 0));

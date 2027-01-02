@@ -452,7 +452,7 @@ test.each(BOTH)('%s: words in the chat field when the phone closes the app twice
   await bo.until(() => field() === 'Which door is it, the one', 'what was typed');
 
   // Not sent, back in the field, and closed again before they see to it
-  await chatIsLive(bo);
+  await chatIsLive(bo, 'Hi again');
   await bo.type('Type a message', 'Which door is it?');
   network.cut();
   await bo.tap('send');
@@ -474,7 +474,7 @@ test.each(BOTH)('%s: words in the chat field when the phone closes the app twice
   await bo.until(() => field() === 'Which door is it?', 'what was typed');
   await bo.tap('send');
   await bo.until(() => field() === '', 'an empty field');
-  const inChat = () => database('SELECT message FROM chat_messages WHERE "orderId" = $1', [id]).map(({ message }) => message).filter((message) => message !== 'Hello');
+  const inChat = () => database('SELECT message FROM chat_messages WHERE "orderId" = $1', [id]).map(({ message }) => message).filter((message) => !['Hello', 'Hi again'].includes(message));
   for (let i = 0; i < 50 && !inChat().length; i++) await bo.rest();
 
   // Sent: nothing of it comes back

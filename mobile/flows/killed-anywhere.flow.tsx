@@ -78,6 +78,14 @@ const openUnpaid = async (scene: Scene) => {
   await openMyGig(scene.phone, scene.words);
 };
 
+/** Another account on the same phone. */
+const second = ({ words }: Scene) => `${words.replace(/ /g, '_').toLowerCase()}@test.com`;
+const signUpWords = async (scene: Scene) => {
+  for (const [label, text] of [['Name', 'Zoe'], ['Email', second(scene)], ['Password', PASSWORD], ['Confirm password', PASSWORD]]) {
+    await scene.phone.type(label, text);
+  }
+};
+
 const actions: Record<string, Action> = {
   post: {
     button: 'Continue to payment',
@@ -234,6 +242,102 @@ const actions: Record<string, Action> = {
     end: () => 'in',
     wanted: 'in',
   },
+  'edit a gig': {
+    button: 'Save changes',
+    before: async (scene) => {
+      await openUnpaid(scene);
+      await scene.phone.tap('Edit gig');
+      await scene.phone.type(TITLE, `${scene.words} b`);
+    },
+    act: ({ phone }) => phone.tap('Save changes'),
+    goOn: async ({ phone, words }) => {
+      const isIn = () => database('SELECT id FROM orders WHERE title = $1', [`${words} b`]).length > 0;
+      // What came back is either the new title or the old one
+      await openMyGig(phone, isIn() ? `${words} b` : words);
+      if (isIn()) return;
+      await phone.tap('Edit gig');
+      await phone.type(TITLE, `${words} b`);
+      await phone.tap('Save changes');
+      await phone.sees(`${words} b`);
+      await phone.until(isIn, 'for it to be saved');
+    },
+    end: ({ words }) => database('SELECT title FROM orders WHERE title LIKE $1', [`${words}%`]).length,
+    wanted: 1,
+  },
+  'cancel a gig': {
+    button: 'Cancel gig',
+    before: openUnpaid,
+    act: async ({ phone }) => {
+      await phone.tap('Cancel gig');
+      await phone.answer('Cancel this gig?', 'Cancel gig');
+    },
+    goOn: async (scene) => {
+      if (gigs(scene)[0].status === 'CANCELLED') return;
+      await openMyGig(scene.phone, scene.words);
+      await scene.phone.tap('Cancel gig');
+      await scene.phone.answer('Cancel this gig?', 'Cancel gig');
+      await scene.phone.until(() => gigs(scene)[0].status === 'CANCELLED', 'for it to be cancelled');
+    },
+    end: (scene) => gigs(scene).map(({ status }) => status),
+    wanted: ['CANCELLED'],
+  },
+  'sign up': {
+    button: 'Create account',
+    before: async (scene) => {
+      const { phone } = scene;
+      await actions['log in'].before!(scene);
+      await phone.tap('Create account');
+      await signUpWords(scene);
+    },
+    act: ({ phone }) => phone.tap('Create account'),
+    goOn: async (scene) => {
+      const { phone } = scene;
+      const isThere = () => database('SELECT id FROM users WHERE email = $1', [second(scene)]).length > 0;
+      if (phone.reads('New to PinGig?')) {
+        if (isThere()) await logIn(phone, second(scene));
+        else {
+          await phone.tap('Create account');
+          await signUpWords(scene);
+          await phone.tap('Create account');
+        }
+      }
+      await phone.until(() => phone.reads('Check your email') || phone.reads('Gigs near you'), 'to be in');
+      if (phone.reads('Check your email')) await phone.tap("I'll do this later");
+      await phone.sees('Gigs near you');
+      await phone.tap('Profile');
+      await phone.sees(second(scene));
+    },
+    end: (scene) => database('SELECT id FROM users WHERE email = $1', [second(scene)]).length,
+    wanted: 1,
+  },
+  'delete an account': {
+    button: 'Delete account',
+    before: async (scene) => {
+      await actions['sign up'].before!(scene);
+      await scene.phone.tap('Create account');
+      await scene.phone.sees('Check your email');
+      await scene.phone.tap("I'll do this later");
+      await scene.phone.sees('Gigs near you');
+      await scene.phone.tap('Profile');
+    },
+    act: async ({ phone }) => {
+      await phone.tap('Delete account');
+      await phone.answer('Delete account?', 'Delete');
+    },
+    goOn: async (scene) => {
+      const { phone } = scene;
+      const isThere = () => database('SELECT id FROM users WHERE email = $1', [second(scene)]).length > 0;
+      if (isThere()) {
+        if (phone.reads('New to PinGig?')) throw new Error('Logged out, and the account is still there');
+        await phone.tap('Profile');
+        await actions['delete an account'].act(scene);
+        await phone.answer('Account deleted');
+      }
+      await phone.sees('New to PinGig?');
+    },
+    end: (scene) => database('SELECT id FROM users WHERE email = $1', [second(scene)]).length,
+    wanted: 0,
+  },
 };
 
 const TROUBLES = ['closes the app', 'fails once', 'shows something else', 'is slow, so they tap again,'] as const;
@@ -322,12 +426,12 @@ test.each(cases)(
           }
           await pause(1500);
           await quiet(phone);
-          // Logged out by it, they get the first page of all
+          // Logged out by it, they get the first page of all; signed up, the one about their email
           await phone.goHome().catch((error) => {
-            if (!phone.reads('New to PinGig?')) throw error;
+            if (!phone.reads('New to PinGig?') && !phone.reads('Check your email')) throw error;
           });
         } else phone = scene.phone = await killed(phone);
-        await phone.until(() => phone.reads('New to PinGig?') || phone.reads('Gigs near you'), 'for the first page');
+        await phone.until(() => ['New to PinGig?', 'Gigs near you', 'Check your email'].some((text) => phone.reads(text)), 'for the first page');
         await pause(300);
         await quiet(phone);
         await action.goOn(scene);

@@ -463,7 +463,8 @@ async function life(seed: number) {
     // Everything that needs a person
     // The team may have refunded again before Stripe's news of the failure got through
     must(returned >= cents || told('refund failed') > 0 || t.refunds.every((x) => x.ok), 'a failed refund the team never heard of');
-    if (t.refunds.some((x) => !x.byApp && x.cents < cents)) must(told('partly refunded') > 0, 'a part refund nobody heard of');
+    // One that failed is heard of by that
+    if (t.refunds.some((x) => !x.byApp && x.cents < cents)) must(told('partly refunded') + told('refund failed') > 0, 'a part refund nobody heard of');
     const losses = t.disputes.filter((d) => d.status === 'lost').length;
     must(told('chargeback lost') >= losses, 'a lost chargeback the team never heard of');
 

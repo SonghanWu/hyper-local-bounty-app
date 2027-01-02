@@ -60,6 +60,31 @@ it('an old "refund failed" delivered again after the team’s second refund arri
   expect((await h.order(order.id)).refundFailedAt).toBeNull();
 });
 
+it('a second refund that fails is taken off once, also if Stripe had left it out by then', async () => {
+  const order = await h.paidOrder(ann);
+  const back = jest.spyOn(h.stripe, 'getRefundedCents');
+  const part = (refundId: string, soFar: number) =>
+    h.webhook('charge.refunded', { payment_intent: order.paymentIntentId, refunded: false, amount_refunded: soFar, id: `ch_${refundId}` });
+  const fails = (id: string, amount: number) =>
+    h.webhook('refund.failed', { id, payment_intent: order.paymentIntentId, status: 'failed', amount });
+  const shown = async () => (await h.order(order.id)).refundedCents;
+  try {
+    back.mockResolvedValue(900);
+    await part('a', 900);
+    back.mockResolvedValue(700);
+    await fails('re_a', 200);
+    expect(await shown()).toBe(700);
+    // $3 more are sent back and fail, but the news that they were sent comes late
+    await part('b', 1000);
+    expect(await shown()).toBe(700);
+    await fails('re_b', 300);
+
+    expect(await shown()).toBe(700);
+  } finally {
+    back.mockRestore();
+  }
+});
+
 it('an old "payouts off" arriving after "payouts on" does not leave a helper out of payday', async () => {
   const before = seconds() - 60;
   h.stripe.balances.set(ben.stripeAccountId!, 5000);
