@@ -321,6 +321,37 @@ describe('Guards', () => {
     await settle();
     expect(teamAbout(order).filter((m) => m.subject.includes('partly refunded'))).toHaveLength(2);
   });
+
+  it('the same part refunded once more, after the first one did not reach the card, is mailed again', async () => {
+    const order = await h.acceptedOrder(ann, ben);
+    const refunded = () => h.webhook('charge.refunded', { payment_intent: order.paymentIntentId, refunded: false, amount_refunded: 500 });
+    expect(await refunded()).toBe(200);
+    expect(
+      await h.webhook('refund.failed', { id: `re_part_${order.id}`, payment_intent: order.paymentIntentId, status: 'failed', amount: 500 }),
+    ).toBe(200);
+    expect((await h.order(order.id)).refundedCents).toBe(0);
+    // Stripe may send the second one twice
+    expect([await refunded(), await refunded()]).toEqual([200, 200]);
+    await settle();
+    expect(teamAbout(order).filter((m) => m.subject.includes('partly refunded'))).toHaveLength(2);
+    expect((await h.order(order.id)).refundedCents).toBe(500);
+  });
+
+  it('a second refund that fails too: the team hears that it was another one, the requester is not told twice', async () => {
+    const order = await h.paidOrder(ann);
+    await h.orders.cancelOrder(order.id, ann.id);
+    await settle();
+    h.mails.length = 0;
+    for (const n of [1, 1, 2, 2]) {
+      await h.webhook('refund.failed', { id: `re_${n}_${order.id}`, payment_intent: order.paymentIntentId, status: 'failed', amount: 2000 });
+    }
+    await settle();
+    const [first, second, ...more] = teamAbout(order).map((m) => m.text);
+    expect(first).toContain("The refund did not reach the requester's card. Arrange another way to return the money.");
+    expect(second).toContain("Another refund did not reach the requester's card. Arrange another way to return the money.");
+    expect(more).toEqual([]);
+    expect(h.mails.filter((m) => m.to === ann.email)).toHaveLength(1);
+  });
 });
 
 describe('The money moves because somebody was silent', () => {
