@@ -72,9 +72,11 @@ test('the back button through every screen, sheet and dialog', async () => {
   const ben = await newcomer(android('Ben'), location);
   await openNearbyGig(ben, 'Mow the lawn');
   await ben.tap('Report or block');
-  await ben.back(); // "Options" has to be answered
+  await ben.back(); // closes the options, not the page
+  await ben.sees('Requester');
+  await ben.tap('Report or block');
   await ben.answer('Options', 'Report');
-  await ben.back(); // the reasons can be dismissed
+  await ben.back(); // and so with the reasons
   await ben.sees('Requester');
   expect(ben.device.dialogs).toHaveLength(0);
   await accept(ben);
@@ -87,8 +89,9 @@ test('the back button through every screen, sheet and dialog', async () => {
 
   await openMyGig(ann, 'Mow the lawn');
   await ann.tap('Cancel gig');
-  await ann.back(); // a question stays until it is answered
-  await ann.answer('Cancel this gig?', 'Keep it');
+  await ann.back(); // says no to the question, not to the page
+  await ann.sees('Mow the lawn');
+  expect(ann.device.dialogs).toHaveLength(0);
   await ann.back();
   await ann.tap('Profile');
   await ann.tap('Log out');

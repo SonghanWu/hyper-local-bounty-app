@@ -86,13 +86,25 @@ async function reopen(phone: Phone) {
   await phone.sees('Gigs near you');
 }
 
-/** A question that must be answered: back leaves it where it is. */
+/** News that must be put away: back leaves it where it is. */
 async function backCannotDismiss(phone: Phone, title: string) {
   await phone.dialogSays(title);
   const exits = phone.device.exits;
   await phone.back();
   expect(phone.device.dialogs.map((d) => d.title)).toContain(title);
   expect(phone.device.exits).toBe(exits);
+}
+
+/** Back says no to a question, and only to the question. Asked again with `buttons`. */
+async function backSaysNo(phone: Phone, title: string, ...buttons: Parameters<Phone['tap']>[0][]) {
+  await phone.dialogSays(title);
+  const { exits } = phone.device;
+  const depth = phone.depth();
+  await phone.back();
+  expect(said(phone)).toEqual([]);
+  expect(phone.device.exits).toBe(exits);
+  expect(phone.depth()).toBe(depth);
+  for (const button of buttons) await phone.tap(button);
 }
 
 const titles = async (phone: Phone) => (await phone.myGigs()).map((g) => g.title).sort();
@@ -125,7 +137,7 @@ test('three gigs in a row on the same two phones, roles swapping, with the app b
     await requester.sees(`Coming for ${title}`);
     await requester.back();
     await requester.tap("Confirm it's done");
-    await backCannotDismiss(requester, 'Is the work done?');
+    await backSaysNo(requester, 'Is the work done?', "Confirm it's done");
     await requester.answer('Is the work done?', 'Complete');
     await requester.answer('Gig completed');
     await requester.sees('Completed');
@@ -227,7 +239,7 @@ test('"Accept" is slow and they back out to the list: told which gig, and it is 
   await openNearbyGig(ben, 'Wash the van');
   const release = await tapAndHold(ben, /\/accept$/, async () => {
     await ben.tap(/^Accept for \$/);
-    await backCannotDismiss(ben, 'Accept this gig?');
+    await backSaysNo(ben, 'Accept this gig?', /^Accept for \$/);
     await ben.answer('Accept this gig?', 'Accept');
   });
   await ben.back();
@@ -260,14 +272,13 @@ test('"Accept" is slow and they leave the app altogether: opened again, the gig 
   await ben.sees('Waiting for confirmation');
 });
 
-test('"Set up payouts first": back changes nothing, the browser trip is left and taken again, then accepted', async () => {
+test('"Set up payouts first": back says not now, the browser trip is left and taken again, then accepted', async () => {
   const { ann, ben } = await annAndBen();
   await postGig(ann, 'Fix the swing');
   await openNearbyGig(ben, 'Fix the swing');
   await ben.tap(/^Accept for \$/);
   await ben.answer('Accept this gig?', 'Accept');
-  await backCannotDismiss(ben, 'Set up payouts first');
-  await ben.answer('Set up payouts first', 'Not now');
+  await backSaysNo(ben, 'Set up payouts first');
   await ben.back();
   await ben.sees('Gigs near you');
 
@@ -372,9 +383,10 @@ test('"Block" is slow and they back out: the list loses the gig and no extra scr
   await openNearbyGig(ben, 'Hold a ladder');
   const release = await tapAndHold(ben, /\/block$/, async () => {
     await ben.tap('Report or block');
-    await backCannotDismiss(ben, 'Options');
+    await backSaysNo(ben, 'Options', 'Report or block');
     await ben.answer('Options', 'Block user');
-    await backCannotDismiss(ben, 'Block Ann?');
+    await backSaysNo(ben, 'Block Ann?', 'Report or block');
+    await ben.answer('Options', 'Block user');
     await ben.answer('Block Ann?', 'Block');
   });
   await ben.back();
@@ -396,7 +408,7 @@ test('"Mark as done" is slow, back to the list and out of the app: it happened o
   await openMyGig(ben, 'Mow twice', 'Helping');
   const release = await tapAndHold(ben, /mark-done$/, async () => {
     await ben.tap('Mark as done');
-    await backCannotDismiss(ben, 'Work finished?');
+    await backSaysNo(ben, 'Work finished?', 'Mark as done');
     await ben.answer('Work finished?', 'Mark as done');
   });
   await ben.back();
@@ -442,7 +454,7 @@ test('cancelling a taken gig: back never answers for them, on either phone, and 
   await takenGig(ann, ben, 'Move a bed');
   await openMyGig(ann, 'Move a bed');
   await ann.tap('Cancel gig');
-  await backCannotDismiss(ann, 'Cancel this gig?');
+  await backSaysNo(ann, 'Cancel this gig?', 'Cancel gig');
   await ann.answer('Cancel this gig?', 'Keep it');
   await ann.tap('Cancel gig');
   const release = await tapAndHold(ann, /\/cancel$/, () => ann.answer('Cancel this gig?', 'Cancel gig'));
@@ -454,7 +466,7 @@ test('cancelling a taken gig: back never answers for them, on either phone, and 
   await ben.goHome();
   await openMyGig(ben, 'Move a bed', 'Helping');
   await ben.tap('Agree to cancel');
-  await backCannotDismiss(ben, 'Agree to cancel?');
+  await backSaysNo(ben, 'Agree to cancel?', 'Agree to cancel');
   await ben.answer('Agree to cancel?', 'Back');
   await ben.sees('Cancellation requested');
   await ben.tap('Agree to cancel');
@@ -549,7 +561,7 @@ test('log out: back cannot answer it; afterwards back leaves, and the same perso
   await postGig(ed, 'Keep this one');
   await ed.tap('Profile');
   await ed.tap('Log out');
-  await backCannotDismiss(ed, 'Log out?');
+  await backSaysNo(ed, 'Log out?', 'Log out');
   await ed.answer('Log out?', 'Log out');
   await ed.sees('New to PinGig?');
   await backOutOfTheApp(ed);
@@ -568,7 +580,7 @@ test('"Delete account" is slow and they press back: told it is deleted, and noth
   await flo.tap('Profile');
   const release = await tapAndHold(flo, /^DELETE \/users\/me$/, async () => {
     await flo.tap('Delete account');
-    await backCannotDismiss(flo, 'Delete account?');
+    await backSaysNo(flo, 'Delete account?', 'Delete account');
     await flo.answer('Delete account?', 'Delete');
   });
   await flo.back();
