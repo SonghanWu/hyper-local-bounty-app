@@ -94,6 +94,8 @@ async function days(seed: number, log: string[]) {
     async person(s) {
       if (s.who) {
         log.push('   logs out');
+        await s.phone.tap('Profile');
+        if (!s.isOnline && (await s.phone.dialogSays("Couldn't load your profile"))) await s.phone.answer("Couldn't load your profile");
         await logOut(s.phone);
         Object.assign(s, { who: null, wants: true });
         return;
