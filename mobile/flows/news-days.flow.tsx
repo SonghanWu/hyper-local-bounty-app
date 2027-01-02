@@ -101,8 +101,12 @@ async function days(seed: number, log: string[]) {
     }
     await phone.rest();
     if (!who) {
-      for (let i = 0; i < 5; i++) await phone.rest();
-      if (!phone.reads('New to PinGig?')) throw new Error('Nobody is logged in, and it left the login page');
+      // Nothing may happen at all
+      for (let i = 0; i < 6; i++) {
+        const [says] = device.dialogs;
+        if (says || !phone.reads('New to PinGig?')) throw new Error(`Nobody is logged in, but: ${says?.title ?? phone.lines().join(' | ')}`);
+        await phone.rest();
+      }
       return;
     }
     // Without a signal it says so, and is tapped again once there is one. A page that was open stays, and catches up by itself
@@ -224,7 +228,7 @@ async function days(seed: number, log: string[]) {
     await cal.rest();
   };
 
-  const names = [...Object.keys(moves), 'tap', 'tap', 'tap', 'cal', 'cal', 'elsewhere'];
+  const names = [...Object.keys(moves), 'tap', 'tap', 'tap', 'cal', 'cal', 'elsewhere', 'hands'];
   for (let i = 0; i < STEPS; i++) {
     const what = pick(names);
     log.push(`${i}. ${what}`);
