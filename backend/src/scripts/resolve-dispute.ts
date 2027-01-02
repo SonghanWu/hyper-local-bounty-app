@@ -36,6 +36,7 @@ main().then(
     if (/already paid for this gig/.test(error.message)) {
       console.error('The payment to the helper reached Stripe before. Run it again with "payout": that records it and sends nothing twice.');
     }
+    if (/reward is still held/.test(error.message)) console.error('Once that is sorted out, run the same command again.');
     process.exit(1);
   },
 );

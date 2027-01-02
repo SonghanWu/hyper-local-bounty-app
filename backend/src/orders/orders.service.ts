@@ -101,6 +101,7 @@ const AI_DISPUTE_MIN_CONFIDENCE = numberSetting('AI_DISPUTE_MIN_CONFIDENCE', 0.8
 const paydayAfter = (month: string) =>
   new Date(Date.UTC(Number(month.slice(0, 4)), Number(month.slice(5, 7)), 1))
     .toLocaleDateString('en-US', { month: 'long', day: 'numeric', timeZone: 'UTC' });
+const teamWords = (error: Error) => (error instanceof HelperCannotBePaid ? error.forTeam : error.message);
 // One whole command per line: "refund|payout", pasted into a shell, would refund
 export const settleCommand = (orderId: string) =>
   ['refund', 'payout'].map((outcome) => `\nnode dist/scripts/resolve-dispute.js ${orderId} ${outcome}`).join('');
@@ -1287,7 +1288,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       } catch (error) {
         this.logger.error(`Automatic payment of order ${id} failed, will retry: ${error.message}`);
         if (await this.changedMeanwhile(id)) continue;
-        await this.reportOnce(id, `Helper not paid for order ${id}`, `${error.message}\n\nPinGig keeps retrying. If it can never work, decide who gets the money: ${settleCommand(id)}`);
+        await this.reportOnce(id, `Helper not paid for order ${id}`, `${teamWords(error)}\n\nPinGig keeps retrying. If it can never work, decide who gets the money: ${settleCommand(id)}`);
       }
     }
   }
@@ -1335,7 +1336,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         await this.sendUnsentTeamMail(id);
       } catch (error) {
         this.logger.error(`Paying the helper of order ${id} again failed, will retry: ${error.message}`);
-        await this.remindOfRepayment(id, error.message);
+        await this.remindOfRepayment(id, teamWords(error));
       }
     }
   }
@@ -2612,10 +2613,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       // Whoever is on it now: there is no screen here that could show an earlier helper
       await this.confirmAndPay(orderId, order.requesterId, order.helperId, note).catch((error) => {
         if (!(error instanceof HelperCannotBePaid)) throw error;
-        // Its own words are for the requester, on whose behalf this pays
-        throw new BadRequestException(
-          `${error.gone ? "The helper's Stripe account is gone, so they have to set up payouts again" : "Stripe can't send money to the helper's account right now"}. The reward is still held. Once that is sorted out, run the same command again.`,
-        );
+        throw new BadRequestException(`${error.forTeam} The reward is still held.`);
       });
     } else {
       await surely(this.dataSource, async (manager) => {
