@@ -37,6 +37,8 @@ export class ServerTrouble {
   private readonly server = http.createServer((request, response) => this.handle(request, response));
   /** Faults met so far, so a test knows its trouble really happened. */
   hits = 0;
+  /** Changes what the server says, e.g. as a newer or an older version of it would put it. */
+  rewrite?: (route: string, body: any) => any;
   /** What the phones asked for, as "GET /orders". */
   readonly asked: string[] = [];
 
@@ -136,6 +138,13 @@ export class ServerTrouble {
       setTimeout(async () => {
         await fault?.until;
         if (response.destroyed) return void answer.resume();
+        if (this.rewrite && /json/.test(answer.headers['content-type'] ?? '')) {
+          const parts: Buffer[] = [];
+          for await (const part of answer) parts.push(part);
+          const said = JSON.stringify(this.rewrite(`${request.method} ${request.url}`, JSON.parse(Buffer.concat(parts).toString())));
+          const { 'content-length': _, 'content-encoding': __, etag: ___, ...rest } = answer.headers;
+          return void response.writeHead(answer.statusCode!, rest).end(said);
+        }
         response.writeHead(answer.statusCode!, answer.headers);
         answer.pipe(response);
       }, fault?.delayMs ?? 0);

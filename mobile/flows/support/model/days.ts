@@ -315,7 +315,11 @@ export class Days {
       await phone.tap(g.title);
       await phone.sees('Requester');
     }
-    if (phone === this.phones[who]) await this.quiet(who, 100);
+    if (phone === this.phones[who]) {
+      await this.quiet(who, 100);
+      // After a broken connection, news is only told once that is back
+      await phone.isLive();
+    }
   }
 
   async checkGigPage(who: Name, g: Gig, phone = this.phones[who]) {
