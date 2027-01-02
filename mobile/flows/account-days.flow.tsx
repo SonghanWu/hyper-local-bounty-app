@@ -152,7 +152,9 @@ async function days(seed: number, log: string[]) {
     const isLost = r() < 0.3;
     log.push(`   ${current} -> ${next}${isLost ? ', the answer is lost' : ''}`);
     await s.phone.tap('Profile');
-    await s.phone.tap('Change password');
+    // Still open after a wrong one
+    if (!s.phone.hasButton('Change password')) await s.phone.sees('Current password');
+    else await s.phone.tap('Change password');
     await s.phone.type('Current password', current);
     await s.phone.type('New password', next);
     await s.phone.type('Confirm new password', next);
@@ -161,6 +163,9 @@ async function days(seed: number, log: string[]) {
     if (current !== account.password) {
       // Without an answer the app tries the new password, and this one happens to be theirs already
       await s.phone.answer(isLost && next === account.password ? 'Changes saved' : 'Could not save your changes');
+      for (const label of ['Current password', 'New password', 'Confirm new password']) {
+        if (s.phone.reads(label)) await s.phone.type(label, '');
+      }
       return;
     }
     await s.phone.answer('Changes saved');

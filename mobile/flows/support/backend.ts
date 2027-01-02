@@ -27,8 +27,13 @@ export async function sentToHelper(orderId: string): Promise<string> {
 export async function mailedCode(email: string, digits = 6): Promise<string> {
   for (let i = 0; i < 100; i++) {
     const log = fs.readFileSync(process.env.FLOW_BACKEND_LOG!, 'utf8');
-    const mail = log.split('[MAIL:log] ').filter((m) => m.startsWith(`to=${email} `)).pop();
-    const code = mail?.match(new RegExp(`\\b\\d{${digits}}\\b`))?.[0];
+    // Other mails may have come after it
+    const code = log
+      .split('[MAIL:log] ')
+      .filter((m) => m.startsWith(`to=${email} `))
+      .map((m) => m.match(new RegExp(`\\b\\d{${digits}}\\b`))?.[0])
+      .filter(Boolean)
+      .pop();
     if (code) return code;
     await new Promise((resolve) => setTimeout(resolve, 50));
   }
