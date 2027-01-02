@@ -87,6 +87,7 @@ interface Gig {
   intent: boolean;
   /** Stripe moved money although nobody here heard the answer. */
   ghostPaid: boolean;
+  doneAfterAll?: boolean;
   /** When the newest news of a refund, and of a failed one, happened at Stripe. */
   refundedNews?: number;
   failedNews?: number;
@@ -118,9 +119,14 @@ interface News {
 const blocked = (m: Model, a: string, b: string) => m.blocks.includes(`${a}>${b}`) || m.blocks.includes(`${b}>${a}`);
 const over = (m: Model, since: number | null, hours: number) => since !== null && m.hour - since >= hours;
 
-function refund(x: Gig) {
+function refund(x: Gig, byTeam = false) {
   if (x.pay === 'PAID') {
-    if (x.held || x.ghostPaid) return false;
+    if (x.held) return false;
+    if (x.ghostPaid) {
+      // Refused, and the gig is done after all
+      if (!byTeam && x.status === 'ACCEPTED') x.doneAfterAll = payHelper(x);
+      return false;
+    }
     x.pay = 'REFUNDED';
   } else if (x.pay === 'REQUIRES_PAYMENT') {
     x.pay = x.intent && x.charged ? 'REFUNDED' : 'CANCELLED';
@@ -145,7 +151,8 @@ const TAPS: Record<string, (m: Model, x: Gig, p: string, arg: string) => boolean
     if (x.status !== 'PENDING' || x.req === p || x.pay !== 'PAID' || blocked(m, x.req, p)) return false;
     if (!(who.stored || (who.account && who.enabled))) return false;
     Object.assign(x, { status: 'ACCEPTED', helper: p, done: null, asked: null, declined: null, disputed: null });
-    x.epoch += 1;
+    // The same one again, with nobody in between, still reads what the two said
+    if (!x.past?.length || x.past.some((id) => id !== p)) x.epoch += 1;
     return true;
   },
   complete(_m, x, p) {
@@ -166,7 +173,7 @@ const TAPS: Record<string, (m: Model, x: Gig, p: string, arg: string) => boolean
       x.status = 'CANCELLED';
       return true;
     }
-    if (x.status !== 'ACCEPTED' || x.ghostPaid) return false;
+    if (x.status !== 'ACCEPTED' || x.ghostPaid) return refund(x);
     (x.past ??= []).push(x.helper!);
     Object.assign(x, { status: 'PENDING', helper: null, asked: null, declined: null, done: null });
     return true;
@@ -175,7 +182,8 @@ const TAPS: Record<string, (m: Model, x: Gig, p: string, arg: string) => boolean
     return x.helper === p && openRequest(x) && refund(x);
   },
   decline(m, x, p) {
-    if (x.helper !== p || !openRequest(x) || over(m, x.asked, 48)) return false;
+    // The 48 hours stand still while the bank decides
+    if (x.helper !== p || !openRequest(x) || (over(m, x.asked, 48) && !x.held)) return false;
     x.declined = m.hour;
     return true;
   },
@@ -300,7 +308,7 @@ const SWEEPS = {
       const [winner, loser] = decision === 'refund' ? [x.req, x.helper!] : [x.helper!, x.req];
       let settled = true;
       if (decision && !m.blocks.includes(`${winner}>${loser}`)) {
-        settled = decision === 'refund' ? refund(x) : payHelper(x, refunded.has(x.g));
+        settled = decision === 'refund' ? refund(x, true) : payHelper(x, refunded.has(x.g));
       }
       // One that failed is tried again
       if (settled) x.reviewed = true;
@@ -654,10 +662,13 @@ class World {
             if (step.seen !== undefined && step.seen !== y.title && !retry) return false;
             return TAPS[step.do](m, y, who, step.title);
           },
-          run: () =>
-            step.do === 'edit'
+          run: async () => {
+            // Their page is open, and shows who helps now
+            if (step.do === 'complete') await http('GET', `/orders/${x.id}`);
+            return step.do === 'edit'
               ? http('PUT', `/orders/${x.id}`, { title: step.title })
-              : http('POST', `/orders/${x.id}/${path}`, step.seen === undefined ? {} : { title: step.seen }),
+              : http('POST', `/orders/${x.id}/${path}`, step.seen === undefined ? {} : { title: step.seen });
+          },
         };
       }
       case 'chat': {
@@ -819,7 +830,7 @@ class World {
           model: (m) => {
             const y = m.gigs.find((g) => g.g === x.g)!;
             if (y.status !== 'ACCEPTED' || (y.declined === null && y.disputed === null)) return false;
-            return step.outcome === 'refund' ? refund(y) : payHelper(y, this.refundsAtStripe(x) > 0);
+            return step.outcome === 'refund' ? refund(y, true) : payHelper(y, this.refundsAtStripe(x) > 0);
           },
           run: () =>
             this.server(s)
@@ -1017,7 +1028,9 @@ class World {
     // `run` may have added to the model (a new gig, a new person)
     for (const x of this.model.gigs) if (!before.gigs.some((y) => y.g === x.g)) before.gigs.push(structuredClone(x));
     for (const [id, p] of Object.entries(this.model.people)) before.people[id] ??= structuredClone(p);
+    for (const x of after.gigs) x.doneAfterAll = false;
     const ok = unit.model ? unit.model(after) : true;
+    const changed = ok || after.gigs.some((x) => x.doneAfterAll);
     const status = r?.status ?? (ok ? 200 : 400);
     const real = await this.truth();
     const said = r?.body?.message ?? '';
@@ -1036,10 +1049,10 @@ class World {
     const either = (g: number) => lenient || behind.has(g);
     const wrong = !unit.model
       ? this.differences(real, () => [this.model])
-      : this.differences(real, (g) => (either(g) ? [after, before] : [ok ? after : before]));
+      : this.differences(real, (g) => (either(g) ? [after, before] : [changed ? after : before]));
     if (wrong.length) fail(`${unit.label} -> ${status}:\n  ${wrong.join('\n  ')}`);
     // What the rows don't show (who can be paid, chat, blocks) follows the answer
-    if (unit.model) this.adopt(real, ok && status < 300 ? [after, before] : [before, after]);
+    if (unit.model) this.adopt(real, changed && (!ok || status < 300) ? [after, before] : [before, after]);
     await unit.after?.(status < 300);
     return status;
   }
@@ -1202,7 +1215,7 @@ class World {
         if (!mine) spotOnly(o, x, 'its page');
         if (x.req === who) {
           const wrote = m.chat.filter((c) => c.g === x.g).map((c) => c.from);
-          const earlier = [...new Set([...wrote, ...(x.past ?? [])])].filter((p) => p !== x.req && p !== x.helper);
+          const earlier = [...new Set([...wrote, ...(x.past ?? []).filter((p) => m.people[p].alive)])].filter((p) => p !== x.req && p !== x.helper);
           const listed = (o.earlierHelpers ?? []).map((u: any) => u.id);
           if (JSON.stringify(listed.sort()) !== JSON.stringify(earlier.sort())) {
             throw new Error(`${me}'s page of gig #${x.g} lists the wrong earlier helpers`);
