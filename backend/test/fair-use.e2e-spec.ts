@@ -1,6 +1,7 @@
 import { stripeError, Harness, HOUR } from './harness';
 import { allTold } from '../src/common/before-leaving';
 import { CancelAnswer } from '../src/orders/orders.service';
+import { UsersService } from '../src/users/users.service';
 import { Order, OrderPaymentStatus, OrderStatus } from '../src/orders/order.entity';
 
 /** A gig that nobody takes, someone who takes them all, and someone who keeps paying and cancelling. */
@@ -55,6 +56,8 @@ describe('nobody takes it', () => {
     const before = await Promise.all([fresh, taken, practice, old, unpaid, frozen].map(({ id }) => h.order(id)));
     await h.orders.refundUntakenGigs();
     expect(await Promise.all(before.map(({ id }) => h.order(id)))).toEqual(before);
+    await allTold(2000);
+    expect(h.teamMails(frozen.id)).toEqual([]);
   });
 
   it('a helper who leaves on the last day gives it 30 new days', async () => {
@@ -207,6 +210,26 @@ describe('paying and cancelling again and again', () => {
     await h.orders.createOrder(ann.id, gig);
     await cancelled(ann, 1);
     await expect(h.orders.createOrder(ann.id, gig)).rejects.toThrow(REFUSAL);
+  });
+
+  it('counts when the helper leaves after being asked to cancel', async () => {
+    const [ann, ben] = [await h.user('Ann'), await h.user('Ben')];
+    await cancelled(ann, 2);
+    const asked = await h.acceptedOrder(ann, ben);
+    await h.orders.cancelOrder(asked.id, ann.id);
+    await h.orders.cancelOrder(asked.id, ben.id);
+    expect((await h.order(asked.id)).paymentStatus).toBe(OrderPaymentStatus.REFUNDED);
+    await expect(h.orders.createOrder(ann.id, gig)).rejects.toThrow(REFUSAL);
+  });
+
+  it("doesn't count what a suspension cancelled: whoever is let back in can post", async () => {
+    const ann = await h.user('Ann');
+    const orders = [await h.paidOrder(ann), await h.paidOrder(ann), await h.paidOrder(ann)];
+    await h.get(UsersService).suspend(ann.id);
+    await h.orders.closeGigsOfSuspended(ann.id);
+    for (const { id } of orders) expect((await h.order(id)).paymentStatus).toBe(OrderPaymentStatus.REFUNDED);
+    await h.get(UsersService).unsuspend(ann.id);
+    await h.orders.createOrder(ann.id, gig);
   });
 
   it('counts when the card was charged but the server had not heard of it yet', async () => {

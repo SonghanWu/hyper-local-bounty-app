@@ -201,3 +201,16 @@ it('a shared tester account can’t be taken over through a password reset', asy
   const after = await h.db.getRepository(User).findOneByOrFail({ id: testerB.id });
   expect(after.password).toBe('not-a-hash');
 });
+
+it('whoever tries the app can take as many practice gigs as they like, and cancel as many', async () => {
+  LIMITS.gigsToDo = 5;
+  LIMITS.paidCancels = 3;
+  const ids: string[] = [];
+  for (let i = 0; i < 7; i++) ids.push((await post(testerA, NYC)).body.order.id);
+  for (const id of ids) expect((await h.http('POST', `/orders/${id}/accept`, { as: testerB })).status).toBe(201);
+  for (let i = 0; i < 4; i++) {
+    const { id } = (await post(testerA, NYC)).body.order;
+    expect((await h.http('POST', `/orders/${id}/cancel`, { as: testerA })).status).toBe(201);
+  }
+  expect((await post(testerA, NYC)).status).toBe(201);
+});
