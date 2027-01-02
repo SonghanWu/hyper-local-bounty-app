@@ -1,4 +1,4 @@
-import { phoneFor, type Phone } from './support';
+import { phoneFor, ServerTrouble, type Phone } from './support';
 import { accept, chat, neighbours, newcomer, openMyGig, openNearbyGig, postGig, somewhere } from './support/people';
 import { PIN } from './support/pin';
 
@@ -178,4 +178,24 @@ test('a helper who was nasty and then dropped out can still be blocked', async (
   await ann.tap('Report or block');
   const menu = await ann.answer('Options', 'Cancel');
   expect(menu.buttons.map((button) => button.text)).toContain('Block user');
+});
+
+test('the blocked people could not be loaded at first: they appear by themselves, and can be unblocked', async () => {
+  const trouble = await ServerTrouble.start();
+  try {
+    const location = somewhere();
+    const ann = await newcomer(phoneFor('Ann', trouble), location);
+    const ben = await newcomer(phoneFor('Ben'), location);
+    await postGig(ben, 'Lend a ladder');
+    await openNearbyGig(ann, 'Lend a ladder');
+    await block(ann, 'Ben');
+    trouble.on(/^GET \/users\/me\/blocks$/, { status: 502 });
+    await ann.tap('Profile');
+    await ann.sees('Save changes');
+    await unblock(ann, 'Ben');
+    expect(trouble.hits).toBe(1);
+    expect(ann.device.dialogs).toHaveLength(0);
+  } finally {
+    await trouble.stop();
+  }
 });

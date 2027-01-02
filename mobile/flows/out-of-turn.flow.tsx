@@ -50,6 +50,22 @@ test('an old request that fails late does not call a fresh gig out of date', asy
   await ann.sees('Cancel gig');
 });
 
+test('an old answer that comes late does not bring back how the gig was', async () => {
+  const { ann, route } = await annWithGig();
+  await openMyGig(ann, 'Mow the lawn');
+  await ann.sees('Cancel gig');
+  const old = trouble.hold(route);
+  await ann.leaveAndReturn();
+  await ann.until(old.answered, 'the old request');
+  const [{ id }] = await ann.myGigs();
+  await ann.call('post', `/orders/${id}/cancel`);
+  await ann.leaveAndReturn();
+  await ann.until(() => !ann.hasButton('Cancel gig'), 'the cancelled gig');
+  old();
+  await sleep(500);
+  expect(ann.hasButton('Cancel gig')).toBe(false);
+});
+
 test('a gig that could not be opened does not close the one opened after it', async () => {
   const { ann } = await annWithGig();
   await postGig(ann, 'Walk the dog');

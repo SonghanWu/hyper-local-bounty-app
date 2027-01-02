@@ -1,5 +1,5 @@
 /** Paying late, more than once, or after something else changed the gig. */
-import { phoneFor, ServerTrouble, type Phone } from './support';
+import { database, phoneFor, ServerTrouble, stripeEvent, type Phone } from './support';
 import { emailFor, fillInGig, logIn, newcomer, openMyGig, somewhere } from './support/people';
 
 let server: ServerTrouble;
@@ -116,6 +116,33 @@ test('told that posting failed, they pay the saved gig: its words are gone from 
   await ann.tap('Continue to payment');
   await ann.sees('Give your gig a title.');
   expect(await ann.myGigs()).toHaveLength(1);
+});
+
+test('told that posting failed, they pay it, and Android drops the card sheet at their bank: still not posted twice', async () => {
+  const ann = await newcomer(phoneFor('Ann', server, 'android'));
+  server.on(/^POST \/orders$/, { status: 502, afterDoingIt: true });
+  await fillInGig(ann, 'Walk the cow');
+  await ann.answer('Could not post your gig');
+  await ann.tap('Close');
+  ann.device.card = 'wait';
+  await openMyGig(ann, 'Walk the cow');
+  await ann.tap(/^Pay /);
+  await ann.until(() => ann.device.sheetsShown > 0, 'to see the payment sheet');
+  const [{ id }] = await ann.myGigs();
+  const [{ paymentIntentId }] = database('SELECT "paymentIntentId" FROM orders WHERE id = $1', [id]);
+
+  // Approved at their bank, and back by PinGig's icon
+  await ann.goTo('background');
+  await stripeEvent('payment_intent.succeeded', { id: paymentIntentId, latest_charge: `ch_${id}`, metadata: { orderId: id } });
+  ann.device.dropSheet!();
+  await ann.goTo('active');
+  await ann.answer('Payment received');
+  await ann.goBack();
+
+  await ann.tap('Nearby');
+  await ann.tap('Post a gig');
+  await ann.sees(/your current location/);
+  expect(ann.typedIn('What do you need done?')).toBe('');
 });
 
 test('told that posting failed, they pay it and had begun to write another: that one stays', async () => {

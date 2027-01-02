@@ -57,17 +57,22 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
   const blockedShown = useRef(0);
   const [blocked, setBlocked] = useState<BlockedPerson[]>([]);
 
+  /** False: it failed for now. */
   const loadBlocked = useCallback(async () => {
     const request = ++blockedAsked.current;
+    let isDone = true;
     try {
       const response = await api.get('/users/me/blocks');
-      if (request < blockedShown.current) return;
+      if (request < blockedShown.current) return isDone;
       blockedShown.current = request;
       setBlocked(response.data?.blocks ?? []);
     } catch (error: any) {
       // The rest of the profile works without it
       console.error('Failed to load blocked people:', error?.message);
+      // but without them it looks as if nobody were blocked
+      isDone = !mayPass(error);
     }
+    return isDone;
   }, []);
 
   // People are blocked on other screens
