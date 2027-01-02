@@ -205,6 +205,10 @@ async function days(seed: number, log: string[]) {
       about = gig.title;
       ann.device.card = pick(['pay', 'pay', 'cancel', 'decline']);
       const before = ann.device.sheetsShown;
+      // Paid just before the app was killed, and the bank's answer came in only now
+      const isPaid = () => gigs().some(({ id, paid }) => id === gig.id && paid !== 'REQUIRES_PAYMENT');
+      await ann.until(() => isPaid() || ann.buttons().some((name) => /^Pay /.test(name)), 'to be able to pay');
+      if (isPaid()) return;
       await ann.tap(/^Pay /);
       await ann.until(() => ann.device.sheetsShown > before || ann.device.dialogs.length > 0, 'for the card sheet');
       if (ann.device.card === 'cancel') return;
