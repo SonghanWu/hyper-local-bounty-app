@@ -234,7 +234,7 @@ export class UsersService {
       );
       if (count > 0) {
         throw new BadRequestException(
-          `You have ${count} open gig(s). Complete or cancel them before deleting your account.`,
+          `You have ${count} open ${count === 1 ? 'gig' : 'gigs'}. Complete or cancel ${count === 1 ? 'it' : 'them'} before deleting your account.`,
         );
       }
 

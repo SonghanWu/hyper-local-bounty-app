@@ -41,10 +41,10 @@ test('a whole gig life, with back pressed at every step', async () => {
 
   await openNearbyGig(ben, 'Paint a fence');
   await ben.tap(/^Accept for \$/);
-  await ben.back(); // a question stays until it is answered
-  await ben.sees('Accept this gig?');
+  await ben.back(); // says no to the question, and stays on the gig
+  await ben.doesNotSee('Accept this gig?');
+  await ben.sees('Paint a fence');
   expect(statusOf(id)).toBe('PENDING PAID');
-  await ben.answer('Accept this gig?', 'Cancel');
   await accept(ben);
   expect(statusOf(id)).toBe('ACCEPTED PAID');
   await ann.answer('Gig updated');
@@ -65,12 +65,14 @@ test('a whole gig life, with back pressed at every step', async () => {
 
   await ben.tap('Mark as done');
   await ben.back();
+  await ben.tap('Mark as done');
   await ben.answer('Work finished?', 'Mark as done');
   await ben.sees('Waiting for confirmation');
   expect(statusOf(id)).toBe('ACCEPTED PAID done');
   await ann.answer('Gig updated');
   await ann.tap("Confirm it's done");
   await ann.back();
+  await ann.tap("Confirm it's done");
   await ann.answer('Is the work done?', 'Complete');
   await ann.answer('Gig completed');
   await ann.sees('Completed');
