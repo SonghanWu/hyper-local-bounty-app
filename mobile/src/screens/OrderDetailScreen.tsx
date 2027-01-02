@@ -704,6 +704,11 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         } ` +
         'If PinGig decided this and you disagree, write to team@pin-gig.com within 7 days of the decision.',
     });
+  } else if (order.status === 'CANCELLED' && isRequester && order.paymentStatus === 'REFUNDED' && !order.refundFailedAt && back > 0) {
+    notices.push({
+      title: 'You were refunded',
+      body: `$${back.toFixed(2)} goes back to the card you paid with. Banks usually show it within 5 to 10 business days.`,
+    });
   }
   const paidBySilence =
     order.status === 'COMPLETED' && !!order.completedAt && !!order.doneAt && !wasDisputed &&
@@ -837,7 +842,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
           )}
           {isPaidOrder && !isRequester && order.status !== 'CANCELLED' && !order.stripeTransferReversalId && helperEarns && payments && (
             <Text style={[type.small, styles.fee]}>
-              The helper receives {helperEarns} after PinGig's {payments.platformFeePercentage}% fee.
+              You get {helperEarns} after PinGig's {payments.platformFeePercentage}% fee.
             </Text>
           )}
         </View>

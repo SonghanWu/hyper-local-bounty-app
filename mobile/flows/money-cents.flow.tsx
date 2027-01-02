@@ -6,7 +6,7 @@ test.each(['12.50', '33.30'])('a $%s gig: the helper is shown what they really g
   const [ann, ben] = await neighbours('Ann', 'Ben');
   await postGig(ann, `Odd amount ${reward}`, reward);
   await openNearbyGig(ben, `Odd amount ${reward}`);
-  const promised = ben.lines().find((line) => line.startsWith('The helper receives'));
+  const promised = ben.lines().find((line) => line.startsWith('You get'));
   await accept(ben);
   await ben.goBack();
   await openMyGig(ann, `Odd amount ${reward}`);

@@ -455,7 +455,7 @@ test('a helper who agreed to cancel is not told on the cancelled gig that they r
   const [ann, ben] = await pair();
   await swap(ann, ben, 'Ann’s flowers', 'Ben’s keys');
   await visit(ben, 'Ann’s flowers', 'Helping');
-  await ben.sees("The helper receives $17.00 after PinGig's 15% fee.");
+  await ben.sees("You get $17.00 after PinGig's 15% fee.");
   await visit(ann, 'Ann’s flowers', 'Posted');
   await ann.tap('Cancel gig');
   await ann.answer('Cancel this gig?', 'Cancel gig');
@@ -464,7 +464,7 @@ test('a helper who agreed to cancel is not told on the cancelled gig that they r
   await ben.tap('Agree to cancel');
   expect((await ben.answer('Agree to cancel?', 'Agree')).message).toMatch(/you will not be paid/);
   await ben.sees('Cancelled');
-  expect(ben.lines().filter((line) => line.startsWith('The helper receives'))).toEqual([]);
+  expect(ben.lines().filter((line) => line.startsWith('You get'))).toEqual([]);
 });
 
 test('a cancelled gig is not listed as having a helper', async () => {

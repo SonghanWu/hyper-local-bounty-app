@@ -637,7 +637,7 @@ const styles = StyleSheet.create({
   myText: { fontFamily: fonts.regular, fontSize: 16, lineHeight: 22, color: colors.white },
   theirSmallText: { fontFamily: fonts.regular, fontSize: 12, color: colors.muted },
   mySmallText: { fontFamily: fonts.regular, fontSize: 12, color: colors.white },
-  sending: { fontFamily: fonts.regular, fontSize: 12, color: colors.white, paddingRight: 8 },
+  sending: { fontFamily: fonts.regular, fontSize: 12, color: colors.white, paddingHorizontal: 8 },
   unsent: { minHeight: 44, justifyContent: 'center', paddingHorizontal: 20, paddingBottom: 8 },
   // Without an end it would push the words being typed, and Send, under the keyboard
   input: { fontFamily: fonts.regular, fontSize: 16, color: colors.text, maxHeight: 130 },

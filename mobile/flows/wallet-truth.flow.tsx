@@ -187,7 +187,7 @@ test("the gig's own page says where the money is when a bank steps in after the 
     await phone.sees(says);
     await phone.doesNotSee(not);
   };
-  const earns = /The helper receives/;
+  const earns = /^You get \$/;
 
   await reads(ben, 'Lost later', 'Helping', earns, 'Payment on hold');
   for (const id of [lost, won, early]) await news(ann, id, 'charge.dispute.created', dispute(id));

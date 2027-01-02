@@ -62,7 +62,7 @@ test('a helper with 26 finished gigs: every one is listed, and the wallet matche
   // An old payment opens its gig, which promised the same amount
   for (const i of [1, 12]) {
     await hal.tap(new RegExp(`^Earned: Errand ${i + 1}$`));
-    await hal.sees(`The helper receives ${sent[i]} after PinGig's 15% fee.`);
+    await hal.sees(`You get ${sent[i]} after PinGig's 15% fee.`);
     await hal.goBack();
   }
 

@@ -156,7 +156,7 @@ describe('Buttons shown', () => {
 describe('Actions', () => {
   it('tells the helper what they earn after the 15% fee', async () => {
     await open('cat', OPEN);
-    expect(screen.getByText(/The helper receives \$17\.00/)).toBeTruthy();
+    expect(screen.getByText(/You get \$17\.00/)).toBeTruthy();
   });
 
   it('pays for this order', async () => {

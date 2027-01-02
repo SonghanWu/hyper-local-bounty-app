@@ -138,7 +138,7 @@ test('fees, limits, payout day and waiting times agree: app, website and server'
   await ann.tap('Cancel gig');
   expect((await ann.answer('Cancel this gig?', 'Keep it')).message).toContain('48 hours');
   await openMyGig(ben, 'Clear the gutter', 'Helping');
-  await ben.sees(`The helper receives $${((40 * (100 - fee)) / 100).toFixed(2)} after PinGig's ${fee}% fee.`);
+  await ben.sees(`You get $${((40 * (100 - fee)) / 100).toFixed(2)} after PinGig's ${fee}% fee.`);
   await ben.tap('Mark as done');
   expect((await ben.answer('Work finished?', 'Mark as done')).message).toContain('72 hours');
   await ann.answer('Gig updated');

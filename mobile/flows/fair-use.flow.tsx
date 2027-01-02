@@ -20,6 +20,8 @@ test('nobody takes a gig for 30 days: it is over by itself, with the money back 
   database(`UPDATE orders SET "paidAt" = now() at time zone 'utc' - interval '30 days 1 minute' WHERE id = $1`, [id]);
   // The page that is open hears of it
   await ann.until(() => ann.reads('Cancelled') && !ann.hasButton('Cancel gig'), 'for the gig to be over');
+  await ann.sees('You were refunded');
+  await ann.sees('$20.00 goes back to the card you paid with. Banks usually show it within 5 to 10 business days.');
   await ann.goHome();
   await ann.tap('Wallet');
   await ann.pullToRefresh();

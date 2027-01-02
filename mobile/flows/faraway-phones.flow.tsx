@@ -156,7 +156,7 @@ test.each(['de-DE', 'fr-FR', 'zh-CN', 'ar-EG'])(
     await openNearbyGig(ben, `Language ${language}`);
     await ben.sees('Accept for $12.50');
     await ben.sees('Mar 4, 2026, 12:00 PM');
-    expect(ben.reads(/^The helper receives \$10\.62 /)).toBe(true);
+    expect(ben.reads(/^You get \$10\.62 /)).toBe(true);
     await ann.tap('Wallet');
     await ann.sees(`Paid: Language ${language}`);
     await ann.sees('−$12.50');

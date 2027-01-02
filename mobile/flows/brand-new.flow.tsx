@@ -117,7 +117,7 @@ test('Android and iPhone: nothing near, so they post the first gig; a newcomer n
   const ben = await newcomer(phoneFor('Ben', undefined, 'ios'), spot);
   await openNearbyGig(ben, 'Carry a sofa up');
   // The fee is said before they accept, not after
-  await ben.sees(/The helper receives \$\d+\.\d\d after PinGig's \d+% fee\./);
+  await ben.sees(/You get \$\d+\.\d\d after PinGig's \d+% fee\./);
   await accept(ben);
 });
 
