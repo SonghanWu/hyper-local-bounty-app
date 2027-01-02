@@ -109,15 +109,13 @@ async function days(seed: number, log: string[]) {
       }
       return;
     }
-    // Without a signal it says so, and is tapped again once there is one. A page that was open stays, and catches up by itself
+    // Without a signal the page says so, and what was tapped is there as soon as there is one
     if (!net.isOnline) {
-      const isToldOff = () => device.dialogs.some(({ title }) => title === "Couldn't load this gig");
-      await phone.until(() => isToldOff() || page()?.id === gig.id, 'word that there is no connection');
-      const again = isToldOff();
+      await phone.until(() => phone.reads("Couldn't load this gig") || page()?.id === gig.id, 'word that there is no connection');
       await calm();
+      if (r() < 0.3) await phone.tapNow('Try again');
       net.restore();
       log.push('   signal back');
-      if (again) device.tapNotification(about);
       await phone.rest();
     }
     const { status, helper, requester } = row(gig.id);

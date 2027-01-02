@@ -24,7 +24,7 @@ import { Button, Coin, Loading, Message, StatusPill, useAnnounce, useLargeText }
 import { colors, fonts, radius, type } from '../theme';
 import { cameBack, helperShare } from '../utils/reward';
 import { serverNow } from '../utils/serverClock';
-import { inWords, isLoginExpired, showError } from '../utils/showError';
+import { inWords, isAnswerLost, isLoginExpired, showError } from '../utils/showError';
 
 type OrderDetailScreenNavigationProp = NativeStackNavigationProp<
   RootStackParamList,
@@ -103,6 +103,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const [isLoading, setIsLoading] = useState(true);
   const [stale, setStale] = useState(false);
   useAnnounce(stale && STALE);
+  /** Why there is nothing to show yet, after a tapped notification. */
+  const [unreachable, setUnreachable] = useState('');
   const [currentUserId, setCurrentUserId] = useState('');
   /** The gigs something is being done to. A tapped notification can put another one here meanwhile. */
   const [processing, setProcessing] = useState<string[]>([]);
@@ -135,6 +137,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         setCurrentUserId(userId);
         setOrder(response.data.order);
         setStale(false);
+        setUnreachable('');
         loadedId.current = orderId;
         if (navigation.isFocused() && AppState.currentState !== 'background') notificationService.clearShownAbout(orderId, 'gig');
         // It may have been ended by the other person, or by the 48-hour timeout
@@ -158,6 +161,12 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         // Nothing to show yet: still loading, not "not found"
         return setIsLoading(loadedId.current !== orderId);
       }
+      // The phone may have been picked up for this news, with no signal yet. Back in a list, they would have to find it
+      if (!quietly && route.params.tappedAt && isAnswerLost(error)) {
+        setUnreachable(inWords(error));
+        retry.current = setTimeout(() => loadOrderDetail({ quietly: true }), RETRY_MS);
+        return;
+      }
       if (gone && quietly && !mayBeGone) {
         Alert.alert('No longer available', 'This gig was taken by someone else or cancelled.');
       } else if (!gone || !mayBeGone) {
@@ -173,6 +182,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     loadedId.current = '';
     setOrder(null);
     setStale(false);
+    setUnreachable('');
     setShowEditForm(false);
     loadOrderDetail();
     getPaymentsConfig().then(setPayments).catch(() => {});
@@ -485,6 +495,22 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     if (!saved) await reloaded;
     return saved;
   };
+
+  if (unreachable && !order) {
+    return (
+      <View style={styles.screen}>
+        <Message icon="cloud-offline-outline" title="Couldn't load this gig" body={unreachable} problem>
+          <Button
+            label="Try again"
+            onPress={() => {
+              setUnreachable('');
+              loadOrderDetail();
+            }}
+          />
+        </Message>
+      </View>
+    );
+  }
 
   if (isLoading && !order) {
     return (
