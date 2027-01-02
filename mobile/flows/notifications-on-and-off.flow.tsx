@@ -193,11 +193,13 @@ test("the push service can't be reached at first: back in the app, or just waiti
 test('registering meets a 502: coming back to the app registers, with no restart', async () => {
   const rosa = realPhone('Rosa', server);
   const token = rosa.device.pushToken!;
-  server.on(/push-token$/, { status: 502 });
+  // The live connection, a moment later, is a reason to try again, so once isn't enough
+  server.on(/push-token$/, { status: 502, times: 100 });
   await newcomer(rosa, rosa.device.location);
-  await until(() => server.hits === 1);
-  expect(server.hits).toBe(1);
+  await rosa.isLive();
+  await until(() => server.hits > 0);
   expect(pushedTo(token)).toEqual([]);
+  server.calm();
   await rosa.leaveAndReturn();
   await pushSettles(token, ['Rosa']);
 });
