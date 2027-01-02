@@ -129,8 +129,9 @@ async function days(seed: number, log: string[]) {
         await who.phone.call('post', `/orders/${id}/${path}`);
       };
       if (status === 'PENDING') return act(ben, 'accept', 'taken again');
-      if (asked) return act(ben, `cancel-request/${pick(['approve', 'decline'])}`, 'answered');
+      // Refused, it waits for PinGig
       if (held) return;
+      if (asked) return act(ben, `cancel-request/${pick(['approve', 'decline'])}`, 'answered');
       if (done) return act(ann, 'complete', 'confirmed');
       const [who, path, words] = pick([
         [ben, 'mark-done', 'done'],
