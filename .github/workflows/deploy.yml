@@ -89,6 +89,14 @@ jobs:
         working-directory: mobile
         run: npm test
 
+      # A library that the app cannot be built with would only show when it is built for the stores
+      - name: Build the app's JavaScript for both systems
+        working-directory: mobile
+        run: npx expo export --platform all --output-dir "$RUNNER_TEMP/bundle"
+        env:
+          CI: 1
+          EXPO_OFFLINE: 1
+
   # ── CI: Click-through tests ───────────────────────────────────────────
   # The real app on simulated phones, tapping its way through whole gigs
   # against a real backend with the in-memory Stripe.
@@ -140,6 +148,8 @@ jobs:
         working-directory: mobile
         env:
           FLOW_OS: ${{ matrix.phone }}
+          # The network code that is in the app on a phone, see mobile/flows/support/native-network.ts
+          FLOW_NET: phone
         run: npm run test:flows -- --shard=${{ matrix.part }}/6
 
   # ── CI: Integration Tests ─────────────────────────────────────────────

@@ -18,6 +18,13 @@ function validationMessage(errors: ValidationError[]): string {
 /** Everything a request passes through before a controller. Shared with the tests. */
 export function configureApp(app: NestExpressApplication) {
   app.disable('x-powered-by');
+  // An iPhone writes answers to its disk unless told not to, where they outlive a
+  // logout, and may show an old one instead of asking again
+  app.disable('etag');
+  app.use((_: unknown, res: { setHeader(name: string, value: string): void }, next: () => void) => {
+    res.setHeader('Cache-Control', 'no-store');
+    next();
+  });
   app.useWebSocketAdapter(new RedisIoAdapter(app));
 
   // Enable CORS for mobile app

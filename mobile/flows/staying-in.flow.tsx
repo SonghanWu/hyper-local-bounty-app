@@ -228,6 +228,26 @@ test('registration answered only after the next person is in: the notifications 
   await pushSettles(phone.device.pushToken, []);
 });
 
+test('logged out before the registration is answered, and nobody logs in after: the notifications stop', async () => {
+  const home = somewhere();
+  const amy = await account('Amy', home);
+  const phone = phoneFor('Amy', server);
+  phone.device.location = { ...home };
+  phone.device.pushToken = pushAddress();
+  await phone.openApp();
+  const release = server.hold(/push-token$/);
+  await signIn(phone, amy);
+  await pushSettles(phone.device.pushToken, ['Amy']);
+  await logOut(phone);
+  release();
+  await pushSettles(phone.device.pushToken, []);
+  // Also after the app is opened again
+  await phone.closeApp();
+  await phone.openApp();
+  await sleep(AFTERMATH_MS);
+  expect(pushedTo(phone.device.pushToken)).toEqual([]);
+});
+
 test('logged out while the server is down, then the push address arrives: the notifications still stop', async () => {
   const home = somewhere();
   const amy = await account('Amy', home);
