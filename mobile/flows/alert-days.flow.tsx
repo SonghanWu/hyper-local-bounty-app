@@ -55,6 +55,8 @@ async function days(seed: number, log: string[]) {
     people.push(email);
     seats.push({ phone, net, push, who: email, wants: true, isOnline: true });
   }
+  /** Logged out of a phone without notifications: the server erases where they were by itself, a day later. */
+  const unheard = new Set<string>();
   const inSettings = async ({ phone }: Seat, change: () => void) => {
     await phone.goTo('background');
     change();
@@ -105,6 +107,8 @@ async function days(seed: number, log: string[]) {
     async person(s) {
       if (s.who) {
         log.push('   logs out');
+        if (!s.phone.device.notificationsAllowed) unheard.add(s.who);
+        else unheard.delete(s.who);
         await s.phone.tap('Profile');
         if (!s.isOnline && (await s.phone.dialogSays("Couldn't load your profile"))) await s.phone.answer("Couldn't load your profile");
         await logOut(s.phone);
@@ -142,6 +146,7 @@ async function days(seed: number, log: string[]) {
       const wrong = () => {
         const [row] = database('SELECT "expoPushToken" AS push, "lastLatitude"::float AS lat, "lastLongitude"::float AS lng FROM users WHERE email = $1', [email]) as any[];
         if (row.push !== want.push) return `news goes to ${row.push}, not ${want.push}`;
+        if (!want.at && unheard.has(email) && seats.every((x) => x.who !== email)) return;
         if (!want.at !== (row.lat === null)) return `the server ${want.at ? "doesn't know" : 'still knows'} where they are`;
         // Some 50 metres
         if (want.at && Math.abs(row.lat - want.at.latitude) + Math.abs(row.lng - want.at.longitude) > 0.0005) return 'the server thinks they are elsewhere';

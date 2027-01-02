@@ -241,6 +241,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       }),
       this.oneAtATime('Delayed mails', () => this.step('Mails', () => this.retryMails())),
       this.oneAtATime('Push receipts', () => this.step('Push receipts', () => this.notificationsService.readReceipts())),
+      this.oneAtATime('Old positions', () => this.step('Old positions', () => this.notificationsService.forgetOldPositions())),
       // By itself, so that a slow model doesn't hold up anyone's money
       this.oneAtATime('Dispute review', async () => {
         await this.step('Disputes', () => this.settleDisputes());

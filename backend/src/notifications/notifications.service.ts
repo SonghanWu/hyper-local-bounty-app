@@ -54,6 +54,17 @@ export class NotificationsService {
     this.expo = expoClient();
   }
 
+  /** Nobody needs them after this long, also of people who logged out or never came back. When they were last here stays. */
+  async forgetOldPositions(now = Date.now()): Promise<void> {
+    await this.usersRepository
+      .createQueryBuilder()
+      .update(User)
+      .set({ lastLatitude: null, lastLongitude: null })
+      .where('"lastLatitude" IS NOT NULL')
+      .andWhere('("lastLocationUpdatedAt" IS NULL OR "lastLocationUpdatedAt" <= :since)', { since: new Date(now - POSITION_COUNTS_MS) })
+      .execute();
+  }
+
   /**
    * Find users near a location who should be notified
    * Uses each user's personal notification radius preference

@@ -18,6 +18,7 @@ const PARTS = [
   'mailUnsentReports',
   'retryMails',
   'readReceipts',
+  'forgetOldPositions',
   'settleDisputes',
   'remindOfDisputes',
 ];
