@@ -190,7 +190,7 @@ test.each(SEEDS)('walking about, days %d', async (seed) => {
   try {
     await days(seed, log);
   } catch (error: any) {
-    error.message = `seed ${seed}\n${log.join('\n')}\n${error.message}`;
-    throw error;
+    // Not the error itself: one of a request can't be passed on to Jest
+    throw new Error(`seed ${seed}\n${log.join('\n')}\n${JSON.stringify(error.response?.data) ?? ''} ${error.stack ?? error.message}`);
   }
 });
