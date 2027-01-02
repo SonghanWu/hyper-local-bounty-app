@@ -44,3 +44,13 @@ it('gives everybody the hours that the server gives them', () => {
   expect(read('privacy')).toContain(`settled it after ${review}, the gig details`);
   expect(read('privacy')).toContain(`for ${hours(POSITION_COUNTS_MS)} after that we use it`);
 });
+
+it.each(['index', 'privacy', 'terms', 'delete-account', 'support', 'payouts/done', 'payouts/retry'])(
+  '%s says what it is about to search engines, or asks to be left out',
+  (name) => {
+    const html = read(name);
+    expect(html).toMatch(/<title>[^<]*PinGig[^<]*<\/title>/);
+    if (name.startsWith('payouts/')) expect(html).toContain('<meta name="robots" content="noindex" />');
+    else expect(html).toMatch(/<meta name="description" content="[^"]{50,160}" \/>/);
+  },
+);
