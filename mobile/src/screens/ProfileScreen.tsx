@@ -439,6 +439,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     minHeight: 52,
+    paddingVertical: 8,
     paddingHorizontal: 20,
     borderBottomWidth: 1,
     borderBottomColor: colors.line,
