@@ -58,7 +58,7 @@ export function database(query: string, values: unknown[] = []): Array<Record<st
       .finally(() => client.end());
   `;
   const cwd = path.resolve(__dirname, '../../../backend');
-  return JSON.parse(execFileSync('node', ['-e', script, query, JSON.stringify(values)], { cwd, encoding: 'utf8' }));
+  return JSON.parse(execFileSync('node', ['-e', script, query, JSON.stringify(values)], { cwd, encoding: 'utf8', env: { ...process.env, TZ: 'UTC' } }));
 }
 
 /**

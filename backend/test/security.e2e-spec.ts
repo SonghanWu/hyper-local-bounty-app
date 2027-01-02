@@ -218,6 +218,33 @@ describe('What other people can see', () => {
     for (const o of mine.orders) expect(Object.keys(o.requester).sort()).toEqual(PERSON);
   });
 
+  it('a new column of a gig reaches nobody outside it unless it is added here', async () => {
+    const [poster, helper, stranger] = [await h.user('Post'), await h.user('Help'), await h.user('Str')];
+    const { id } = await h.paidOrder(poster);
+    await h.db.query(`UPDATE orders SET latitude = -34, longitude = 150 WHERE id = $1`, [id]);
+    const listed = (await read('/orders/nearby?latitude=-34&longitude=150', stranger)).orders.find((o: any) => o.id === id);
+    expect(Object.keys(listed).sort()).toEqual([
+      'createdAt', 'description', 'distance', 'id', 'latitude', 'longitude', 'postedByAgent', 'requesterId', 'rewardAmount', 'status', 'title',
+    ]);
+    const { order } = await read(`/orders/${id}`, stranger);
+    // Who pays and how, by Stripe's names for it, is for the two people in it
+    expect(Object.keys(order).filter((key) => /stripe|intent/i.test(key) && order[key] !== null)).toEqual([]);
+    expect(Object.keys(order).sort()).toEqual([
+      'acceptedAt', 'aiReviewedAt', 'bankReturnedAt', 'bankReturnedCents', 'cancelDeclinedAt', 'cancelRequestedAt', 'cancelledAt',
+      'chargebackAt', 'completedAt', 'createdAt', 'demoGroup', 'description', 'disputedAt', 'doneAt', 'escrowedAmount', 'happenedAt',
+      'helper', 'helperId', 'id', 'isApproximate', 'isDemo', 'latitude', 'longitude', 'paymentStatus', 'postedByAgent', 'refundFailedAt',
+      'refundedCents', 'removedAt', 'requester', 'requesterId', 'returnedAt', 'rewardAmount', 'status', 'stripeRefundId',
+      'stripeTransferReversalId', 'title', 'updatedAt',
+    ]);
+    // The one who does it has the exact place, and not who did it before or how long it stays open
+    await h.http('POST', `/orders/${id}/accept`, { as: helper, body: {} });
+    const taken = (await read(`/orders/${id}`, helper)).order;
+    expect(Number(taken.latitude)).toBe(-34);
+    for (const key of ['earlierHelpers', 'lastHelper', 'openUntil', 'unsentTeamMail', 'pastHelperIds', 'chatSince']) {
+      expect(taken).not.toHaveProperty(key);
+    }
+  });
+
   it("the list nearby leaves out unpaid, taken, own and blocked people's gigs", async () => {
     const [poster, blocked, viewer] = [await h.user('Post'), await h.user('Block'), await h.user('View')];
     const visible = await h.paidOrder(poster);

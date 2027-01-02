@@ -21,7 +21,7 @@ const idOf = async (phone: Phone, title: string) =>
 const settle = (id: string, outcome: 'refund' | 'payout') =>
   promisify(execFile)('node', ['dist/scripts/resolve-dispute.js', id, outcome], {
     cwd: path.resolve(__dirname, '../../backend'),
-    env: process.env,
+    env: { ...process.env, TZ: 'UTC' },
   });
 
 async function closedThenTapped(phone: Phone, what: Record<string, unknown>) {

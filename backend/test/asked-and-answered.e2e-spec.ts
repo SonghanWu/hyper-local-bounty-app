@@ -45,6 +45,26 @@ describe('Cancelling after the gig changed under the question', () => {
     expect((await h.order(other.id)).status).toBe('PENDING');
     expect((await cancel(other.id, requester, 'CANCELLED')).status).toBe(201);
   });
+
+  it('a yes to dropping out does not end the gig when the bank or the requester came in between', async () => {
+    const held = await h.acceptedOrder(requester, helper);
+    await h.webhook('charge.dispute.created', { id: `dp_${held.id}`, payment_intent: held.paymentIntentId });
+    const reported = await h.acceptedOrder(requester, helper);
+    await h.orders.markDone(reported.id, helper.id);
+    await h.http('POST', `/orders/${reported.id}/dispute`, { as: requester, body: {} });
+    for (const [{ id }, why] of [
+      [held, "The requester's bank is now reviewing the payment"],
+      [reported, 'The requester has just reported a problem'],
+    ] as const) {
+      const refused = await cancel(id, helper, 'REOPENED');
+      expect(refused.status).toBe(409);
+      expect(refused.body.message).toBe(`${why}, so nothing was cancelled. Look at it again before you choose.`);
+      expect(await h.order(id)).toMatchObject({ status: 'ACCEPTED', helperId: helper.id });
+      // Knowing it, they can
+      expect((await cancel(id, helper, 'CANCELLED')).status).toBe(201);
+      expect((await h.order(id)).status).toBe('CANCELLED');
+    }
+  });
 });
 
 describe('A reset code mailed before', () => {

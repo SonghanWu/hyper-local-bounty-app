@@ -28,6 +28,8 @@ module.exports = async () => {
 
   const env = {
     ...process.env,
+    // As on the real server, wherever the phones are
+    TZ: 'UTC',
     NODE_ENV: 'test',
     RATE_LIMITS: 'off',
     PORT,

@@ -37,7 +37,7 @@ function command(args: string[]) {
     'node',
     [...stand('month-end.js'), ...stand('pushes.js'), 'dist/scripts/moderate.js', ...args],
     // The deadline sweeps are the server's business, not this short-lived process's
-    { cwd: BACKEND, env: { ...process.env, CANCEL_SWEEP_SECONDS: '86400' }, encoding: 'utf8' as const },
+    { cwd: BACKEND, env: { ...process.env, TZ: 'UTC', CANCEL_SWEEP_SECONDS: '86400' }, encoding: 'utf8' as const },
   ] as const;
 }
 const moderate = async (...args: string[]) => (await promisify(execFile)(...command(args))).stdout;
