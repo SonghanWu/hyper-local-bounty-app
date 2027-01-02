@@ -160,6 +160,10 @@ export default function MyOrdersScreen({ navigation }: Props) {
     (order) => !order.chargebackAt && !order.disputedAt && !order.cancelDeclinedAt && toDo(order, otherTab),
   ).length;
 
+  /** What waits for them has a deadline, so it isn't left below what is over. Otherwise the newest first, as they come. */
+  const rank = (order: Order) => (toDo(order) ? 0 : order.status === 'PENDING' || order.status === 'ACCEPTED' ? 1 : 2);
+  const sorted = [...(activeTab === 'posted' ? posted : helping)].sort((a, b) => rank(a) - rank(b));
+
   const describe = (order: Order) => {
     const waiting = toDo(order);
     if (waiting) return waiting;
@@ -209,7 +213,7 @@ export default function MyOrdersScreen({ navigation }: Props) {
         key={activeTab}
         style={styles.list}
         contentContainerStyle={styles.listContent}
-        data={activeTab === 'posted' ? posted : helping}
+        data={sorted}
         keyExtractor={(order) => order.id}
         refreshControl={
           <RefreshControl

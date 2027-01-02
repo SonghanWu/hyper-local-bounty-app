@@ -191,7 +191,7 @@ test('a longer distance on a slow connection: the list does not say there is not
   }
 });
 
-test('weeks of gigs: newest first, the counts add up, and every row says what its page says', async () => {
+test('weeks of gigs: what waits for them, what is going on, what is over, newest first, the counts add up, and every row says what its page says', async () => {
   const { ann, ben } = await neighbourhood();
   await setUpPayouts(ben);
   await setUpPayouts(ann);
@@ -217,11 +217,11 @@ test('weeks of gigs: newest first, the counts add up, and every row says what it
   await ann.call('post', `/orders/${theirs}/accept`);
 
   const rows: Array<[number, string]> = [
-    [7, 'Completed'],
-    [6, 'Payment needed'],
     [5, 'In progress'],
+    [6, 'Payment needed'],
     [4, 'Open'],
     [3, 'In progress'],
+    [7, 'Completed'],
     [2, 'Cancelled'],
     [1, 'Completed'],
   ];
