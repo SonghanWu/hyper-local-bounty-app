@@ -1317,6 +1317,11 @@ function choose(w: World, r: ReturnType<typeof random>, gigs: { n: number }, dep
     do: 'post', g: gigs.n++, p: somebody(), s, reward: r.next() < 0.3 ? (1000 + r.int(19000)) / 100 : 10 + r.int(90),
     lat: lat(), lng: lng(), paid: r.next() < 0.9, now: r.next() < 0.75,
   }));
+  // Paid, cancelled, and right away another one
+  for (const x of w.model.gigs) {
+    if (x.paidCancel === undefined || w.model.hour - x.paidCancel > 24 || seatOf(x.req) < 0) continue;
+    add(2, () => ({ do: 'post', g: gigs.n++, p: seatOf(x.req), s, reward: 10 + r.int(90), lat: lat(), lng: lng(), paid: true, now: true }));
+  }
 
   for (const x of w.model.gigs) {
     const live = x.status === 'PENDING' || x.status === 'ACCEPTED';
