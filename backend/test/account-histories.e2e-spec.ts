@@ -78,6 +78,8 @@ async function history(seed: number, log: string[]) {
   /** Codes that were mailed at some time, also those that no longer work. */
   const seen: string[] = ['000000'];
   const seenResets: string[] = ['00000000'];
+  /** The newest reset code mailed to each address, also once it is spent or cancelled. */
+  const newest = new Map<string, string>();
   let now = 0;
 
   const alive = () => accounts.filter((a) => !a.gone);
@@ -183,8 +185,14 @@ async function history(seed: number, log: string[]) {
     async verify(p) {
       if (!p.login) return;
       const a = p.login.account;
-      const code = r() < 0.6 && a.verification ? a.verification.code : pick(seen);
-      log.push(`   ${code}`);
+      const guesses = r() < 0.2 ? 4 + Math.floor(r() * 3) : 0;
+      const code = (guesses || r() < 0.6) && a.verification ? a.verification.code : pick(seen);
+      log.push(`   ${guesses ? `${guesses} wrong guesses, then ` : ''}${code}`);
+      for (let i = 0; i < guesses; i++) {
+        const wrong = await h.http('POST', '/auth/verify-email', { token: p.login.token, body: { code: 'x' } });
+        expectStatus(wrong, !holds(p) ? 401 : a.verified ? 200 : 400);
+        if (holds(p) && a.verification && now - a.verification.at < 15) a.verification.tries = Math.min(5, a.verification.tries + 1);
+      }
       const got = await h.http('POST', '/auth/verify-email', { token: p.login.token, body: { code: pick([code, ` ${code} `]) } });
       if (!holds(p)) return expectStatus(got, 401);
       if (a.verified) return expectStatus(got, 200);
@@ -216,12 +224,13 @@ async function history(seed: number, log: string[]) {
       expect(mails[0].text.startsWith(a.verified ? `Hi ${a.name},` : 'Hi,')).toBe(true);
       a.reset = { code: codeIn(email, 8)!, at: now, tries: 0 };
       seenResets.push(a.reset.code);
+      newest.set(email, a.reset.code);
       if (wait === 1) count(mailed.reset, email);
     },
     async reset() {
       const email = pick(emails);
       const a = withEmail(email);
-      const code = r() < 0.65 && a?.reset ? a.reset.code : pick(seenResets);
+      const code = r() < 0.75 ? newest.get(email) ?? '11111111' : pick(seenResets);
       const newPassword = pick(PASSWORDS);
       log.push(`   ${email.slice(0, 2)} ${code} ${newPassword}`);
       mails = [];
