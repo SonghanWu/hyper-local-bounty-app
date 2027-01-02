@@ -323,11 +323,17 @@ async function end(g: Gig): Promise<string[]> {
   } catch (error) {
     wrong.push(`stuck in ${o.status}: ${error.message}`);
   }
-  const [{ count }] = await a.db.query(
+  const held = async () => {
+    const [{ count }] = await a.db.query(
     `SELECT (SELECT COUNT(*) FROM pg_stat_activity WHERE datname = current_database() AND state LIKE 'idle in transaction%' AND now() - state_change > interval '1 second')
           + (SELECT COUNT(*) FROM pg_locks WHERE locktype = 'advisory' AND database = (SELECT oid FROM pg_database WHERE datname = current_database())) AS count`,
-  );
-  if (Number(count)) wrong.push(`${count} lock(s) left behind`);
+    );
+    return Number(count);
+  };
+  let count = await held();
+  // A sweep can still be letting go of its own
+  for (let i = 0; count && i < 20; i++) await pause(100), (count = await held());
+  if (count) wrong.push(`${count} lock(s) left behind`);
   return [...wrong, ...(await money(g, 'at the end'))];
 }
 
@@ -347,7 +353,13 @@ async function trial(state: string, first: string, second: string, stopAt = 0): 
     for (const end = Date.now() + 3000; at.seen < stopAt && Date.now() < end; await pause(2)) {
       if (await Promise.race([one.then(() => true, () => true), pause(1)])) break;
     }
-    if (at.seen < stopAt) return null;
+    if (at.seen < stopAt) {
+      // No such step, unless in what goes on after the answer. Not left for the sweeps of the next trials
+      goOn();
+      await one.catch(() => undefined);
+      await end(gig);
+      return null;
+    }
     const two = ACTIONS[second][1](gig, b);
     await Promise.race([two.catch(() => undefined), pause(250)]);
     goOn();
