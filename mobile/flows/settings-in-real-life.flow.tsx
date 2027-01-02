@@ -103,6 +103,29 @@ test('opening "Change password" while a slow name save is on its way: what is ty
     expect([field(ann, 'Current password'), field(ann, 'New password')]).toEqual(['Sunny123day', 'Rainy456day']);
   }));
 
+test('a new password is slow to be confirmed, and other pages are opened meanwhile: nobody is logged out', () =>
+  onSlowLine(async (ann, line, email) => {
+    await ann.tap('Change password');
+    await ann.type('Current password', 'Sunny123day');
+    await ann.type('New password', 'Rainy456day');
+    await ann.type('Confirm new password', 'Rainy456day');
+    const old = database('SELECT password FROM users WHERE email = $1', [email]);
+    line.next = 'slow';
+    await ann.tap('Save changes');
+    const changed = () => JSON.stringify(database('SELECT password FROM users WHERE email = $1', [email])) !== JSON.stringify(old);
+    await until(changed);
+    expect(changed()).toBe(true);
+    // The server has ended the old login, and the phone does not have the new one yet
+    await ann.tap('My gigs');
+    await ann.sees(/You haven't posted a gig yet/);
+    expect(ann.device.dialogs.map((d) => d.title)).not.toContain('Please log in again');
+    await ann.answer('Changes saved');
+    await ann.closeApp();
+    await ann.openApp();
+    await ann.tap('Profile');
+    await ann.sees(email);
+  }));
+
 test('"Change password" opened by mistake: a way back, and nothing typed there is asked for later', async () => {
   const email = emailFor('Ann');
   const phone = await newcomer(phoneFor('Ann'), somewhere(), email);
