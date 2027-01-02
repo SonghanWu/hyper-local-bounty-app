@@ -10,6 +10,7 @@ import { AppModule } from '../src/app.module';
 import { configureApp } from '../src/app.setup';
 import { ChatMessage } from '../src/chat/chat-message.entity';
 import { MailService } from '../src/mail/mail.service';
+import { NotificationsService } from '../src/notifications/notifications.service';
 import { Order } from '../src/orders/order.entity';
 import { OrdersService } from '../src/orders/orders.service';
 import { FakeStripeGateway } from '../src/payments/stripe-gateway';
@@ -34,7 +35,7 @@ const SECRETS =
   /"(password|\w+CodeHash|sessionsValidFrom|\w+Attempts)":|\$2[aby]\$|QueryFailedError|node_modules|select .+ from /i;
 
 /** Words left open in a sentence, outside the quotes that people fill themselves. */
-const SLIP = /undefined|\bnull\b|\bNaN\b|\[object|\$\$|\$ |[^.]\.\.(?!\.)|[a-z,.] {2,}[a-z]|\{|\}/;
+const SLIP = /undefined|\bnull\b|\bNaN\b|\[object|\$\$|\$ |[^.]\.\.(?!\.)|[a-z,.] {2,}[a-z]|\{|\}|[Cc]ancel(ed|ing)\b/;
 
 /** What only the two people are told, in their own words for each other. */
 const NOT_FOR_TEAM = /\byour (helper|requester|payment|bank)\b|(^|[.!] )confirm again/im;
@@ -67,11 +68,21 @@ export class Harness {
       h.mails.push({ to, subject, text });
       // A report repeats what people wrote, whatever it was
       if (subject.startsWith('[PinGig] New report')) return;
-      const said = `${subject}\n${text}`.replace(/"[^]*?"/g, '""');
-      const slip = SLIP.exec(said) ?? (to === 'team@example.com' ? NOT_FOR_TEAM.exec(said) : null);
-      if (slip) h.slips.push(`"${slip[0]}" in the mail "${subject}": ${text}`);
+      h.listenForSlips('mail', subject, text, to === 'team@example.com');
     });
+    const notifications = h.app.get(NotificationsService);
+    const send = notifications.sendToUser.bind(notifications);
+    notifications.sendToUser = (userId, title, body, data) => {
+      h.listenForSlips('push', title, body);
+      return send(userId, title, body, data);
+    };
     return h;
+  }
+
+  private listenForSlips(what: 'mail' | 'push', title: string, text: string, forTeam = false) {
+    const said = `${title}\n${text}`.replace(/"[^]*?"/g, '""');
+    const slip = SLIP.exec(said) ?? (forTeam ? NOT_FOR_TEAM.exec(said) : null);
+    if (slip) this.slips.push(`"${slip[0]}" in the ${what} "${title}": ${text}`);
   }
 
   async stop() {

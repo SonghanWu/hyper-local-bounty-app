@@ -125,7 +125,7 @@ it('a canceled payout is told truthfully, once, and paid out again next month', 
   await h.payments.handleWebhook(Buffer.from(JSON.stringify(event)), undefined);
   await h.payments.handleWebhook(Buffer.from(JSON.stringify(event)), undefined);
 
-  expect(h.mails.filter((m) => m.text.includes('payout of $34.00 was canceled'))).toHaveLength(1);
+  expect(h.mails.filter((m) => m.text.includes('payout of $34.00 was cancelled'))).toHaveLength(1);
   expect(h.mails.filter((m) => m.text.includes('returned'))).toHaveLength(0);
   await payday('2035-04-01');
   expect(sent()).toHaveLength(2);
