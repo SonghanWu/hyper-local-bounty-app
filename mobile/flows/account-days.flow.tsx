@@ -159,7 +159,8 @@ async function days(seed: number, log: string[]) {
     if (isLost) s.net.next = 'lost';
     await s.phone.tap('Save changes');
     if (current !== account.password) {
-      await s.phone.answer('Could not save your changes');
+      // Without an answer the app tries the new password, and this one happens to be theirs already
+      await s.phone.answer(isLost && next === account.password ? 'Changes saved' : 'Could not save your changes');
       return;
     }
     await s.phone.answer('Changes saved');
