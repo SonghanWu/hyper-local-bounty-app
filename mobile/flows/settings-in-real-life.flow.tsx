@@ -205,6 +205,7 @@ const pushesTo = (token: string): Array<{ title: string; body: string; data: { o
   fs
     .readFileSync(process.env.FLOW_BACKEND_LOG!, 'utf8')
     .split('\n')
+    .slice(0, -1) // The last one may be half written
     .filter((line) => line.startsWith('FLOW push '))
     .map((line) => JSON.parse(line.slice('FLOW push '.length)))
     .filter((push) => push.to === token);

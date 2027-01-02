@@ -187,7 +187,11 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
       const config = await getPaymentsConfig();
       setRealMoney(config.enabled);
       if (config.enabled) {
-        const status = await getPayoutStatus().catch(() => null);
+        let isDone = true;
+        const status = await getPayoutStatus().catch((error) => {
+          isDone = !mayPass(error);
+          return null;
+        });
         const [orders, { id }] = await Promise.all([
           api.get('/orders/my-orders'),
           me(),
@@ -200,7 +204,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
           paymentsFromOrders(orders.data.orders, id, config.platformFeePercentage),
         );
         setLoaded(true);
-        return true;
+        return isDone;
       }
 
       if (isOld()) return true;

@@ -185,7 +185,6 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     setUnreachable('');
     setShowEditForm(false);
     loadOrderDetail();
-    getPaymentsConfig().then(setPayments).catch(() => {});
 
     // WebSocket listener for order status updates
     const handleOrderUpdate = (data: any) => {
@@ -215,6 +214,24 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       websocketService.off('connect', handleConnect);
     };
   }, [orderId]);
+
+  // Nobody should say yes to a gig without having read what they get for it
+  useEffect(() => {
+    let hasLeft = false;
+    let again: ReturnType<typeof setTimeout> | undefined;
+    const ask = () =>
+      getPaymentsConfig().then(
+        (config) => !hasLeft && setPayments(config),
+        () => {
+          if (!hasLeft) again = setTimeout(ask, RETRY_MS);
+        },
+      );
+    ask();
+    return () => {
+      hasLeft = true;
+      clearTimeout(again);
+    };
+  }, []);
 
   // A lot can have happened while the app was in the background, and a tapped
   // notification may be about the gig that is already open

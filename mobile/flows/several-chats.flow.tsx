@@ -17,6 +17,7 @@ const newsTo = (phone: Phone): Push[] =>
   fs
     .readFileSync(process.env.FLOW_BACKEND_LOG!, 'utf8')
     .split('\n')
+    .slice(0, -1) // The last one may be half written
     .filter((line) => line.startsWith('FLOW push '))
     .map((line) => JSON.parse(line.slice('FLOW push '.length)) as Push)
     .filter((push) => push.to === phone.device.pushToken && push.data.type === 'CHAT_MESSAGE');

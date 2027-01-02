@@ -80,7 +80,9 @@ const stored = (orderId: string): string[] =>
 const onScreen = (phone: Phone, messages: string[]) => phone.lines().filter((l) => messages.includes(l)).reverse();
 
 const pushes = (token: string) =>
-  fs.readFileSync(process.env.FLOW_BACKEND_LOG!, 'utf8').split('\n').filter((l) => l.startsWith('FLOW push') && l.includes(token));
+  fs.readFileSync(process.env.FLOW_BACKEND_LOG!, 'utf8').split('\n')
+    .slice(0, -1) // The last one may be half written
+    .filter((l) => l.startsWith('FLOW push') && l.includes(token));
 
 /**
  * Someone with notifications, logged in before, who now opens the app in a dead

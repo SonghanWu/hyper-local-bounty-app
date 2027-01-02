@@ -380,6 +380,7 @@ test('the notification, the list and the map give the same distance, to the midd
     fs
       .readFileSync(process.env.FLOW_BACKEND_LOG!, 'utf8')
       .split('\n')
+    .slice(0, -1) // The last one may be half written
       .filter((line) => line.startsWith('FLOW push '))
       .map((line) => JSON.parse(line.slice('FLOW push '.length)))
       .find((push) => push.to === token && push.data.orderId === id);

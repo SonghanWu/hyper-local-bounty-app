@@ -34,6 +34,8 @@ export class ServerTrouble {
   private readonly server = http.createServer((request, response) => this.handle(request, response));
   /** Faults met so far, so a test knows its trouble really happened. */
   hits = 0;
+  /** What the phones asked for, as "GET /orders". */
+  readonly asked: string[] = [];
 
   static async start() {
     const trouble = new ServerTrouble();
@@ -102,6 +104,7 @@ export class ServerTrouble {
       const [type, body] = PAGES[status];
       response.writeHead(status, { 'Content-Type': type }).end(body);
     };
+    this.asked.push(`${request.method} ${request.url}`);
     if (this.restarting) return fail(502);
     const fault = this.faults.find((f) => f.times > 0 && f.route.test(`${request.method} ${request.url}`));
     if (fault) {

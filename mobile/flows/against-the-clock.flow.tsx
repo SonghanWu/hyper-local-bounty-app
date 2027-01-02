@@ -18,7 +18,8 @@ const HOUR = 3_600_000;
 const ago = (ms: number) => new Date(Date.now() - ms);
 
 const newToken = () => `ExponentPushToken[${Math.random().toString(36).slice(2, 14)}]`;
-const backendLog = () => fs.readFileSync(process.env.FLOW_BACKEND_LOG!, 'utf8').split('\n');
+/** Without the last line, which may be half written. */
+const backendLog = () => fs.readFileSync(process.env.FLOW_BACKEND_LOG!, 'utf8').split('\n').slice(0, -1);
 
 /** Gig news the server has pushed to this device. */
 const newsTo = (phone: Phone): string[] =>
