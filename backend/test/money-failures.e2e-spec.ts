@@ -106,6 +106,28 @@ describe('Paying and refunding when things arrive late or get lost', () => {
     expect(h.refundsFor(order)).toHaveLength(1);
   });
 
+  it('Stripe refuses to pay a helper again after a won chargeback: the team is told not to do it by hand, and the next try does', async () => {
+    const order = await h.acceptedOrder(requester, helper);
+    await h.orders.markDone(order.id, helper.id);
+    await h.orders.completeOrder(order.id, requester.id);
+    const about = () => h.mails.filter(({ subject, text }) => subject.includes(order.id) && /could not act on it/.test(text));
+
+    await bank(order, 'charge.dispute.created');
+    const refuse = jest.spyOn(h.stripe, 'createTransfer').mockRejectedValue(stripeError('StripeInvalidRequestError', 'Not now'));
+    await bank(order, 'charge.dispute.closed', { status: 'won' });
+    refuse.mockRestore();
+    const [told, ...more] = about();
+    expect(more).toHaveLength(0);
+    expect(told.text).toMatch(/heard "chargeback won" for "Carry boxes".*: Not now/);
+    expect(told.text).toMatch(/has not been paid again yet.*Do not send them the money by hand meanwhile.*would pay again/);
+
+    // Stripe's next try pays them, and once
+    await bank(order, 'charge.dispute.closed', { status: 'won' });
+    await bank(order, 'charge.dispute.closed', { status: 'won' });
+    expect(h.transfersFor(order)).toHaveLength(2);
+    expect(about()).toHaveLength(1);
+  });
+
   it('a confirmation whose answer was lost never ends with the helper paid and the requester refunded', async () => {
     const order = await h.acceptedOrder(requester, helper);
     await h.orders.markDone(order.id, helper.id);

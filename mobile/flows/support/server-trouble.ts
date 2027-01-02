@@ -16,6 +16,9 @@ interface Fault {
   times: number;
 }
 
+/** As a status: the connection is lost instead. */
+export const NO_ANSWER = -1;
+
 const PAGES: Record<number, [string, string]> = {
   401: ['application/json', '{"statusCode":401,"message":"Unauthorized"}'],
   404: ['application/json', '{"statusCode":404,"message":"Order not found","error":"Not Found"}'],
@@ -101,6 +104,7 @@ export class ServerTrouble {
 
   private handle(request: http.IncomingMessage, response: http.ServerResponse) {
     const fail = (status: number) => {
+      if (status === NO_ANSWER) return void request.socket.destroy();
       const [type, body] = PAGES[status];
       response.writeHead(status, { 'Content-Type': type }).end(body);
     };

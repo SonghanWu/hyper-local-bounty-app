@@ -1,9 +1,10 @@
 /**
- * Whatever someone does is refused once, with too many tries or by a server that
- * is busy: they are told, nothing looks done that isn't, and the same buttons
+ * Whatever someone does is refused once, with too many tries, by a server that
+ * is busy or for want of a signal: they are told, nothing looks done that isn't, and the same buttons
  * work the next time.
  */
 import { ServerTrouble, type Phone } from './support';
+import { NO_ANSWER } from './support/server-trouble';
 import { openMyGig, openNearbyGig } from './support/people';
 import { busyAnn, settled } from './support/pages';
 
@@ -62,10 +63,12 @@ const DEEDS: Record<string, Deed> = {
   'delete the account': { go: profile, press: ask('Delete account', 'Delete account?', 'Delete'), route: /^DELETE \/users\/me$/, done: (ann) => !!ann.device.dialogs[0]?.message?.includes('1 open gig. ') /* Ann still has one */ },
 };
 
-const ANSWERS = { 'too many tries': 429, 'a busy server': 500 };
+const ANSWERS = { 'too many tries': 429, 'a busy server': 500, 'no signal': NO_ANSWER };
 
 describe.each(Object.entries(ANSWERS))('%s', (_, status) => {
-  test.each(Object.keys(DEEDS))('%s: told, as it was, and done the next time', async (deed) => {
+  // The app treats a 429 as it does a 500, but for the words; ALL=1 tries everything
+  const deeds = Object.keys(DEEDS).slice(0, status === 429 && !process.env.ALL ? 2 : undefined);
+  test.each(deeds)('%s: told, as it was, and done the next time', async (deed) => {
     const { go, press, route, done } = DEEDS[deed];
     const { ann } = await busyAnn(server);
     await ann.leaveAndReturn();

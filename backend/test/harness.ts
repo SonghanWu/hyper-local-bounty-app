@@ -33,9 +33,14 @@ const randomIp = () => `10.${[0, 0, 0].map(() => Math.floor(Math.random() * 256)
 const SECRETS =
   /"(password|\w+CodeHash|sessionsValidFrom|\w+Attempts)":|\$2[aby]\$|QueryFailedError|node_modules|select .+ from /i;
 
+/** Words left open in a sentence, outside the quotes that people fill themselves. */
+const SLIP = /undefined|\bnull\b|\bNaN\b|\[object|\$\$|\$ |[^.]\.\.(?!\.)|[a-z,.] {2,}[a-z]|\{|\}/;
+
 /** The real app on a real database; only Stripe, the judge and mail are stand-ins. */
 export class Harness {
   readonly mails: Array<{ to: string; subject: string; text: string }> = [];
+  /** Mails that no person would write, found by any test. */
+  readonly slips: string[] = [];
   orders: OrdersService;
   payments: PaymentsService;
   stripe: FakeStripeGateway;
@@ -57,12 +62,17 @@ export class Harness {
     h.db = h.app.get(DataSource);
     jest.spyOn(h.app.get(MailService), 'send').mockImplementation(async (to, subject, text) => {
       h.mails.push({ to, subject, text });
+      // A report repeats what people wrote, whatever it was
+      if (subject.startsWith('[PinGig] New report')) return;
+      const slip = SLIP.exec(`${subject}\n${text}`.replace(/"[^]*?"/g, '""'));
+      if (slip) h.slips.push(`"${slip[0]}" in the mail "${subject}": ${text}`);
     });
     return h;
   }
 
-  stop() {
-    return this.app.close();
+  async stop() {
+    await this.app.close();
+    expect(this.slips).toEqual([]);
   }
 
   get<T>(service: Type<T>): T {
