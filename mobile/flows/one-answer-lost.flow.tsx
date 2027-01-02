@@ -4,6 +4,7 @@
  * day, by itself. What is missing without a word looks as if it did not exist.
  */
 import { phoneFor, ServerTrouble, type Phone } from './support';
+import type { Tapped } from './support/device';
 import { newcomer, openMyGig, openNearbyGig, somewhere } from './support/people';
 import { finishedGig, paidGig, setUpPayouts } from './support/seed';
 
@@ -31,7 +32,7 @@ async function busyAnn() {
   await paidGig(ben, 'Fix the fence');
   const cat = await newcomer(phoneFor('Cat'), spot);
   await ann.call('post', `/users/${(await cat.call('get', '/users/me')).user.id}/block`);
-  return ann;
+  return { ann, id };
 }
 
 const PAGES: Record<string, (ann: Phone) => Promise<void>> = {
@@ -49,12 +50,18 @@ const PAGES: Record<string, (ann: Phone) => Promise<void>> = {
   },
 };
 
-test.each(Object.keys(PAGES))('%s: whatever could not be loaded is told of, or there soon after', async (page) => {
-  const ann = await busyAnn();
+/** Opened by a tapped notification, with the app closed. */
+const TAPPED: Record<string, (orderId: string) => Tapped> = {
+  'news of a gig': (orderId) => ({ type: 'ORDER_UPDATE', orderId }),
+  'a message': (orderId) => ({ type: 'CHAT_MESSAGE', orderId }),
+};
+
+test.each([...Object.keys(PAGES), ...Object.keys(TAPPED)])('%s: whatever could not be loaded is told of, or there soon after', async (page) => {
+  const { ann, id } = await busyAnn();
   const open = async () => {
-    await ann.closeApp();
-    server.asked.length = 0;
+    ann.device.startedFrom = TAPPED[page]?.(id) ?? null;
     await ann.openApp();
+    if (TAPPED[page]) return;
     await ann.sees('Gigs near you');
     await PAGES[page](ann);
   };
@@ -70,11 +77,14 @@ test.each(Object.keys(PAGES))('%s: whatever could not be loaded is told of, or t
     }
     return before;
   };
+  await ann.closeApp();
+  server.asked.length = 0;
   await open();
   const good = await settled();
   const routes = [...new Set(server.asked.filter((each) => each.startsWith('GET')))];
   expect(routes.length).toBeGreaterThan(1);
   expect(good).not.toMatch(/Try again|Couldn't/);
+  if (TAPPED[page]) expect(good).toContain('Rake the leaves');
 
   const wrong: string[] = [];
   for (const route of routes) {
@@ -83,11 +93,9 @@ test.each(Object.keys(PAGES))('%s: whatever could not be loaded is told of, or t
     const hits = server.hits;
     const exactly = { test: (each: string) => each === route } as RegExp;
     server.on(exactly, process.env.LATE ? { delayMs: 4000 } : { status: 502, times: TIMES });
-    await ann.openApp();
     let told = false;
     try {
-      await ann.sees('Gigs near you');
-      await PAGES[page](ann);
+      await open();
     } catch (error) {
       if (!ann.device.dialogs.length && !ann.hasButton('Try again')) wrong.push(`${route}: ${error}`);
       continue;
