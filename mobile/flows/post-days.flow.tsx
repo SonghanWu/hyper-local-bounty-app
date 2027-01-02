@@ -143,7 +143,8 @@ async function days(seed: number, log: string[]) {
     isOnline = on;
   };
 
-  const unpaid = () => gigs().filter((gig, _, all) =>
+  /** Among the newest, which are on screen without scrolling. */
+  const unpaid = () => gigs().slice(-8).filter((gig, _, all) =>
     gig.paid === 'REQUIRES_PAYMENT' && gig.status === 'PENDING' && all.filter(({ title }) => title === gig.title).length === 1);
   const open = async (title: string) => {
     await leaveForm();

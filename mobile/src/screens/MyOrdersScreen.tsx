@@ -5,7 +5,7 @@ import { me } from '../services/me';
 import { TabNavigation } from '../navigation/types';
 import api from '../services/api';
 import { serverNow } from '../utils/serverClock';
-import { inWords } from '../utils/showError';
+import { inWords, mayPass } from '../utils/showError';
 import { formatTimestamp } from '../utils/dateFormatter';
 import { useReload } from '../utils/useReload';
 import { followMyGigs } from '../utils/followGig';
@@ -63,12 +63,13 @@ export default function MyOrdersScreen({ navigation }: Props) {
 
   const loadMyOrders = useCallback(async () => {
     const request = ++asked.current;
+    let isDone = true;
     try {
       const followed = geofencingService.getMonitoredOrders();
       const askedAt = geofencingService.now();
       const response = await api.get('/orders/my-orders');
       const { id: userId } = await me();
-      if (request < shown.current) return;
+      if (request < shown.current) return true;
       shown.current = request;
       const orders: Order[] = response.data.orders;
       setCurrentUserId(userId);
@@ -77,9 +78,13 @@ export default function MyOrdersScreen({ navigation }: Props) {
       setFailed(null);
     } catch (error) {
       console.error('Failed to load orders:', error);
-      if (request > shown.current) setFailed(inWords(error));
+      if (request > shown.current) {
+        setFailed(inWords(error));
+        isDone = !mayPass(error);
+      }
     }
     setRefreshing(false);
+    return isDone;
   }, []);
 
   // Gigs change on other screens and other phones

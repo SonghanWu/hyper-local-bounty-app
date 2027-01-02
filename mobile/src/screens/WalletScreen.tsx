@@ -17,7 +17,7 @@ import {
 import { Button, IconName, Loading, Message, useLargeText } from '../components/ui';
 import { colors, fonts, radius, type } from '../theme';
 import { cameBack, helperShare } from '../utils/reward';
-import { showError, inWords } from '../utils/showError';
+import { mayPass, showError, inWords } from '../utils/showError';
 import { useReload } from '../utils/useReload';
 
 const PAYOUTS_HELP =
@@ -171,7 +171,8 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
     }
   };
 
-  const loadWalletData = async (quietly = false) => {
+  /** False: it failed for now. */
+  const loadWalletData = async (quietly = false): Promise<boolean> => {
     const request = ++asked.current;
     const isOld = () => request < shown.current;
     try {
@@ -190,7 +191,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
           api.get('/orders/my-orders'),
           me(),
         ]);
-        if (isOld()) return;
+        if (isOld()) return true;
         shown.current = request;
         // All at once: what is shown is never newer than `shown` says
         if (status) setPayouts(status);
@@ -198,10 +199,10 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
           paymentsFromOrders(orders.data.orders, id, config.platformFeePercentage),
         );
         setLoaded(true);
-        return;
+        return true;
       }
 
-      if (isOld()) return;
+      if (isOld()) return true;
       shown.current = request;
       if (balanceResponse.data.success) {
         setBalance(balanceResponse.data.balance);
@@ -214,12 +215,14 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
         setTransactions(validTransactions);
       }
       setLoaded(true);
+      return true;
     } catch (error: any) {
       console.error('Failed to load wallet data:', error);
       // A newer load has shown the wallet meanwhile
-      if (isOld()) return;
+      if (isOld()) return true;
       setProblem(inWords(error));
       if (!quietly && navigation.isFocused()) showError("Couldn't load your wallet", error);
+      return !mayPass(error);
     } finally {
       setIsLoading(false);
       setIsRefreshing(false);

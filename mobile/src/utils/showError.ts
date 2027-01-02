@@ -7,6 +7,9 @@ export const isLoginExpired = (error: any): boolean =>
 /** The server may have done what was asked, although its answer never came. */
 export const isAnswerLost = (error: any): boolean => !error?.response || error.response.status >= 502;
 
+/** No signal, or trouble at the server: the same question may well be answered in a moment. */
+export const mayPass = (error: any): boolean => !error?.response || error.response.status >= 500;
+
 /** Say what went wrong, in the server's words if it answered. */
 export function showError(title: string, error: any, fallback?: string) {
   if (!isLoginExpired(error)) Alert.alert(title, inWords(error, fallback));
