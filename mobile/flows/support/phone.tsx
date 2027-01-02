@@ -209,7 +209,7 @@ export class Phone {
     loginChanged();
     const pushes = notificationService as any;
     clearTimeout(pushes.retry);
-    clearTimeout(pushes.registerAgain);
+    pushes.stopWaiting();
     Object.assign(pushes, { registered: false, question: undefined, expoPushToken: null, toForget: null, talking: Promise.resolve() });
     confirming.clear();
     device.watchers.clear();

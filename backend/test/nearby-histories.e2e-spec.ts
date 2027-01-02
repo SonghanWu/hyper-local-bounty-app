@@ -308,6 +308,9 @@ async function history(seed: number, log: string[], people: Person[], gigs: Gig[
         people.map((x) => x.user.id),
       ]);
       people.forEach((x) => (x.fresh = false));
+      await h.get(NotificationsService).forgetOldPositions();
+      const left = await h.db.query(`SELECT id FROM users WHERE "lastLatitude" IS NOT NULL AND id = ANY($1)`, [people.map((x) => x.user.id)]);
+      expect(left).toEqual([]);
     } else if (what === 'suspend') {
       await users.suspend(p.user.id);
       p.gone = true;

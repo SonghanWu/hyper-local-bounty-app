@@ -77,3 +77,12 @@ it('says nothing about a task until it is paid for', async () => {
   await new Promise((r) => setTimeout(r, 200));
   expect(pushedTo).toEqual([]);
 });
+
+it('a day after someone was last here, where that was is erased, and nobody else is touched', async () => {
+  const gone = await neighbour('Gone', 100, { expoPushToken: null, lastLocationUpdatedAt: new Date(Date.now() - 24 * HOUR - 1000) });
+  const today = await neighbour('Today', 100, { lastLocationUpdatedAt: new Date(Date.now() - 24 * HOUR + 60_000) });
+  await h.get(NotificationsService).forgetOldPositions();
+  const row = (id: string) => h.db.getRepository(User).findOneByOrFail({ id });
+  expect(await row(gone.id)).toMatchObject({ lastLatitude: null, lastLongitude: null, lastLocationUpdatedAt: gone.lastLocationUpdatedAt });
+  expect((await row(today.id)).lastLatitude).not.toBeNull();
+});

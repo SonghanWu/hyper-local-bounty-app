@@ -7,6 +7,7 @@ import { Platform } from 'react-native';
 import api, { authApi } from './api';
 import { currentLogin } from './login';
 import { openChat } from './open-chat';
+import websocketService from './websocket.service';
 
 /**
  * Configure how notifications are handled when the app is in the foreground
@@ -136,10 +137,11 @@ class NotificationService {
       try {
         await api.delete('/users/push-token', { data: { expoPushToken: token }, forAnyone: true });
       } catch (error) {
-        // The next time they come back to the app
         console.warn('Could not say that notifications are off:', error);
+        this.tryAgainLater(login);
         return;
       }
+      this.failures = 0;
       if (login !== currentLogin()) return;
       this.registered = false;
       await AsyncStorage.removeItem(REGISTERED);
@@ -148,7 +150,7 @@ class NotificationService {
 
   /** Logged out: this phone must not show that account's notifications any more. */
   async forgetThisPhone(): Promise<void> {
-    clearTimeout(this.registerAgain);
+    this.stopWaiting();
     this.registered = false;
     const token = await AsyncStorage.getItem(REGISTERED).catch(() => this.expoPushToken);
     if (token) {
@@ -289,14 +291,40 @@ class NotificationService {
       return this.expoPushToken;
     } catch (error) {
       console.error('Error registering for push notifications:', error);
-      if (login === currentLogin()) {
-        clearTimeout(this.registerAgain);
-        const wait = Math.min(RETRY_MS * 2 ** this.failures++, LONGEST_RETRY_MS);
-        this.registerAgain = setTimeout(() => this.registerIfAllowed().catch(() => {}), wait);
-      }
+      this.tryAgainLater(login);
       return null;
     }
   }
+
+  private tryAgainLater(login: ReturnType<typeof currentLogin>) {
+    if (login !== currentLogin()) return;
+    this.stopWaiting();
+    const wait = Math.min(RETRY_MS * 2 ** this.failures++, LONGEST_RETRY_MS);
+    this.waitToRegister(wait);
+  }
+
+  /** At the latest. As soon as the signal is back, if that is what was missing. */
+  private waitToRegister(ms: number) {
+    this.stopWaiting();
+    this.registerAgain = setTimeout(this.registerNow, ms);
+    websocketService.on('connect', this.signalIsBack);
+  }
+
+  private stopWaiting() {
+    clearTimeout(this.registerAgain);
+    websocketService.off('connect', this.signalIsBack);
+  }
+
+  private readonly signalIsBack = () => {
+    // What failed without it says little about the next time
+    this.failures = 0;
+    this.registerNow();
+  };
+
+  private readonly registerNow = () => {
+    this.stopWaiting();
+    this.registerIfAllowed().catch(() => {});
+  };
 
   /**
    * Save push token to backend
@@ -309,7 +337,7 @@ class NotificationService {
   }
 
   private async tellRegister(token: string, login: ReturnType<typeof currentLogin>): Promise<void> {
-    clearTimeout(this.registerAgain);
+    this.stopWaiting();
     try {
       // Before the answer, which may get lost: logging out has to undo it then
       await AsyncStorage.setItem(REGISTERED, token);
@@ -328,7 +356,7 @@ class NotificationService {
     } catch (error: any) {
       console.error('Failed to save push token to backend:', error);
       if (login === currentLogin() && !(error.response?.status < 500)) {
-        this.registerAgain = setTimeout(() => this.registerIfAllowed().catch(() => {}), RETRY_MS);
+        this.waitToRegister(RETRY_MS);
       }
     }
   }
