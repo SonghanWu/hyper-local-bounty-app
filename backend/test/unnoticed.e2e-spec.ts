@@ -1,4 +1,5 @@
 import { randomBytes } from 'crypto';
+import { EntityManager } from 'typeorm';
 import { PasswordResetService } from '../src/auth/password-reset.service';
 import { UsersService } from '../src/users/users.service';
 import { Report, ReportReason } from '../src/safety/report.entity';
@@ -164,6 +165,25 @@ describe('Passwords and deleted accounts', () => {
     }
   });
 
+  it('a newer code could not be mailed: the one from before counts again, with the wrong guesses made so far', async () => {
+    const user = await h.user('Ann');
+    const code = await askForCode(user);
+    const attempts = async () => (await h.db.getRepository(User).findOneBy({ id: user.id }))!.passwordResetAttempts;
+    await h.db.getRepository(User).update(user.id, { passwordResetAttempts: 19, passwordResetSentAt: new Date(Date.now() - 5 * 60_000) });
+    const service = h.get(PasswordResetService) as any;
+    jest.spyOn(service.mailService, 'send').mockRejectedValue(new Error('Mail is down'));
+    jest.spyOn(service.logger, 'error').mockImplementation(() => undefined);
+    try {
+      await service.sendCode(user.email, '127.0.0.1');
+      await slowly();
+    } finally {
+      jest.restoreAllMocks();
+    }
+
+    expect(await attempts()).toBe(19);
+    expect((await reset(user, code)).status).toBe(200);
+  });
+
   it('a push token far longer than any real one is refused', async () => {
     const user = await h.user('Ann');
     const expoPushToken = `ExponentPushToken[${randomBytes(15000).toString('base64url')}]`;
@@ -201,4 +221,17 @@ describe('Passwords and deleted accounts', () => {
     expect(gone.password).not.toBe(user.password);
     expect(gone.passwordResetCodeHash).toBeNull();
   });
+});
+
+it('saving "accepted" failed for good: nobody is told it worked because the helper has another gig', async () => {
+  const [ann, ben] = [await h.user('Ann'), await h.user('Ben')];
+  await h.acceptedOrder(ann, ben);
+  const { id } = await h.paidOrder(ann);
+  jest.spyOn(EntityManager.prototype, 'save').mockRejectedValueOnce(new Error('Connection terminated unexpectedly'));
+  try {
+    await expect(h.orders.acceptOrder(id, ben.id)).rejects.toThrow('Connection terminated');
+  } finally {
+    jest.restoreAllMocks();
+  }
+  expect((await h.order(id)).status).toBe('PENDING');
 });
