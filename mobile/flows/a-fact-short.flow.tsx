@@ -13,7 +13,7 @@ const NOTHING = process.env.AS === 'null' ? null : undefined;
 const UGLY = /undefined|\bnull\b|\bNaN\b|Invalid [Dd]ate|\[object/;
 
 /** No gig is without these. */
-const ALWAYS = /(^|\.)(id|title|rewardAmount|createdAt|distance|requester|helper\.name)$/;
+const ALWAYS = /(^|\.)(id|title|rewardAmount|createdAt|distance|requester|(requester|helper)\.name)$/;
 
 /** "orders[].title": each place once, whichever item of a list it is in. */
 function facts(body: unknown, at = ''): string[] {
