@@ -1,3 +1,4 @@
+import { randomUUID } from 'crypto';
 import { Order, OrderPaymentStatus as Pay, OrderStatus as Status } from '../src/orders/order.entity';
 import { SafetyService } from '../src/safety/safety.service';
 import { User } from '../src/users/user.entity';
@@ -198,4 +199,10 @@ describe('Two people act on one gig at the same moment', () => {
       expect(order.status === Status.COMPLETED).toBe(order.paymentStatus === Pay.PAID_OUT);
     }
   });
+});
+
+it.each(Object.entries(ACTIONS))('%s: a gig that is not there is said to be gone', async (_, [method, path, body]) => {
+  const answer = await h.http(method, path.replace(':id', randomUUID()), { as: people.requester, body });
+  expect(answer.status).toBe(404);
+  expect(answer.body.message).toMatch(/^(This gig is no longer available|There is no gig |This gig was not found)/);
 });

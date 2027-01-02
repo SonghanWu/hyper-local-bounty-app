@@ -4,7 +4,7 @@ import { Order, OrderPaymentStatus, OrderStatus } from '../src/orders/order.enti
 import { SafetyService } from '../src/safety/safety.service';
 import { User } from '../src/users/user.entity';
 import { UsersService } from '../src/users/users.service';
-import { Harness } from './harness';
+import { Harness, HOUR } from './harness';
 import { LIMITS } from '../src/orders/fair-use';
 
 // One person takes and cancels more here than anyone may (fair-use.e2e-spec.ts has the limits)
@@ -132,4 +132,20 @@ it('a gig is not opened again for an account deleted meanwhile', async () => {
   expect(await opening).toBe(401);
   expect((await h.order(id)).status).toBe(OrderStatus.CANCELLED);
   expect((await h.db.getRepository(User).findOneByOrFail({ id: requester.id })).deletedAt).not.toBeNull();
+});
+
+it('a new helper who has done nothing yet is not paid for the one before', async () => {
+  const { requester, helper } = await pair();
+  const next = await h.user('Nora');
+  const { id } = await h.acceptedOrder(requester, helper);
+  await h.set(id, { doneAt: new Date(Date.now() - 73 * HOUR) });
+  const orders = h.orders as any;
+  const real = orders.lockOrder.bind(orders);
+  // Found as unanswered for 72 hours, and before its turn comes somebody else is on it
+  jest.spyOn(orders, 'lockOrder').mockImplementation(async (...args: unknown[]) => {
+    if (args[1] === id) await h.set(id, { helperId: next.id, doneAt: null });
+    return real(...args);
+  });
+  await h.orders.payUnansweredOrders();
+  expect(await h.order(id)).toMatchObject({ status: 'ACCEPTED', helperId: next.id, paymentStatus: 'PAID', stripeTransferId: null });
 });

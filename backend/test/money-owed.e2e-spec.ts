@@ -142,6 +142,25 @@ describe('A chargeback won while the helper cannot be sent money', () => {
     expect(h.transfersFor(order).at(-1).destination).toBe(ben.stripeAccountId);
   });
 
+  it('lost after all on a second look: everybody has heard, so nobody is paid or told again', async () => {
+    const order = await takenBack();
+    const off = noTransfers();
+    expect(await bank(order, 'closed', 'won')).toBe(200);
+    const again = { id: `dp_again_${order.id}`, payment_intent: order.paymentIntentId, amount: 2000 };
+    await h.webhook('charge.dispute.created', { ...again, status: 'needs_response' });
+    await h.webhook('charge.dispute.closed', { ...again, status: 'lost' });
+    off.mockRestore();
+    await mailed();
+    const lost = 'was not returned to your balance';
+    expect(about(ben, lost)).toHaveLength(1);
+    const heard = h.mails.length;
+    await repay();
+    await repay();
+    await mailed();
+    expect(h.mails.slice(heard).map((m) => m.text)).toEqual([]);
+    expect(h.transfersFor(order)).toHaveLength(1);
+  });
+
   it('is not paid if the requester has the money back by then', async () => {
     const order = await takenBack();
     const off = noTransfers();

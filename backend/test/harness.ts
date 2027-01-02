@@ -36,6 +36,9 @@ const SECRETS =
 /** Words left open in a sentence, outside the quotes that people fill themselves. */
 const SLIP = /undefined|\bnull\b|\bNaN\b|\[object|\$\$|\$ |[^.]\.\.(?!\.)|[a-z,.] {2,}[a-z]|\{|\}/;
 
+/** What only the two people are told, in their own words for each other. */
+const NOT_FOR_TEAM = /\byour (helper|requester|payment|bank)\b|(^|[.!] )confirm again/im;
+
 /** The real app on a real database; only Stripe, the judge and mail are stand-ins. */
 export class Harness {
   readonly mails: Array<{ to: string; subject: string; text: string }> = [];
@@ -64,7 +67,8 @@ export class Harness {
       h.mails.push({ to, subject, text });
       // A report repeats what people wrote, whatever it was
       if (subject.startsWith('[PinGig] New report')) return;
-      const slip = SLIP.exec(`${subject}\n${text}`.replace(/"[^]*?"/g, '""'));
+      const said = `${subject}\n${text}`.replace(/"[^]*?"/g, '""');
+      const slip = SLIP.exec(said) ?? (to === 'team@example.com' ? NOT_FOR_TEAM.exec(said) : null);
       if (slip) h.slips.push(`"${slip[0]}" in the mail "${subject}": ${text}`);
     });
     return h;

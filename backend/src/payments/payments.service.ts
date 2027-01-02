@@ -70,6 +70,12 @@ export class HelperCannotBePaid extends BadRequestException {
         (gone ? 'Confirm again once they have.' : 'Your helper has been told. Confirm again once it is sorted out.'),
     );
   }
+  /** Its own words are for the requester, whose yes it answers. */
+  get forTeam(): string {
+    return this.gone
+      ? "The helper's Stripe account is gone, so they have to set up payouts again."
+      : "Stripe can't send money to the helper's account right now.";
+  }
 }
 
 const CHARGEBACK_HOLD =

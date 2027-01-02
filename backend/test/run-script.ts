@@ -55,7 +55,7 @@ export function runScript(h: Harness, name: string, ...args: string[]): Promise<
         what === 'mail' ? void h.mails.push({ to: args[0], subject: args[1], text: args[2] }) : await (h.stripe as any)[what](...args);
       answer = { id, value };
     } catch (error) {
-      answer = { id, error: { message: error.message, type: error.type } };
+      answer = { id, error: { message: error.message, type: error.type, code: error.code, param: error.param, statusCode: error.statusCode } };
     }
     if (child.connected) child.send(answer, () => undefined);
   });

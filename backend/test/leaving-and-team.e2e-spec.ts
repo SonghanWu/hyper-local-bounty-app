@@ -24,12 +24,11 @@ describe('the team scripts', () => {
     const transfer = jest.spyOn(h.stripe, 'createTransfer').mockRejectedValue(new Error('no account'));
     h.mails.length = 0;
 
-    // What the script prints
-    const error = await h.orders.resolveDispute(order.id, 'payout').catch((e) => e);
+    const { code, out } = await runScript(h, 'resolve-dispute', order.id, 'payout');
     transfer.mockRestore();
 
-    expect(error.message).not.toContain('Confirm again');
-    expect(error.message).toContain('run the same command again');
+    expect(code).toBe(1);
+    expect(out).toContain("The helper's Stripe account is gone, so they have to set up payouts again. The reward is still held.\nOnce that is sorted out, run the same command again.");
     expect(h.mails.filter((m) => m.to === ann.email)).toEqual([]);
     expect((await h.order(order.id)).status).toBe(OrderStatus.ACCEPTED);
   });
