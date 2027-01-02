@@ -442,7 +442,8 @@ export class PaymentsService implements OnModuleInit {
     if (order.paymentStatus !== OrderPaymentStatus.PAID) {
       throw new BadRequestException('This gig has not been paid');
     }
-    if (order.chargebackAt) throw new BadRequestException(CHARGEBACK_HOLD);
+    // Only the requester can ask for this
+    if (order.chargebackAt) throw new BadRequestException(CHARGEBACK_HOLD.replace("The requester's", 'Your'));
     const helper = await manager.getRepository(User).findOne({ where: { id: order.helperId } });
     if (!helper?.stripeAccountId) {
       throw new BadRequestException('The helper has not set up payouts');

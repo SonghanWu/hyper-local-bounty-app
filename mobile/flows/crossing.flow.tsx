@@ -4,11 +4,12 @@
  * on its way, the other person does something too. Whoever was first, in the end Ann's
  * page is what it is when she opens it anew, and nothing she is told is left unsaid.
  *
- * Some of the pairs by default; ALL=1 takes every one, ONLY=taken those of one page.
+ * Some of the pairs by default; ALL=1 takes every one, ONLY=taken those of one page,
+ * PAIRS=bank those with one thing that the others do.
  * SAID=file writes down what she was told each time, to be read by a person.
  */
 import { appendFileSync } from 'fs';
-import { database, phoneFor, ServerTrouble, type Phone } from './support';
+import { database, phoneFor, ServerTrouble, stripeEvent, type Phone } from './support';
 import { newcomer, somewhere } from './support/people';
 import { paidGig, setUpPayouts } from './support/seed';
 
@@ -46,6 +47,10 @@ const does: Record<string, Theirs> = {
     await does['Ben cancels'](people, gig);
     await does['Cat accepts'](people, gig);
   },
+  'the bank reviews the payment': async (_, { id }) => {
+    const [{ pi }] = database('SELECT "paymentIntentId" AS pi FROM orders WHERE id = $1', [id]);
+    await stripeEvent('charge.dispute.created', { id: `dp_${id}`, payment_intent: pi, status: 'needs_response' });
+  },
   'Ben blocks Ann': async ({ ben, annId }) => ben.call('post', `/users/${annId}/block`),
 };
 
@@ -76,17 +81,17 @@ const pages: Record<string, Page> = {
   'her open gig': {
     prepare: ({ ann }, title) => paidGig(ann, title),
     mine: [CANCEL],
-    theirs: ['Ben accepts', 'Ben blocks Ann'],
+    theirs: ['Ben accepts', 'Ben blocks Ann', 'the bank reviews the payment'],
   },
   'her taken gig': {
     prepare: taken,
     mine: [CANCEL, CONFIRM],
-    theirs: ['Ben cancels', 'Ben marks it done', 'Ben drops out and Cat accepts', 'Ben blocks Ann'],
+    theirs: ['Ben cancels', 'Ben marks it done', 'Ben drops out and Cat accepts', 'Ben blocks Ann', 'the bank reviews the payment'],
   },
   'her gig marked as done': {
     prepare: then(taken, 'ben', 'mark-done'),
     mine: [CONFIRM, PROBLEM],
-    theirs: ['Ben cancels', 'Ben drops out and Cat accepts', 'Ben blocks Ann'],
+    theirs: ['Ben cancels', 'Ben drops out and Cat accepts', 'Ben blocks Ann', 'the bank reviews the payment'],
   },
   'her gig she asked to cancel': {
     prepare: then(taken, 'ann', 'cancel'),
@@ -96,22 +101,22 @@ const pages: Record<string, Page> = {
   'a gig nearby': {
     prepare: ({ ben }, title) => paidGig(ben, title),
     mine: [[/^Accept for \$/, 'Accept this gig?', 'Accept']],
-    theirs: ['Ben cancels', 'Ben rewords it', 'Cat accepts', 'Ben blocks Ann'],
+    theirs: ['Ben cancels', 'Ben rewords it', 'Cat accepts', 'Ben blocks Ann', 'the bank reviews the payment'],
   },
   'a gig she does': {
     prepare: helping,
     mine: [DONE, DROP],
-    theirs: ['Ben cancels', 'Ben confirms it', 'Ben blocks Ann'],
+    theirs: ['Ben cancels', 'Ben confirms it', 'Ben blocks Ann', 'the bank reviews the payment'],
   },
   'a gig she marked as done': {
     prepare: then(helping, 'ann', 'mark-done'),
     mine: [DROP],
-    theirs: ['Ben confirms it', 'Ben reports a problem', 'Ben cancels', 'Ben blocks Ann'],
+    theirs: ['Ben confirms it', 'Ben reports a problem', 'Ben cancels', 'Ben blocks Ann', 'the bank reviews the payment'],
   },
   'a gig she is asked to cancel': {
     prepare: then(helping, 'ben', 'cancel'),
     mine: [AGREE, DECLINE],
-    theirs: ['Ben confirms it', 'Ben blocks Ann'],
+    theirs: ['Ben confirms it', 'Ben blocks Ann', 'the bank reviews the payment'],
   },
 };
 
@@ -155,7 +160,7 @@ test.each(Object.keys(pages).filter((name) => !process.env.ONLY || name.includes
     const wrong: string[] = [];
     let pair = 0;
     for (const [button, question, answer] of mine) {
-      for (const other of theirs) {
+      for (const other of theirs.filter((one) => one.includes(process.env.PAIRS ?? ''))) {
         for (const when of ['asked', 'answered'] as const) {
           // One of three, and another one for each page
           if (!ALL && (pair++ + Object.keys(pages).indexOf(name) + 1) % 3) continue;
@@ -212,6 +217,8 @@ test.each(Object.keys(pages).filter((name) => !process.env.ONLY || name.includes
             if (process.env.SAID) {
               appendFileSync(process.env.SAID, `## ${what}${no && ` (refused: ${no})`}\n${told.map((t) => `  - ${t}\n`).join('')}  = ${row.status} ${row.paid}\n`);
             }
+            // To her it is "your bank" when the gig is hers
+            if (name.startsWith('her') && told.some((text) => text.includes("requester's bank"))) wrong.push(`${what}\ntold: ${told.join(' | ')}`);
             // Her own answer may come after the news that it is over
             if (row.status === 'CANCELLED' && told[told.length - 1]?.includes('We asked your helper')) wrong.push(`${what}\nlast told: ${told.join(' | ')}`);
             if (live !== anew) wrong.push(`${what}\n--- live\n${live}\n--- anew\n${anew}`);
