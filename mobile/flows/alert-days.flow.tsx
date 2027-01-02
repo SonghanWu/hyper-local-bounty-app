@@ -61,9 +61,18 @@ async function days(seed: number, log: string[]) {
     await phone.goTo('active');
   };
 
+  const stands = ({ phone }: Seat) => {
+    try {
+      return phone.isOn(SWITCH);
+    } catch {
+      return null;
+    }
+  };
+
   const moves: Record<string, (s: Seat) => Promise<unknown> | undefined> = {
     async alerts(s) {
-      if (!s.who) return;
+      // Opened without a signal there is no list yet, and no switch
+      if (!s.who || (!s.isOnline && stands(s) === null)) return;
       await s.phone.toggle(SWITCH);
       s.wants = !s.wants;
       log.push(`   ${s.wants ? 'on' : 'off'}`);
@@ -142,7 +151,8 @@ async function days(seed: number, log: string[]) {
       if (wrong()) throw new Error(`${email}: ${wrong()}`);
     }
     for (const s of seats) {
-      if (s.who && s.phone.isOn(SWITCH) !== s.wants) throw new Error(`${s.phone.owner}: the switch is ${s.wants ? 'off' : 'on'}`);
+      if (!s.who || (!s.isOnline && stands(s) === null)) continue;
+      await s.phone.until(() => stands(s) === s.wants, `for the switch to be ${s.wants ? 'on' : 'off'}`);
     }
   };
 
