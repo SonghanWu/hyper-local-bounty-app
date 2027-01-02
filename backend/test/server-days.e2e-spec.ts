@@ -145,7 +145,8 @@ const TAPS: Record<string, (m: Model, x: Gig, p: string, arg: string) => boolean
     if (x.status !== 'PENDING' || x.req === p || x.pay !== 'PAID' || blocked(m, x.req, p)) return false;
     if (!(who.stored || (who.account && who.enabled))) return false;
     Object.assign(x, { status: 'ACCEPTED', helper: p, done: null, asked: null, declined: null, disputed: null });
-    x.epoch += 1;
+    // The same one again, with nobody in between, still reads what the two said
+    if (!x.past?.length || x.past.some((id) => id !== p)) x.epoch += 1;
     return true;
   },
   complete(_m, x, p) {
