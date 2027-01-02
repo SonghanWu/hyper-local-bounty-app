@@ -134,6 +134,14 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
     return isDone;
   };
 
+  /** They changed their mind, or never wanted to. */
+  const keepPassword = () => {
+    setCurrentPassword('');
+    setNewPassword('');
+    setConfirmPassword('');
+    setChangingPassword(false);
+  };
+
   const handleSave = async () => {
     if (!name.trim()) {
       Alert.alert('Name missing', 'Enter your name.');
@@ -364,6 +372,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
                     autoComplete="new-password"
                     textContentType="newPassword"
                   />
+                  <Button kind="link" label="Keep my password" style={styles.passwordToggle} onPress={keepPassword} disabled={isSaving} />
                 </View>
               ) : (
                 <Button
