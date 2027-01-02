@@ -1,11 +1,12 @@
 /**
  * Whatever someone does is refused once, with too many tries, by a server that
  * is busy or for want of a signal: they are told, nothing looks done that isn't, and the same buttons
- * work the next time.
+ * work the next time. Or the login has run out: told so once, and after logging in
+ * it can still be done.
  */
 import { ServerTrouble, type Phone } from './support';
 import { NO_ANSWER } from './support/server-trouble';
-import { openMyGig, openNearbyGig } from './support/people';
+import { logIn, openMyGig, openNearbyGig } from './support/people';
 import { busyAnn, settled } from './support/pages';
 
 let server: ServerTrouble;
@@ -87,4 +88,24 @@ describe.each(Object.entries(ANSWERS))('%s', (_, status) => {
     await press(ann);
     await ann.until(() => done(ann), `the end of: ${deed}`);
   });
+});
+
+test.each(Object.keys(DEEDS))('the login has run out. %s: told so once, and done after logging in', async (deed) => {
+  const { go, press, route, done } = DEEDS[deed];
+  const { ann } = await busyAnn(server);
+  const { user } = await ann.call('get', '/users/me');
+  await go(ann);
+  server.on(route, { status: 401 });
+  await press(ann);
+  await ann.sees('New to PinGig?');
+  await settled(ann);
+  expect(ann.news().map(({ title }) => title)).toEqual(['Please log in again']);
+  ann.putAway();
+
+  await logIn(ann, user.email);
+  await ann.sees('Gigs near you');
+  await go(ann);
+  await press(ann);
+  await ann.until(() => done(ann), `the end of: ${deed}`);
+  expect(server.hits).toBe(1);
 });
