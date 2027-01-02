@@ -95,7 +95,7 @@ describe('A refund after 48 silent hours that Stripe refuses for good', () => {
     expect(teamAbout(stuck)).toHaveLength(1);
   });
 
-  it('after a confirmation whose answer was lost: the team hears of the gig that can never be refunded', async () => {
+  it('after a confirmation whose answer was lost: the gig is completed, so nobody has to settle it', async () => {
     const order = await cancelDue(1);
     const transfer = h.stripe.createTransfer.bind(h.stripe);
     jest.spyOn(h.stripe, 'createTransfer').mockImplementationOnce(async (args) => {
@@ -107,7 +107,9 @@ describe('A refund after 48 silent hours that Stripe refuses for good', () => {
     h.mails.length = 0;
     await times(3, () => h.orders.expireCancelRequests());
     expect(h.refundsFor(order)).toHaveLength(0);
-    expect(teamAbout(order)).toHaveLength(1);
+    expect(h.transfersFor(order)).toHaveLength(1);
+    expect((await h.order(order.id)).status).toBe(OrderStatus.COMPLETED);
+    expect(teamAbout(order)).toHaveLength(0);
   });
 });
 
