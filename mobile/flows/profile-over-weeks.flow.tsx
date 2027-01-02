@@ -295,7 +295,7 @@ test('leaving with gigs in every state: refused until the last one is over, then
     await phone.tap('Delete account');
     await phone.answer('Delete account?', 'Delete');
     expect((await phone.answer('Could not delete account')).message).toBe(
-      `You have ${count} open gig(s). Complete or cancel them before deleting your account.`,
+      `You have ${count} open ${count === 1 ? 'gig' : 'gigs'}. Complete or cancel ${count === 1 ? 'it' : 'them'} before deleting your account.`,
     );
     await phone.sees('Save changes');
   };
