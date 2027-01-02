@@ -132,6 +132,7 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
   const [currentUserId, setCurrentUserId] = useState<string | null>(null);
   const [realMoney, setRealMoney] = useState(false);
   const [payouts, setPayouts] = useState<PayoutStatus | null>(null);
+  const [isOpeningStripe, setIsOpeningStripe] = useState(false);
 
   // An answer that took longer must not replace a newer one
   const [asked, shown] = [useRef(0), useRef(0)];
@@ -325,7 +326,11 @@ export default function WalletScreen({ navigation }: { navigation: TabNavigation
                               ? 'Open Stripe'
                               : 'Set up payouts'
                         }
-                        onPress={startPayoutOnboarding}
+                        loading={isOpeningStripe}
+                        onPress={() => {
+                          setIsOpeningStripe(true);
+                          void startPayoutOnboarding().finally(() => setIsOpeningStripe(false));
+                        }}
                       />
                     )}
                   </View>

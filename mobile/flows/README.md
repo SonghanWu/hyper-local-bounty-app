@@ -167,3 +167,6 @@ touch areas and native crashes still need a look on a device.
 | `edit-days` | Seeded random days of one person rewording two gigs on two phones, with lost and late answers and killed apps. Words typed here are never lost, and words not touched here follow the other phone |
 | `race-days` | Seeded random days of three people pressing buttons on the same gig at the same moment. One of them gets it, the others are told why not, and the pages and the money agree afterwards |
 | `profile-days` | Seeded random days of a name and an alert distance changed on two phones, with lost and late answers. What is being typed stays, and the rest says what the server says |
+| `family-days` | Seeded random days of two people with one phone: half-written and just-sent words, logging out at once, logins that end, the app killed. Nobody sees a word of the other, and whose login ended finds theirs again |
+| `payout-days` | Seeded random days of a helper setting up payouts: Stripe's page left half way, checks, refusals, closed accounts, lost answers. The Wallet says how it is, and a gig can be accepted exactly when they can be paid |
+| `whats-waiting-first` | My gigs starts with what needs an answer and ends with what is over; the payout button shows that it is working |

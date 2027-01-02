@@ -48,6 +48,8 @@ async function days(seed: number, log: string[]) {
   /** An answer was lost, so nobody here can know what the server has until the page asks again. */
   let isUnsure = false;
   let isOnline = true;
+  /** Saved here without hearing of it. Once the other phone changes it, this page may go on offering it. */
+  let landed: Partial<Profile> = {};
 
   const stored = async (): Promise<Profile> => {
     const wasOnline = isOnline;
@@ -69,10 +71,18 @@ async function days(seed: number, log: string[]) {
     for (const { title, message } of ann.news()) log.push(`   reads "${title}": ${message}`);
     ann.putAway();
   };
+  /** What couldn't be loaded can be said at any moment. */
+  const turnTo = async (tab: string) => {
+    calm();
+    await ann.tap(tab).catch(async (error) => {
+      if (!ann.device.dialogs.length) throw error;
+      calm();
+      await ann.tap(tab);
+    });
+  };
   /** False if it was never loaded and can't be now. */
   const open = async () => {
-    calm();
-    await ann.tap('Profile');
+    await turnTo('Profile');
     await ann.until(() => ann.reads('Delete account') || ann.reads('Try again'), 'for the page');
     for (let i = 0; i < 3; i++) await ann.rest();
     calm();
@@ -106,13 +116,14 @@ async function days(seed: number, log: string[]) {
       calm();
       const after = await stored();
       for (const field of ALL) {
-        if (typed[field] === undefined && !isUnsure && after[field] !== before[field]) {
+        if (typed[field] === undefined && !isUnsure && after[field] !== before[field] && after[field] !== landed[field]) {
           throw new Error(`the ${field} was "${before[field]}" and nobody changed it here, but now it is "${after[field]}"`);
         }
         if (isSaved && typed[field] !== undefined && after[field] !== typed[field]) throw new Error(`saved, but the ${field} is "${after[field]}", not "${typed[field]}"`);
         if (typed[field] !== undefined && shown()[field] !== typed[field]) throw new Error(`the page lost the ${field}: "${shown()[field]}", not "${typed[field]}"`);
       }
       if (isSaved) typed = {};
+      if (isSaved) landed = {};
       isUnsure = !isSaved;
     },
     async elsewhere() {
@@ -124,8 +135,7 @@ async function days(seed: number, log: string[]) {
       await moves.pocket();
     },
     async tab() {
-      calm();
-      await ann.tap(pick(['Nearby', 'My gigs', 'Wallet']));
+      await turnTo(pick(['Nearby', 'My gigs', 'Wallet']));
     },
     async pocket() {
       await ann.leaveAndReturn();
@@ -142,6 +152,7 @@ async function days(seed: number, log: string[]) {
       await ann.openApp();
       await ann.sees('Gigs near you');
       typed = {};
+      landed = {};
       isUnsure = false;
     },
   };
@@ -149,11 +160,11 @@ async function days(seed: number, log: string[]) {
   const check = async () => {
     if (!isOnline) await moves.signal();
     log.push('   quiet');
-    await ann.tap('Nearby');
+    await turnTo('Nearby');
     await open();
     const really = await stored();
     const want = { ...really, ...typed };
-    const isRight = () => JSON.stringify(shown()) === JSON.stringify(want);
+    const isRight = () => ALL.every((field) => shown()[field] === want[field] || (landed[field] !== undefined && shown()[field] === landed[field]));
     await ann.until(isRight, '').catch(() => undefined);
     for (let i = 0; i < 8; i++) await ann.rest();
     if (!isRight()) throw new Error(`the page says ${JSON.stringify(shown())}, not ${JSON.stringify(want)}`);
@@ -169,7 +180,12 @@ async function days(seed: number, log: string[]) {
     calm();
     // Got there although nobody heard, or picked just what it was: from now on the page follows the server
     const really = await stored();
-    for (const field of ALL) if (really[field] === typed[field]) delete typed[field];
+    for (const field of ALL) {
+      if (typed[field] !== undefined) delete landed[field];
+      if (really[field] !== typed[field]) continue;
+      if (isUnsure) Object.assign(landed, { [field]: typed[field] });
+      delete typed[field];
+    }
     if (r() < 0.25) await check();
   }
   await check();
