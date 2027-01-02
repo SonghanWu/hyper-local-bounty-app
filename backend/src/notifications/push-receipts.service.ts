@@ -97,9 +97,8 @@ export class PushReceiptsService {
           [`push ${reason}`],
         );
         if (!claimed.length) return;
-        await this.mailService.send(
-          process.env.SUPPORT_EMAIL ?? 'team@pin-gig.com',
-          `[PinGig] Notifications do not reach phones: ${reason}`,
+        await this.mailService.toTeam(
+          `Notifications do not reach phones: ${reason}`,
           `Apple or Google refused notifications that PinGig sent.\n\nReason: ${reason}\n${message}\n\n` +
             'What it means: https://docs.expo.dev/push-notifications/sending-notifications/#individual-errors\n\n' +
             'You get this mail at most once a day for each reason.',

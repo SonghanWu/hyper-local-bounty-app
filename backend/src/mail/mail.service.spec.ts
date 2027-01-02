@@ -41,3 +41,19 @@ it('hands a mail to Amazon as it is, and passes on that it was refused', async (
   await expect(mail.send('ann@example.com', 'News', 'news')).rejects.toThrow('Throttled');
   send.mockRestore();
 });
+
+it('writes to the real address of the team, unless another one is set', async () => {
+  const before = process.env.SUPPORT_EMAIL;
+  const send = jest.spyOn(MailService.prototype, 'send').mockResolvedValue();
+  delete process.env.SUPPORT_EMAIL;
+  await service({}).toTeam('News', 'news');
+  process.env.SUPPORT_EMAIL = 'test@example.com';
+  await service({}).toTeam('News', 'news');
+  expect(send.mock.calls).toEqual([
+    ['team@pin-gig.com', '[PinGig] News', 'news'],
+    ['test@example.com', '[PinGig] News', 'news'],
+  ]);
+  send.mockRestore();
+  if (before === undefined) delete process.env.SUPPORT_EMAIL;
+  else process.env.SUPPORT_EMAIL = before;
+});
