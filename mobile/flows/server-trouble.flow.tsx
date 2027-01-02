@@ -153,7 +153,7 @@ test("the server would not say what PinGig's fee is: a helper reads what they ge
   await openNearbyGig(ann, 'Fix the fence');
   await ann.sees(/^Accept/);
   expect(server.hits).toBeGreaterThan(0);
-  server.heal();
+  server.calm();
   await ann.sees(/^You get \$17\.00 after PinGig's 15% fee/);
   await ann.tap(/^Accept/);
   expect((await ann.answer('Accept this gig?', 'Cancel')).message).toMatch(/^You receive \$17\.00/);

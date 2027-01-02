@@ -14,6 +14,7 @@ import {
 import Ionicons from '@expo/vector-icons/Ionicons';
 import api from '../services/api';
 import { colors, fonts, radius, type } from '../theme';
+import { mayPass } from '../utils/showError';
 import { useReload } from '../utils/useReload';
 import { Button } from './ui';
 
@@ -41,13 +42,13 @@ const PICTURES: Record<string, [earned: ImageSourcePropType, locked: ImageSource
   'local-legend': [require('../../assets/stamps/local-legend.png'), require('../../assets/stamps/local-legend-locked.png')],
 };
 
-/** Nothing depends on stamps, so without an answer there simply are none to see. */
-async function loadStamps(): Promise<Stamp[]> {
+/** Nothing depends on stamps, so without an answer there simply are none to see. Null: it failed for now. */
+async function loadStamps(): Promise<Stamp[] | null> {
   try {
     const { data } = await api.get('/users/me/stamps');
     return data?.stamps ?? [];
-  } catch {
-    return [];
+  } catch (error) {
+    return mayPass(error) ? null : [];
   }
 }
 
@@ -99,7 +100,7 @@ export function StampRow() {
       const request = ++asked.current;
       const now = await loadStamps();
       // Without signal, what was here stays
-      if (!now.length || request < shown.current) return;
+      if (!now?.length || request < shown.current) return !!now;
       shown.current = request;
       setStamps(now);
     }, []),
@@ -146,7 +147,7 @@ export function NewStamps({ orderId }: { orderId: string }) {
     let onScreen = true;
     setStamps([]);
     loadStamps().then(async (all) => {
-      const earned = all.filter((stamp) => stamp.orderId === orderId);
+      const earned = (all ?? []).filter((stamp) => stamp.orderId === orderId);
       if (!earned.length) return;
       const still = await AccessibilityInfo.isReduceMotionEnabled().catch(() => true);
       if (!onScreen) return;
