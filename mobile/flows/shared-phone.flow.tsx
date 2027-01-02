@@ -525,3 +525,25 @@ test('logged out before "My gigs" answered: the next person gets no alerts about
   expect(phone.device.notified).toEqual([]);
   expect(phone.device.dialogs.map((d) => `${d.title}: ${d.message}`)).toEqual([]);
 });
+
+test('why a gig could not be accepted is only known after log out: the next person is not told to set up payouts', async () => {
+  const home = somewhere();
+  const amyEmail = await account('Amy', home);
+  const boEmail = await account('Bo', home);
+  const ann = await newcomer(phoneFor('Ann'), home);
+  await paidGig(ann, 'Move a shelf');
+  const phone = await familyPhone(home);
+  await signIn(phone, amyEmail);
+  const release = server.hold(/^GET \/payments\/connect\/status$/);
+  await openNearbyGig(phone, 'Move a shelf');
+  await phone.tap(/^Accept for/);
+  await phone.answer('Accept this gig?', 'Accept');
+  await reached();
+  await phone.goBack();
+  await logOut(phone);
+  await signIn(phone, boEmail);
+  release();
+  await sleep(AFTERMATH_MS);
+
+  expect(phone.device.dialogs.map((d) => `${d.title}: ${d.message}`)).toEqual([]);
+});
