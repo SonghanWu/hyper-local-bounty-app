@@ -235,3 +235,17 @@ it('saving "accepted" failed for good: nobody is told it worked because the help
   }
   expect((await h.order(id)).status).toBe('PENDING');
 });
+
+it('the next helper starts with a clean slate: when the one before was done says nothing about them', async () => {
+  const [ann, ben, cat] = [await h.user('Ann'), await h.user('Ben'), await h.user('Cat')];
+  const { id, paymentIntentId } = await h.acceptedOrder(ann, ben);
+  await h.orders.markDone(id, ben.id);
+  const bank = (type: string, status: string) => h.webhook(`charge.dispute.${type}`, { id: `dp_${id}`, payment_intent: paymentIntentId, status });
+  await bank('created', 'needs_response');
+  await bank('closed', 'won');
+  expect((await h.order(id)).happenedAt).toHaveProperty('doneAt');
+
+  await h.orders.cancelOrder(id, ben.id);
+  await h.orders.acceptOrder(id, cat.id);
+  expect(await h.order(id)).toMatchObject({ helperId: cat.id, doneAt: null, happenedAt: null });
+});

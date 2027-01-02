@@ -126,6 +126,17 @@ describe('many requests at once', () => {
     await Promise.all(clients.map((c) => c.client.close()));
   });
 
+  it('a draft that was withdrawn or paid makes room for the next one', async () => {
+    const { owner, key } = await setUp();
+    const ids = [await drafted(key), await drafted(key), await drafted(key)];
+    expect((await draft(key)).status).toBe(400);
+    await withdraw(key, ids[0]);
+    expect((await draft(key)).status).toBe(201);
+    expect((await draft(key)).status).toBe(400);
+    await pay(owner, ids[1]);
+    expect((await draft(key)).status).toBe(201);
+  });
+
   it('gives one request_id to one of two agents, and tells the other', async () => {
     const { owner, key } = await setUp();
     const { key: other } = await connect(owner);
