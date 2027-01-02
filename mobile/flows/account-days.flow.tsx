@@ -115,6 +115,10 @@ async function days(seed: number, log: string[]) {
     log.push(`   ${email} ${password}`);
     await logIn(s.phone, email, password);
     if (account?.password !== password) return s.phone.sees('Wrong email, phone number or password.');
+    if (!account.verified) {
+      await s.phone.sees('Check your email');
+      await s.phone.tap("I'll do this later");
+    }
     await s.phone.sees('Gigs near you');
     isIn(s, account);
   };
