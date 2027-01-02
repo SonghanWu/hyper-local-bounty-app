@@ -249,3 +249,20 @@ test.each(Object.entries(READ))('%s', async (name, [opened, closed]) => {
   expect(await read(closed.length)).toEqual(closed);
   if (reverse) reverse.mockRestore();
 });
+
+it('the bank returns the rest of what the team had begun to refund: nothing is left for PinGig to settle', async () => {
+  const { ann, ben, order } = await gig('working');
+  const event = { payment_intent: order.paymentIntentId };
+  expect(await h.webhook('charge.refunded', { ...event, refunded: false, amount_refunded: 1500 })).toBe(200);
+  const dispute = { id: `dp_${order.id}`, amount: 500, ...event };
+  expect(await h.webhook('charge.dispute.created', dispute)).toBe(200);
+  expect(await h.webhook('charge.dispute.closed', { ...dispute, status: 'lost' })).toBe(200);
+  const last = (email: string) => h.mails.filter(({ to }) => to === email).pop()?.text.split('\n\n')[1];
+  const lost = () => h.teamMails('').find(({ text }) => text.includes(order.id) && text.includes('was lost'))?.text;
+  for (let i = 0; i < 50 && !(lost() && /cancelled/.test(`${last(ann.email)}`) && /cancelled/.test(`${last(ben.email)}`)); i++) {
+    await new Promise((r) => setTimeout(r, 100));
+  }
+  expect(last(ann.email)).toBe('"Carry boxes" was cancelled because the bank returned the payment.');
+  expect(last(ben.email)).toBe('"Carry boxes" was cancelled because the bank returned the payment. If you already did the work, write to team@pin-gig.com.');
+  expect(lost()).toContain('Nothing of the reward is left to refund: the rest was refunded before. Decide whether to pay the helper');
+});

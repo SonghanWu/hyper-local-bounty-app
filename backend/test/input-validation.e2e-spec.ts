@@ -1,4 +1,5 @@
 import { randomUUID } from 'crypto';
+import { OrderPaymentStatus } from '../src/orders/order.entity';
 import { User } from '../src/users/user.entity';
 import { Harness } from './harness';
 
@@ -152,6 +153,11 @@ describe('Posting a gig', () => {
     const before = await h.order(id);
     expect((await post(ben, id, 'Mine now')).status).toBe(400);
     expect(await h.order(id)).toEqual(before);
+    // Nor does a late second try undo the payment, or what was edited meanwhile
+    await h.set(id, { paymentStatus: OrderPaymentStatus.PAID, title: 'Carry two boxes' });
+    const paid = await h.order(id);
+    expect((await post(ann, id)).body.order).toMatchObject({ id, title: 'Carry two boxes', paymentStatus: 'PAID' });
+    expect(await h.order(id)).toEqual(paid);
     for (const bad of ['abc', '', null, 1]) expect((await post(ann, bad as string)).status).toBe(400);
     expect((await h.http('PUT', `/orders/${id}`, { as: ann, body: { id: randomUUID() } })).status).toBe(400);
   });

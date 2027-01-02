@@ -62,6 +62,8 @@ export class Harness {
     h.db = h.app.get(DataSource);
     jest.spyOn(h.app.get(MailService), 'send').mockImplementation(async (to, subject, text) => {
       h.mails.push({ to, subject, text });
+      // A report repeats what people wrote, whatever it was
+      if (subject.startsWith('[PinGig] New report')) return;
       const slip = SLIP.exec(`${subject}\n${text}`.replace(/"[^]*?"/g, '""'));
       if (slip) h.slips.push(`"${slip[0]}" in the mail "${subject}": ${text}`);
     });
