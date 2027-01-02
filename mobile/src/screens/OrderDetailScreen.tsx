@@ -401,7 +401,12 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             const response = await api.post(`/orders/${orderId}/cancel`, { outcome });
             if (response.data.success) {
               if (response.data.order.status === 'ACCEPTED') {
-                tell('Cancellation requested', 'We asked your helper. They have 48 hours to respond.');
+                tell(
+                  'Cancellation requested',
+                  response.data.order.chargebackAt
+                    ? 'We told your helper. This is settled once your bank has decided.'
+                    : 'We asked your helper. They have 48 hours to respond.',
+                );
               } else {
                 geofencingService.stopMonitoring(orderId);
                 tell(dropsOut ? 'You dropped out' : 'Gig cancelled');

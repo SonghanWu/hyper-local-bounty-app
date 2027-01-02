@@ -164,6 +164,28 @@ test.each(Object.entries(STATES))('%s: both read what is going on, and what it m
   }
 });
 
+test('asked to cancel while the bank looks at the payment: nobody is given 48 hours', async () => {
+  const [ann, ben] = await neighbours('Ann', 'Ben');
+  await setUpPayouts(ben);
+  const calm = await paidGig(ann, 'Calm');
+  const held = await paidGig(ann, 'Held');
+  for (const id of [calm, held]) await ben.call('post', `/orders/${id}/accept`);
+  const { paymentIntentId } = (await ann.myGigs()).find((gig) => gig.id === held)!;
+  await stripeEvent('charge.dispute.created', { id: `dp_${held}`, payment_intent: paymentIntentId });
+  await ann.rest();
+  for (const [title, before, after] of [
+    ['Calm', /If they don't respond within 48 hours, the gig is cancelled/, 'We asked your helper. They have 48 hours to respond.'],
+    ['Held', /nothing is cancelled or refunded until it decides\.$/, 'We told your helper. This is settled once your bank has decided.'],
+  ] as const) {
+    ann.putAway();
+    await openMyGig(ann, title);
+    await ann.tap('Cancel gig');
+    expect((await ann.answer('Cancel this gig?', 'Cancel gig')).message).toMatch(before);
+    expect((await ann.answer('Cancellation requested')).message).toBe(after);
+    await ann.goHome();
+  }
+});
+
 test('pages with nothing on them say why, and what to do', async () => {
   const ann = await newcomer(phoneFor('Ann'));
   await ann.sees('Look a little further, or post one yourself.');
