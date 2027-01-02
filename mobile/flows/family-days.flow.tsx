@@ -122,7 +122,8 @@ async function days(seed: number, log: string[]) {
   };
   const leave = async () => {
     await calm();
-    if (field(TITLE) !== null) await calmly(() => phone.tap('Close'));
+    // A slow answer may close it by itself, with word of that
+    await calmly(async () => field(TITLE) !== null && phone.tap('Close'));
     await calmly(() => phone.goHome());
   };
   const openChat = async () => {
