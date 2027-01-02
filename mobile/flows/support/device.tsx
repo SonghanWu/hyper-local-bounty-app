@@ -12,6 +12,11 @@ Object.defineProperty(globalThis, 'navigator', { value: { product: 'ReactNative'
 // Let React update by itself, as on a phone. Two phones can't take turns in act()
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = false;
 
+// Node gives up a connection nobody has used for 5 seconds, by the same signal as a request that
+// takes too long. The app tries again after just 5 seconds, and then that failed at once. Not so on phones
+const http = require('http');
+http.globalAgent = new http.Agent({ keepAlive: true, timeout: 60_000 });
+
 // The app logs every request and refusal; a failing step prints the screen instead
 for (const level of ['log', 'warn'] as const) console[level] = () => undefined;
 

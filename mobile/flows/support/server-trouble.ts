@@ -36,6 +36,8 @@ export class ServerTrouble {
 
   static async start() {
     const trouble = new ServerTrouble();
+    // As the backend says that it does
+    trouble.server.keepAliveTimeout = 65_000;
     trouble.server.on('connection', (link) => trouble.track(link));
     trouble.server.on('upgrade', (request, link, head) => trouble.upgrade(request, link as Socket, head));
     await new Promise<void>((resolve) => trouble.server.listen(0, '127.0.0.1', resolve));
