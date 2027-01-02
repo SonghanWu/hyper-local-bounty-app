@@ -26,8 +26,6 @@ const SEEDS = (process.env.SEEDS ?? '1-6').split(',').flatMap((part) => {
   return Array.from({ length: to - from + 1 }, (_, i) => from + i);
 });
 const STEPS = Number(process.env.STEPS ?? 45);
-// So few that these short days run into them
-Object.assign(LIMITS, { gigsToDo: 2, paidCancels: 2 });
 
 jest.setTimeout(process.env.SHRINK ? 3_600_000 : 120_000);
 
@@ -1529,6 +1527,8 @@ async function days(seed: number, count: number, given?: Step[]) {
   mails.length = 0;
   mailDown = false;
   const r = random(seed);
+  // So few that these short days run into them
+  Object.assign(LIMITS, { gigsToDo: 1 + (seed % 3), paidCancels: 1 + (seed % 2) });
   const w = new World(`${seed}x${Math.floor(Math.random() * 1e9)}`);
   current = w;
   const steps: Step[] = [];
