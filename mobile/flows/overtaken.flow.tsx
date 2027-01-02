@@ -53,6 +53,25 @@ test('logged out while the bank has not said "paid" yet: the next person hears n
   expect(said(phone)).toEqual([]);
 }, 60_000);
 
+test('logged out between posting a gig and paying for it: the next person hears nothing about it', async () => {
+  const home = somewhere();
+  const bo = await account('Bo', home);
+  const email = emailFor('Amy');
+  const phone = await newcomer(phoneFor('Amy'), home, email);
+  let ready!: () => void;
+  phone.device.notificationsBusy = new Promise((resolve) => (ready = resolve));
+  await fillInGig(phone, "Amy's private errand");
+  await until(() => gigsOf(email).length === 1);
+  await phone.doesNotSee('Continue to payment');
+  await logOut(phone);
+  await signIn(phone, bo);
+  ready();
+  await sleep(2500);
+
+  expect(said(phone)).toEqual([]);
+  expect(phone.device.sheetsShown).toBe(0);
+}, 60_000);
+
 test('a reload asked before "Save" and "Unblock" but answered after them changes nothing back', async () => {
   const home = somewhere();
   const bo = await account('Bo', home);

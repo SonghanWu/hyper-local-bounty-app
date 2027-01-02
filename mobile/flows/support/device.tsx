@@ -47,6 +47,8 @@ export interface DeviceState {
   os: 'ios' | 'android';
   /** Unset: refused for good for notifications; for location a request just answers. */
   notificationsAsked?: Asked;
+  /** The phone is busy: it says whether notifications are allowed once this is over. */
+  notificationsBusy?: Promise<void>;
   locationAsked?: Asked;
   /** Permission questions shown, in order. */
   questions: string[];
@@ -356,6 +358,7 @@ jest.mock('expo-notifications', () => {
   // Android 13+ reads 'denied' until allowed, also before anybody was asked
   // (NotificationPermissionsModule.kt: notifications are not enabled then)
   const permission = async () => {
+    await device.notificationsBusy;
     const { notificationsAllowed: granted, notificationsAsked: asked = 'blocked' } = device;
     const unasked = asked === 'never' && device.os === 'ios';
     return {
