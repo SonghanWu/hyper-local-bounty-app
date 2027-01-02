@@ -60,6 +60,28 @@ describe('nobody takes it', () => {
     expect(h.teamMails(frozen.id)).toEqual([]);
   });
 
+  it('the requester, and nobody else, is told when: the refund comes then and not before', async () => {
+    const [ann, ben] = [await h.user('Ann'), await h.user('Ben')];
+    const order = await h.acceptedOrder(ann, ben);
+    await h.set(order.id, { paidAt: ago(20 * DAY), createdAt: ago(25 * DAY) });
+    const until = async (as = ann) => (await h.http('GET', `/orders/${order.id}`, { as })).body.order.openUntil;
+    expect(await until()).toBeNull();
+    await h.orders.cancelOrder(order.id, ben.id);
+    const again = new Date(await until()).getTime();
+    expect(Math.abs(again - Date.now() - 30 * DAY)).toBeLessThan(HOUR / 60);
+    await h.set(order.id, { reopenedAt: null });
+    const when = new Date(await until()).getTime();
+    expect(Math.abs(when - Date.now() - 10 * DAY)).toBeLessThan(HOUR / 60);
+    expect(await until(ben)).toBeUndefined();
+    await h.orders.refundUntakenGigs(when - 1000);
+    expect(await h.order(order.id)).toMatchObject({ status: OrderStatus.PENDING, cancelledAt: null });
+    await h.orders.refundUntakenGigs(when);
+    const over = await h.order(order.id);
+    expect(over.status).toBe(OrderStatus.CANCELLED);
+    expect(Math.abs(over.cancelledAt.getTime() - Date.now())).toBeLessThan(HOUR / 60);
+    expect(await until()).toBeNull();
+  });
+
   it('a helper who leaves on the last day gives it 30 new days', async () => {
     const [ann, ben] = [await h.user('Ann'), await h.user('Ben')];
     const order = await h.acceptedOrder(ann, ben);

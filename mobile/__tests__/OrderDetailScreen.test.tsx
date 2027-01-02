@@ -5,6 +5,7 @@ import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-
 import OrderDetailScreen from '../src/screens/OrderDetailScreen';
 import api from '../src/services/api';
 import { isConfirming, payForOrder, promptPayoutSetup } from '../src/services/payments';
+import { formatTimestamp } from '../src/utils/dateFormatter';
 
 jest.mock('@react-native-async-storage/async-storage', () =>
   require('@react-native-async-storage/async-storage/jest/async-storage-mock'),
@@ -92,6 +93,25 @@ it('says why a gig that PinGig took down is over', async () => {
   screen.getByText('Taken down by PinGig');
   screen.getByText(/breaks our rules, so it was cancelled and the reward refunded/);
   expect(screen.queryByText('The dispute is settled')).toBeNull();
+});
+
+it('says until when an open gig waits for a helper', async () => {
+  const at = new Date(Date.now() + 86_400_000).toISOString();
+  await open('ann', { ...OPEN, openUntil: at });
+  expect(screen.getByText(`If nobody takes it by ${formatTimestamp(at)}, it is cancelled and you get a full refund.`)).toBeTruthy();
+});
+
+it('a gig whose 30 days are over is not promised to end in the past', async () => {
+  const at = new Date(Date.now() - 60_000).toISOString();
+  await open('ann', { ...OPEN, openUntil: at });
+  expect(screen.getByText(/^Nobody took it within 30 days/)).toBeTruthy();
+  expect(screen.queryByText(/If nobody takes it by/)).toBeNull();
+});
+
+it('a cancelled gig says when that was', async () => {
+  await open('ben', { status: 'CANCELLED', paymentStatus: 'REFUNDED', cancelledAt: NOW });
+  expect(screen.getByText('Cancelled', { includeHiddenElements: true })).toBeTruthy();
+  expect(screen.getAllByText(formatTimestamp(NOW)).length).toBeGreaterThan(0);
 });
 
 it("doesn't call a gig refunded when the bank returned only a part", async () => {

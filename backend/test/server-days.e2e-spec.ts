@@ -1472,6 +1472,10 @@ async function books(w: World) {
   const team = (x: Gig) => mails.filter((m) => m.to === 'team@example.com' && m.text.includes(x.id));
   const rows = await a.db.query('SELECT id, "unsentTeamMail" FROM orders WHERE "unsentTeamMail" IS NOT NULL');
   if (rows.length) throw new Error(`team mail never sent: ${rows[0].unsentTeamMail}`);
+  const [odd] = await a.db.query(`SELECT id, status FROM orders WHERE (status = 'CANCELLED') <> ("cancelledAt" IS NOT NULL) AND id = ANY($1)`, [
+    w.model.gigs.map((x) => x.id),
+  ]);
+  if (odd) throw new Error(`when it was cancelled does not fit ${odd.status}: ${odd.id}`);
   for (const x of w.model.gigs) {
     const lost = w.disputesOf(x.id).some((d) => d.status === 'lost');
     const failed = stripe.refunds.some((f: any) => f.paymentIntentId === w.pi(x) && f.failed);

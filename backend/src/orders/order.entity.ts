@@ -225,6 +225,10 @@ export class Order {
   @Column({ nullable: true })
   completedAt: Date;
 
+  // Null too for those cancelled before this was noted
+  @Column({ type: 'timestamp', nullable: true })
+  cancelledAt: Date | null;
+
   // What the bank returned by chargeback, if only a part of the reward; empty means all of it
   @Column({ type: 'int', nullable: true })
   bankReturnedCents: number | null;
