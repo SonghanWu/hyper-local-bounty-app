@@ -669,7 +669,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     notices.push({
       title: 'Cancellation requested',
       body: order.chargebackAt
-        ? "This is settled once the requester's bank has decided."
+        ? `This is settled once ${isRequester ? 'your' : "the requester's"} bank has decided.`
         : isCancelLate
         ? `${isHelper ? 'You' : 'Your helper'} didn't respond within 48 hours, so the gig is cancelled and ${isHelper ? '' : 'you are '}refunded automatically. If it takes longer than an hour, write to team@pin-gig.com.`
         : isHelper
