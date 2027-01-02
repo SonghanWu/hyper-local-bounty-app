@@ -10,6 +10,7 @@ import {
   View,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
+import { currentLogin } from '../services/login';
 import { rememberMe } from '../services/me';
 import Ionicons from '@expo/vector-icons/Ionicons';
 import api, { authApi, whileLoginChanges } from '../services/api';
@@ -161,6 +162,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
     }
 
     setIsSaving(true);
+    const login = currentLogin();
     try {
       // Only what was changed here: the rest may be newer on another phone
       const updateData: any = {
@@ -190,6 +192,8 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
         if (answer.data.token) await authApi.saveToken(answer.data.token);
         return answer;
       });
+      // Logged out meanwhile: none of this is for whoever is here now
+      if (login !== currentLogin()) return;
 
       if (response.data.success) {
         if (response.data.token) {
@@ -202,6 +206,7 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
         // Update local storage
         const user = response.data.user;
         await rememberMe(user);
+        if (login !== currentLogin()) return;
         // Also newer than any reload still on its way
         profileShown.current = ++profileAsked.current;
         saved.current = { name: user.name, notificationRadius: user.notificationRadius };

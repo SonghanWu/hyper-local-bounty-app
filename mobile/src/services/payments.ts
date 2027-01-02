@@ -146,7 +146,12 @@ async function waitUntilPaid(orderId: string): Promise<PayResult | null> {
 const isLostSheet = (error: { message?: string }) => /PaymentSheetResult|PaymentIntent in status/.test(error.message ?? '');
 
 /** Show Stripe's PaymentSheet for an unpaid order. */
-export async function payForOrder(orderId: string, isStillThere: () => boolean, title: string): Promise<PayResult> {
+export async function payForOrder(...order: Parameters<typeof pay>): Promise<PayResult> {
+  const login = currentLogin();
+  return ifStillOn(login, await pay(...order));
+}
+
+async function pay(orderId: string, isStillThere: () => boolean, title: string): Promise<PayResult> {
   const login = currentLogin();
   let sheetUp = false;
   triedAgain.add(orderId);
@@ -177,6 +182,7 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean, 
     // They have gone on to something else: the gig keeps its Pay button
     if ((await formSheet.isInTheWay()) || !isStillThere()) return 'canceled';
     await startedPayment.keep(orderId, title);
+    await ifStillOn(login, undefined);
     sheetUp = true;
     const { error } = await presentPaymentSheet();
     if (!error) {
@@ -192,6 +198,7 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean, 
       if (result === 'paid') havePaid(orderId);
       return ifStillOn(login, result ?? 'canceled');
     }
+    await ifStillOn(login, undefined);
     Alert.alert('Payment failed', wordsOf(error) ?? 'Please try again.');
     return 'failed';
   } catch (e: any) {
@@ -265,11 +272,11 @@ let openingPayoutSetup: number | null = null;
 /** Opens Stripe's hosted onboarding so a helper can receive payouts. */
 export async function startPayoutOnboarding(): Promise<void> {
   if (openingPayoutSetup === currentLogin()) return;
-  openingPayoutSetup = currentLogin();
+  const login = (openingPayoutSetup = currentLogin());
   try {
     const { data } = await api.post('/payments/connect/onboard');
     // Not over something they have started to write meanwhile
-    if (!(await formSheet.isInTheWay())) await Linking.openURL(data.url);
+    if (!(await formSheet.isInTheWay()) && login === currentLogin()) await Linking.openURL(data.url);
   } catch (e: any) {
     showError('Could not open payout setup', e);
   } finally {

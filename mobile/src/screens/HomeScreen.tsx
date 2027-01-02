@@ -438,6 +438,8 @@ export default function HomeScreen({ navigation }: Props) {
         const howToHear = (await notificationService.isRefused())
           ? ' Notifications are off, so check My gigs to see when someone accepts.'
           : '';
+        // Logged out since: not to be paid for by whoever is here now, nor news for them
+        if (login !== currentLogin()) return false;
         if (createdOrder.paymentStatus === 'REQUIRES_PAYMENT') {
           const result = await payForOrder(createdOrder.id, navigation.isFocused, createdOrder.title);
           if (result === 'paid') {
@@ -476,6 +478,7 @@ export default function HomeScreen({ navigation }: Props) {
       if (isLoginExpired(error)) return false;
       if (error.response?.data?.error === 'EMAIL_NOT_VERIFIED') {
         await closePostForm();
+        if (login !== currentLogin()) return false;
         // They may have gone on meanwhile
         const elsewhere = navigation.isFocused()
           ? undefined

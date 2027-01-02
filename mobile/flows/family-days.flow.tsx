@@ -89,7 +89,7 @@ async function days(seed: number, log: string[]) {
       // A gig is there for everyone once it is posted
       ...ofTheOther(phone.lines().join('\n')).filter((word) => words.get(word)!.place === 'chat' || !words.get(word)!.sentIn.size),
     ];
-    if (wrong.length) throw new Error(`${who?.name ?? 'Nobody'} is logged in, and on screen is the other's ${wrong.join(', ')}`);
+    if (wrong.length) throw new Error(`${who?.name ?? 'Nobody'} is logged in, and on screen is the other's ${wrong.join(', ')}: ${JSON.stringify([...typed, ...told].filter((text) => ofTheOther(text).length))}`);
   };
   const calm = async () => {
     look();
@@ -114,6 +114,16 @@ async function days(seed: number, log: string[]) {
     await phone.answer('Log out?', 'Log out');
     await phone.sees('New to PinGig?');
   }
+  /** To the log out question. On an iPhone, word of the gig posted just before can come up over it. */
+  const sayYes = async () => {
+    for (;;) {
+      await phone.until(() => phone.device.dialogs.length > 0, 'for the question');
+      const { title, message, buttons } = phone.device.dialogs[phone.device.dialogs.length - 1];
+      if (title === 'Log out?') return phone.answer(title, 'Log out');
+      log.push(`   reads over the question "${title}": ${message}`);
+      await phone.answer(title, buttons[0]?.text ?? 'OK');
+    }
+  };
   const signal = (on: boolean) => {
     if (on === isOnline) return;
     if (on) line.restore();
@@ -218,7 +228,7 @@ async function days(seed: number, log: string[]) {
       await leave();
       await calmly(() => phone.tap('Profile'));
       await calmly(() => phone.tap('Log out'));
-      await phone.answer('Log out?', 'Log out');
+      await sayYes();
       await phone.sees('New to PinGig?');
       for (const word of words.values()) word.isGone = true;
       who = null;
