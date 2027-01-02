@@ -100,7 +100,7 @@ it("doesn't call a gig refunded when the bank returned only a part", async () =>
   expect(screen.queryByText(/were refunded|was refunded/)).toBeNull();
 });
 
-it.each([
+it.each<['ann' | 'ben', object, RegExp]>([
   ['ann', { status: 'CANCELLED', paymentStatus: 'REFUNDED' }, /^You were refunded\. If PinGig/],
   ['ben', { status: 'CANCELLED', paymentStatus: 'REFUNDED' }, /^The requester was refunded\. If PinGig/],
   ['ann', { status: 'CANCELLED', paymentStatus: 'REFUNDED', refundFailedAt: NOW }, /^You are owed a refund\. If PinGig/],
