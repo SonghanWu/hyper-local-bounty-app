@@ -116,6 +116,8 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const shownId = useRef(orderId);
   /** The gig that can be read on screen already. */
   const loadedId = useRef('');
+  /** The news that this gig is cancelled came while their own tap was on its way. */
+  const heardCancelled = useRef(false);
   const onScreen = useRef(true);
   const retry = useRef<ReturnType<typeof setTimeout>>(undefined);
   // An answer that took longer must not replace a newer one
@@ -195,6 +197,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         // A step on the way is old once there is newer. Anything else is about money
         const steps = ['ACCEPTED', 'PENDING', 'DONE', 'DISPUTED', 'CANCEL_REQUESTED', 'CANCEL_DECLINED'];
         const lasting = !steps.includes(data.status);
+        if (data.status === 'CANCELLED') heardCancelled.current = true;
         keyedAlert('Gig updated', data.message, { key: `gig:${orderId}`, lasting });
       }
     };
@@ -402,11 +405,13 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
         style: 'destructive',
         onPress: async () => {
           started();
+          heardCancelled.current = false;
           try {
             const response = await api.post(`/orders/${orderId}/cancel`, { outcome });
             if (response.data.success) {
               if (response.data.order.status === 'ACCEPTED') {
-                tell(
+                // The helper may have agreed before this answer got here
+                if (!heardCancelled.current) tell(
                   'Cancellation requested',
                   response.data.order.chargebackAt
                     ? 'We told your helper. This is settled once your bank has decided.'

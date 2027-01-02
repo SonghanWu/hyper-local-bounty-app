@@ -134,10 +134,17 @@ export async function chat(phone: Phone, message: string) {
   await phone.tap('send');
 }
 
-/** The field of an open chat is there before the live connection is, and only then can a message leave the phone. */
-export async function chatIsLive(phone: Phone) {
-  await chat(phone, 'Hello');
-  await phone.until(() => phone.reads('Hello') && !phone.reads('Sending…'), 'the chat to be live');
+/**
+ * The field of an open chat is there before the live connection is, and only then can
+ * a message leave the phone. Say another word if they have said this one before.
+ */
+export async function chatIsLive(phone: Phone, word = 'Hello') {
+  await chat(phone, word);
+  const isMine = (label?: string) => !!label?.startsWith(`You: ${word}`);
+  await phone.until(
+    () => phone.elements().some(({ props }) => isMine(props.accessibilityLabel)) && !phone.reads('Sending…'),
+    'the chat to be live',
+  );
 }
 
 /** One gig from posting to payment, with both people using their own phone. */

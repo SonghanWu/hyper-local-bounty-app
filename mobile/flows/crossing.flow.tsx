@@ -158,7 +158,7 @@ test.each(Object.keys(pages).filter((name) => !process.env.ONLY || name.includes
       for (const other of theirs) {
         for (const when of ['asked', 'answered'] as const) {
           // One of three, and another one for each page
-          if (!ALL && (pair++ + Object.keys(pages).indexOf(name)) % 3) continue;
+          if (!ALL && (pair++ + Object.keys(pages).indexOf(name) + 1) % 3) continue;
           const title = `Errand ${++tries}`;
           const told: string[] = [];
           const what = `${name}: Ann "${answer}", ${when === 'asked' ? 'asked if she is sure' : 'before she hears back'}, ${other}`;
@@ -212,6 +212,8 @@ test.each(Object.keys(pages).filter((name) => !process.env.ONLY || name.includes
             if (process.env.SAID) {
               appendFileSync(process.env.SAID, `## ${what}${no && ` (refused: ${no})`}\n${told.map((t) => `  - ${t}\n`).join('')}  = ${row.status} ${row.paid}\n`);
             }
+            // Her own answer may come after the news that it is over
+            if (row.status === 'CANCELLED' && told[told.length - 1]?.includes('We asked your helper')) wrong.push(`${what}\nlast told: ${told.join(' | ')}`);
             if (live !== anew) wrong.push(`${what}\n--- live\n${live}\n--- anew\n${anew}`);
           } catch (error: any) {
             wrong.push(`${what}\n${error.message.slice(0, 800)}`);
