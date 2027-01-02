@@ -171,4 +171,5 @@ touch areas and native crashes still need a look on a device.
 | `payout-days` | Seeded random days of a helper setting up payouts: Stripe's page left half way, checks, refusals, closed accounts, lost answers. The Wallet says how it is, and a gig can be accepted exactly when they can be paid |
 | `whats-waiting-first` | My gigs starts with what needs an answer and ends with what is over; the payout button shows that it is working |
 | `one-answer-lost` | Each page, with each thing that it asks the server for refused once (`TIMES=2`: twice): told of, or there soon after by itself |
+| `same-after-restart` | After a gig is accepted, done, cancelled, reworded, …, every page shows what it shows when the app is opened anew (`ALL=1` for all twelve) |
 | `small-things` | Found by planting bugs that no test noticed: an unsent message back in its field, the first position with a slow GPS, a name as it was saved, whose news a refund is, a refusal said again by ear |

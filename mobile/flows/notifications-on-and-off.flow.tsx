@@ -148,6 +148,22 @@ test('allowed, then turned off in Settings: who takes the gig is told by mail, a
   await until(() => pushedAbout(token, second).length > 0);
 });
 
+test('turned off in Settings while the server has trouble: it is told a little later, with nothing else done', async () => {
+  const nan = realPhone('Nan', server);
+  const token = nan.device.pushToken!;
+  await newcomer(nan, nan.device.location);
+  await pushSettles(token, ['Nan']);
+
+  await nan.goTo('background');
+  nan.device.notificationsAllowed = false;
+  server.on(/^DELETE \/users\/push-token/, { status: 502 });
+  await nan.goTo('active');
+  await until(() => server.hits === 1);
+  expect(pushedTo(token)).toEqual(['Nan']);
+  await until(() => !pushedTo(token).length, PAST_A_RETRY_MS);
+  expect(pushedTo(token)).toEqual([]);
+});
+
 test('allowed, then taken away, then the phone changes hands: the old account is off it, the new one follows later', async () => {
   const home = somewhere();
   const ann = await account('Ann', home);
