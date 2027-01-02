@@ -8,6 +8,7 @@ import api, { authApi } from './api';
 import { currentLogin } from './login';
 import { openChat } from './open-chat';
 import websocketService from './websocket.service';
+import locationService from './location.service';
 
 /**
  * Configure how notifications are handled when the app is in the foreground
@@ -242,6 +243,8 @@ class NotificationService {
     }
     this.toForget = null;
     await AsyncStorage.removeItem(LOGGED_OUT);
+    // With it went where that account was. It may be back on this phone already, and have said so before
+    await locationService.reportLatest();
   }
 
   /**
