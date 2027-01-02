@@ -149,3 +149,14 @@ it('a new helper who has done nothing yet is not paid for the one before', async
   await h.orders.payUnansweredOrders();
   expect(await h.order(id)).toMatchObject({ status: 'ACCEPTED', helperId: next.id, paymentStatus: 'PAID', stripeTransferId: null });
 });
+
+it.each(['deletedAt', 'suspendedAt'])('nothing is posted or taken by an account whose %s was set after the login was checked', async (column) => {
+  const { requester, helper } = await pair();
+  const open = await h.paidOrder(requester);
+  await h.db.getRepository(User).update([requester.id, helper.id], { [column]: new Date() });
+  const gig = { title: 'Too late', rewardAmount: 20, latitude: 40.8, longitude: -73.9 };
+  await expect(h.orders.createOrder(requester.id, gig)).rejects.toThrow('Unauthorized');
+  await expect(h.orders.acceptOrder(open.id, helper.id)).rejects.toThrow();
+  expect(await h.order(open.id)).toMatchObject({ helperId: null });
+  expect(await h.db.getRepository(Order).countBy({ requesterId: requester.id })).toBe(1);
+});
