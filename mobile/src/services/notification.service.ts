@@ -136,10 +136,11 @@ class NotificationService {
       try {
         await api.delete('/users/push-token', { data: { expoPushToken: token }, forAnyone: true });
       } catch (error) {
-        // The next time they come back to the app
         console.warn('Could not say that notifications are off:', error);
+        this.tryAgainLater(login);
         return;
       }
+      this.failures = 0;
       if (login !== currentLogin()) return;
       this.registered = false;
       await AsyncStorage.removeItem(REGISTERED);
@@ -289,13 +290,16 @@ class NotificationService {
       return this.expoPushToken;
     } catch (error) {
       console.error('Error registering for push notifications:', error);
-      if (login === currentLogin()) {
-        clearTimeout(this.registerAgain);
-        const wait = Math.min(RETRY_MS * 2 ** this.failures++, LONGEST_RETRY_MS);
-        this.registerAgain = setTimeout(() => this.registerIfAllowed().catch(() => {}), wait);
-      }
+      this.tryAgainLater(login);
       return null;
     }
+  }
+
+  private tryAgainLater(login: ReturnType<typeof currentLogin>) {
+    if (login !== currentLogin()) return;
+    clearTimeout(this.registerAgain);
+    const wait = Math.min(RETRY_MS * 2 ** this.failures++, LONGEST_RETRY_MS);
+    this.registerAgain = setTimeout(() => this.registerIfAllowed().catch(() => {}), wait);
   }
 
   /**

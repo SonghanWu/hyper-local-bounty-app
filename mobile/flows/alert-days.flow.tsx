@@ -11,7 +11,7 @@ import { emailFor, logIn, logOut, newcomer, somewhere } from './support/people';
 const SEEDS: number[] = String(process.env.SEEDS || '1,2,3').split(',').map(Number);
 const STEPS = Number(process.env.STEPS || 20);
 /** Longer than the app waits before it tries something again. */
-const PATIENCE_MS = 25_000;
+const PATIENCE_MS = 35_000;
 const SWITCH = 'Alerts for new gigs';
 
 interface Seat {
@@ -69,10 +69,12 @@ async function days(seed: number, log: string[]) {
     }
   };
 
+  /** Opened without a signal, or without a place to look around, there is no list yet, and no switch. */
+  const hasNoList = (s: Seat) => stands(s) === null && (!s.isOnline || !s.phone.device.locationAllowed);
+
   const moves: Record<string, (s: Seat) => Promise<unknown> | undefined> = {
     async alerts(s) {
-      // Opened without a signal there is no list yet, and no switch
-      if (!s.who || (!s.isOnline && stands(s) === null)) return;
+      if (!s.who || hasNoList(s)) return;
       await s.phone.toggle(SWITCH);
       s.wants = !s.wants;
       log.push(`   ${s.wants ? 'on' : 'off'}`);
@@ -151,7 +153,7 @@ async function days(seed: number, log: string[]) {
       if (wrong()) throw new Error(`${email}: ${wrong()}`);
     }
     for (const s of seats) {
-      if (!s.who || (!s.isOnline && stands(s) === null)) continue;
+      if (!s.who || hasNoList(s)) continue;
       await s.phone.until(() => stands(s) === s.wants, `for the switch to be ${s.wants ? 'on' : 'off'}`);
     }
   };
