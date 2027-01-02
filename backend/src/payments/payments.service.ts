@@ -52,6 +52,9 @@ const isGoneAccount = (error: any): boolean => error?.code === 'account_invalid'
 const isGone = (error: any, what: 'customer' | 'intent'): boolean =>
   error?.code === 'resource_missing' && error?.param === what;
 
+/** Stripe paid the helper, but its answer never reached us, so the gig still looks open. */
+export class HelperAlreadyPaid extends BadRequestException {}
+
 /** The held reward can't reach the helper until they set up payouts again. */
 export class HelperCannotBePaid extends BadRequestException {
   constructor(
@@ -347,7 +350,7 @@ export class PaymentsService implements OnModuleInit {
     if (order.paymentStatus === OrderPaymentStatus.PAID) {
       if (order.chargebackAt) throw new BadRequestException(CHARGEBACK_HOLD);
       if (await this.helperWasPaid(order)) {
-        throw new BadRequestException('The helper was already paid for this gig. Contact team@pin-gig.com.');
+        throw new HelperAlreadyPaid('The helper was already paid for this gig. Contact team@pin-gig.com.');
       }
       order.stripeRefundId = await this.refundPayment(order);
       order.paymentStatus = OrderPaymentStatus.REFUNDED;

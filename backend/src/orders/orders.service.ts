@@ -33,7 +33,7 @@ import { SafetyService, BLOCKED_USER_IDS_SQL } from '../safety/safety.service';
 import { UsersService } from '../users/users.service';
 import { RedisService } from '../redis/redis.service';
 import { MailService, PASSWORD_CHANGED } from '../mail/mail.service';
-import { HelperCannotBePaid, isRefusal, PaymentIssue, PaymentsService } from '../payments/payments.service';
+import { HelperAlreadyPaid, HelperCannotBePaid, isRefusal, PaymentIssue, PaymentsService } from '../payments/payments.service';
 import { ChatMessage } from '../chat/chat-message.entity';
 import { User } from '../users/user.entity';
 import { DemoGroup, demoGroupOf, demoGroupOfOrder } from './review-demo';
@@ -991,6 +991,17 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       },
     }));
     return order;
+  }
+
+  /** They confirmed, and only Stripe's answer got lost: then the gig is done, and must not look open for good. */
+  private async finishIfPaid(orderId: string, error: Error): Promise<never> {
+    if (error instanceof HelperAlreadyPaid) {
+      const { requesterId, helperId } = await this.findOrderById(orderId);
+      await this.completeOrder(orderId, requesterId, helperId).catch((e) =>
+        this.logger.error(`Could not complete order ${orderId}, whose helper was paid: ${e.message}`),
+      );
+    }
+    throw error;
   }
 
   private async confirmAndPay(
@@ -2324,7 +2335,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           throw new BadRequestException('Nobody has accepted this gig yet');
         }
         if (await this.paymentsService.helperWasPaid(order)) {
-          throw new BadRequestException('The requester already paid you for this gig. Questions: team@pin-gig.com.');
+          throw new HelperAlreadyPaid('The requester already paid you for this gig. Questions: team@pin-gig.com.');
         }
 
         // Suspending cancels what nobody has taken, so this one can't open again
@@ -2369,7 +2380,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         ifLeft.payload.status = order.status;
         await this.holdUpdateMail(manager, ifLeft);
       }
-    });
+    }).catch((error) => this.finishIfPaid(orderId, error));
 
     this.notifyOrderUpdate(notify);
     if (reopened) {
@@ -2425,7 +2436,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       await this.holdUpdateMail(manager, notify);
     };
     // A no moves no money, so it need not wait behind those that wait for Stripe
-    await (answer === CancelAnswer.APPROVE ? this.moneySurely(save) : surely(this.dataSource, save));
+    await (answer === CancelAnswer.APPROVE ? this.moneySurely(save) : surely(this.dataSource, save)).catch((error) =>
+      this.finishIfPaid(orderId, error),
+    );
     this.notifyOrderUpdate(notify);
     return this.findOrderById(orderId);
   }
@@ -2628,7 +2641,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           for (const update of updates) await this.holdUpdateMail(manager, update);
         });
         updates.forEach((update) => this.notifyOrderUpdate(update));
-      } catch (error) {
+      } catch (failure) {
+        const error = await this.finishIfPaid(id, failure).catch((e) => e);
         this.logger.error(`Could not expire cancel request of order ${id}: ${error.message}`);
         if (await this.changedMeanwhile(id)) continue;
         await this.reportOnce(
