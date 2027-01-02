@@ -150,9 +150,8 @@ export class SafetyService {
           gig && [OrderStatus.PENDING, OrderStatus.ACCEPTED].includes(gig.status) && `Remove the gig: node dist/scripts/moderate.js remove-gig ${gig.id}`,
           about && `Suspend the user: node dist/scripts/moderate.js suspend ${about}`,
         ].filter(Boolean);
-        await this.mailService.send(
-          process.env.SUPPORT_EMAIL ?? 'team@pin-gig.com',
-          `[PinGig] New report: ${report.reason}`,
+        await this.mailService.toTeam(
+          `New report: ${report.reason}`,
           `Someone reported content. Review it within 24 hours.\n\n` +
             `Report: ${report.id}\nReason: ${report.reason}\nReported by: ${await who(report.reporterId)}\n` +
             `User: ${await who(about)}\nGig: ${gig ? `${gig.id} ("${gig.title}", ${gig.status.toLowerCase()})` : (report.orderId ?? '-')}\n` +

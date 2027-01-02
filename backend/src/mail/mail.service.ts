@@ -77,6 +77,11 @@ export class MailService {
     for (const mail of this.unsaved.splice(0)) await this.keepForLater(mail);
   }
 
+  /** The production server has no SUPPORT_EMAIL. */
+  toTeam(subject: string, text: string): Promise<void> {
+    return this.send(process.env.SUPPORT_EMAIL ?? 'team@pin-gig.com', `[PinGig] ${subject}`, text);
+  }
+
   async send(to: string, subject: string, text: string): Promise<void> {
     if (this.driver === 'log') {
       this.logger.log(`[MAIL:log] to=${to} subject="${subject}"\n${text}`);

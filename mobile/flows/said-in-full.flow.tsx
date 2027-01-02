@@ -139,6 +139,8 @@ const STATES: Record<string, State> = {
   },
 };
 
+const NOT_FOR_BEN = ['Bank gave it back', 'Bank after the end', 'Taken back'];
+
 test.each(Object.entries(STATES))('%s: both read what is going on, and what it means for them', async (title, state) => {
   const [ann, ben] = await neighbours('Ann', 'Ben');
   await setUpPayouts(ben);
@@ -160,6 +162,8 @@ test.each(Object.entries(STATES))('%s: both read what is going on, and what it m
     await openMyGig(phone, title, tab);
     for (const words of says) await phone.sees(full(words));
     if (state.timeline) await phone.sees(state.timeline);
+    // Not beside the news that it was taken back
+    if (phone === ben) expect(phone.reads(/^You get \$17/)).toBe(!NOT_FOR_BEN.includes(title));
     phone.putAway();
   }
 });
@@ -184,6 +188,14 @@ test('asked to cancel while the bank looks at the payment: nobody is given 48 ho
     expect((await ann.answer('Cancellation requested')).message).toBe(after);
     await ann.goHome();
   }
+  // Ben is asked about one of them: with the other he can only wait
+  await ben.rest();
+  ben.putAway();
+  await ben.goHome();
+  await ben.tap('My gigs');
+  await ben.tap('1 gig needs your answer under Helping');
+  await ben.sees('The requester wants to cancel: please answer');
+  await ben.sees('Payment on hold: please pause the work');
 });
 
 test('pages with nothing on them say why, and what to do', async () => {

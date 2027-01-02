@@ -2086,7 +2086,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
   }
 
   private tellTeam(subject: string, text: string): Promise<void> {
-    return this.mailService.send(process.env.SUPPORT_EMAIL ?? 'team@pin-gig.com', `[PinGig] ${subject}`, text);
+    return this.mailService.toTeam(subject, text);
   }
 
 
