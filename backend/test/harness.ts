@@ -143,6 +143,7 @@ export class Harness {
     if (r.status >= 500) throw new Error(`${method} ${path} broke the server: ${JSON.stringify(r.data)}`);
     const leak = JSON.stringify(r.data ?? '').match(SECRETS);
     if (leak) throw new Error(`${method} ${path} gave away ${leak[0]}`);
+    if (r.headers['cache-control'] !== 'no-store' || r.headers.etag) throw new Error(`${method} ${path} may be kept on the phone's disk`);
     return { status: r.status, body: r.data, headers: r.headers };
   }
 
