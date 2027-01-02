@@ -190,6 +190,23 @@ test.each(['ios', 'android'] as const)('%s: location was allowed once, and that 
   expect(ann.device.questions.filter((q) => q === 'location')).toHaveLength(2);
 });
 
+test('iPhone: Location Services switched off for the whole phone while away: Nearby says that, not that PinGig is not allowed', async () => {
+  const ann = await newcomer(phoneFor('Ann', undefined, 'ios'), somewhere());
+  await ann.sees(/^No gigs within/);
+  await ann.goTo('background');
+  ann.device.locationOn = false;
+  await ann.goTo('active');
+  await ann.sees("PinGig can't see where you are. Turn on Location Services in Settings, under Privacy & Security.");
+  // PinGig's own page in Settings has nothing to switch on
+  expect(ann.hasButton('Open Settings')).toBe(false);
+
+  await ann.goTo('background');
+  ann.device.locationOn = true;
+  await ann.goTo('active');
+  await ann.sees(/^No gigs within/);
+  expect(ann.reads(/can't see where you are/)).toBe(false);
+});
+
 test('iPhone: a map that never found them, and "Allow once" has run out: the button asks again', async () => {
   const ann = phoneFor('Ann', undefined, 'ios');
   ann.device.locationOn = false;

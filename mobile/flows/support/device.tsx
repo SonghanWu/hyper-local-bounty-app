@@ -212,6 +212,17 @@ jest.mock('../../config/api.config', () => {
   return { API_BASE_URL: url };
 });
 
+// Used with FLOW_NET=phone, see index.ts
+jest.mock('react-native/Libraries/Network/RCTNetworking', () => {
+  const network = require('./native-network').nativeNetwork();
+  return { __esModule: true, default: network };
+});
+
+jest.mock('react-native/Libraries/WebSocket/NativeWebSocketModule', () => ({
+  __esModule: true,
+  default: require('./native-network').nativeWebSockets(require('react-native/Libraries/EventEmitter/RCTDeviceEventEmitter').default),
+}));
+
 jest.mock('expo-secure-store', () => {
   const { device } = require('./device-state');
   const store: Map<string, string> = device.keychain;

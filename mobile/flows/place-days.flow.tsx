@@ -80,6 +80,8 @@ async function days(seed: number, log: string[]) {
       chosen[tab] = metres;
     },
     async post() {
+      // A list draws ten rows, and the next ones only as it is scrolled
+      if (open.length === 10) return moves.takeBack();
       const title = `Job ${++count}`;
       poster.device.location = around();
       open.push({ id: await paidGig(poster, title), title });
