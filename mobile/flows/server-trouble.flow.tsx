@@ -10,6 +10,7 @@ import {
   postGig,
   somewhere,
 } from './support/people';
+import { paidGig, setUpPayouts } from './support/seed';
 
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, ms));
 /** Words meant for programmers, not for the person holding the phone. */
@@ -142,6 +143,20 @@ test('the profile met a busy server: it comes back by itself, and a refused save
   await ann.answer('Changes saved');
 
   expect(shown).toContain('Ann');
+});
+
+test("the server would not say what PinGig's fee is: a helper reads what they get as soon as it does", async () => {
+  server.on(/^GET \/payments\/config$/, { status: 502, times: 100 });
+  const [ann, ben] = await annAndBen();
+  await setUpPayouts(ann);
+  await paidGig(ben, 'Fix the fence');
+  await openNearbyGig(ann, 'Fix the fence');
+  await ann.sees(/^Accept/);
+  expect(server.hits).toBeGreaterThan(0);
+  server.heal();
+  await ann.sees(/^You get \$17\.00 after PinGig's 15% fee/);
+  await ann.tap(/^Accept/);
+  expect((await ann.answer('Accept this gig?', 'Cancel')).message).toMatch(/^You receive \$17\.00/);
 });
 
 test('the server restarts in the middle of a chat: every message arrives, once', async () => {

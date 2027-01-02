@@ -49,6 +49,11 @@ export class ServerTrouble {
     return `http://localhost:${(this.server.address() as AddressInfo).port}`;
   }
 
+  /** The trouble is over. */
+  heal() {
+    this.faults = [];
+  }
+
   /** The next request (or `times` requests) to this route goes wrong. */
   on(route: RegExp, fault: Partial<Omit<Fault, 'route'>>) {
     this.faults.push({ route, times: 1, ...fault });
