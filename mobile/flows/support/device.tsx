@@ -139,6 +139,8 @@ export interface DeviceState {
   keychainFailures: number;
   /** Android: entries that can't be decrypted. Reads throw until written over or deleted. */
   keychainUnreadable: Set<string>;
+  /** Called for each answer of the phone to the app, which gets it once this is over. */
+  slowStep?: (what: string) => Promise<void> | void;
   /** Stripe's id of the newest payment. */
   lastPayment: string;
   /** Stripe's side of a payment. Set by phone.tsx. */
@@ -211,7 +213,7 @@ jest.mock('../../config/api.config', () => {
 jest.mock('expo-secure-store', () => {
   const { device } = require('./device-state');
   const store: Map<string, string> = device.keychain;
-  return {
+  return require('./slowly').slowly('keychain', {
     getItemAsync: async (key: string) => {
       if (device.keychainFailures > 0 && device.keychainFailures--) {
         throw new Error('User interaction is not allowed');
@@ -228,13 +230,13 @@ jest.mock('expo-secure-store', () => {
       device.keychainUnreadable.delete(key);
       store.delete(key);
     },
-  };
+  });
 });
 
 jest.mock('@react-native-async-storage/async-storage', () => {
   const storage = require('@react-native-async-storage/async-storage/jest/async-storage-mock');
   require('./device-state').device.storage = storage;
-  return storage;
+  return require('./slowly').slowly('storage', storage);
 });
 
 jest.mock('expo-location', () => {
@@ -301,7 +303,7 @@ jest.mock('expo-location', () => {
       canAskAgain: granted || (asked ? asked !== 'blocked' : device.locationCanAskAgain),
     };
   };
-  return {
+  return require('./slowly').slowly('location', {
     Accuracy: { Balanced: 3, High: 4 },
     requestForegroundPermissionsAsync: async () => {
       // Android starts its permission activity on every request, granted or not
@@ -341,7 +343,7 @@ jest.mock('expo-location', () => {
       device.watchFailures.add(fail);
       return { remove: () => void (device.watchers.delete(onLocation), device.watchFailures.delete(fail)) };
     },
-  };
+  });
 });
 
 jest.mock('expo-device', () => {
@@ -383,7 +385,7 @@ jest.mock('expo-notifications', () => {
   };
   const { modules } = (globalThis as any).expo;
   modules.ExpoPushTokenManager = { ...modules.ExpoPushTokenManager, getDevicePushTokenAsync: askGoogleOrApple };
-  return {
+  return require('./slowly').slowly('notifications', {
     setNotificationHandler: ({ handleNotification }: any) => {
       device.showsNotification = async (data: object) =>
         (await handleNotification({ request: { content: { data } } })).shouldShowBanner;
@@ -441,7 +443,7 @@ jest.mock('expo-notifications', () => {
       device.tapNotification = (what: Tapped) => onTap((device.lastTap = tapOn(what)));
       return { remove: () => undefined };
     },
-  };
+  });
 });
 
 // The native renderer. Animations driven by native scrolling ask it for a view
@@ -571,7 +573,7 @@ jest.mock('@stripe/stripe-react-native', () => {
   let clientSecret = '';
   let returnURL: string | undefined;
   let comeBack: (url: string) => boolean = () => false;
-  return {
+  return require('./slowly').slowly('stripe', {
     // iOS only; on Android the library always answers false (functions.ts)
     handleURLCallback: async (url: string) => device.os === 'ios' && comeBack(url),
     initStripe: async () => undefined,
@@ -630,5 +632,5 @@ jest.mock('@stripe/stripe-react-native', () => {
       device.onPaid(clientSecret);
       return {};
     },
-  };
+  });
 });

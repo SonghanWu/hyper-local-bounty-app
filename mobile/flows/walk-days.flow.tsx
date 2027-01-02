@@ -152,6 +152,8 @@ async function days(seed: number, log: string[]) {
       // What a look at the list does, and what the app does by itself when it is opened again
       await s.phone.tap('My gigs');
       await s.phone.pullToRefresh();
+      // On a slow network they wait for the list: a gig the app has not heard of yet it can't watch
+      if (process.env.FLOW_LATE_MS) await new Promise((done) => setTimeout(done, 4 * Number(process.env.FLOW_LATE_MS)));
       const here = s.phone.device.location!;
       const who = s.phone.owner;
       await s.phone.until(

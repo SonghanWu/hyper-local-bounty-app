@@ -163,6 +163,7 @@ services. It also fails if the backend logged an error that no screen showed.
 | `same-after-restart` | After a gig is accepted, done, cancelled, reworded, …, every page shows what it shows when the app is opened anew (`ALL=1` for all twelve) |
 | `just-looking` | Android: every button of every page, then the back button. Nothing is sent, and the page is as it was |
 | `refused-once` | Accepting, cancelling, confirming, blocking, saving, deleting the account, … each refused once with a 429, a 500 or no answer at all: told in plain words, as it was before, and done by the same button the next time |
+| `slow-phone` | Posting, paying, accepting, saving the profile, … then logging out at once, with one answer of the phone itself (storage, keychain, permissions, Stripe's sheet) still to come: nothing of it reaches the housemate who logs in. `ALL=1` holds back every answer in turn |
 | `said-in-full` | The gig page in fifteen states, whole sentences for both people; empty pages, a half-filled password change and a message too long to send |
 | `small-things` | Found by planting bugs that no test noticed: an unsent message back in its field, the first position with a slow GPS, a name as it was saved, whose news a refund is, a refusal said again by ear |
 | `about-where` | People who have not taken a gig see about where it is; the requester and the helper see the exact place, each from the moment they may |

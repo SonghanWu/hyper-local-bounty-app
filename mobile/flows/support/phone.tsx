@@ -361,9 +361,8 @@ export class Phone {
 
   /** Tap one of the buttons() without waiting; it may be gone again, as for a person. */
   async tapNow(label: Match) {
-    const target = this.pressables(/./).find(
-      (node) => matches(node.props.accessibilityLabel ?? textOf(node), label) && !this.isDisabled(node),
-    );
+    const isIt = (node: ReactTestInstance) => matches(node.props.accessibilityLabel ?? textOf(node), label);
+    const target = [...this.pressables(/./).filter(isIt), ...this.pressables(label)].find((node) => !this.isDisabled(node));
     if (target) fireEvent.press(target);
     await this.settle();
     this.checkForCrash(`after tapping ${label}`);

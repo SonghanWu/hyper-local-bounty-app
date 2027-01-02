@@ -6,6 +6,7 @@ import { NativeStackNavigationProp } from '@react-navigation/native-stack';
 import { RouteProp } from '@react-navigation/native';
 import { RootStackParamList } from '../navigation/types';
 import { me } from '../services/me';
+import { currentLogin } from '../services/login';
 import api from '../services/api';
 import { isConfirming, payForOrder, promptPayoutSetup, getPaymentsConfig, PaymentsConfig } from '../services/payments';
 import { keyedAlert } from '../utils/alerts';
@@ -248,9 +249,13 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
   const started = () => setProcessing((ids) => [...ids, orderId]);
   const finished = () => setProcessing((ids) => ids.filter((id) => id !== orderId));
   const isStillThere = () => onScreen.current && shownId.current === orderId && navigation.isFocused();
-  /** By the time the server answers, they may be looking at another gig. */
-  const tell = (title: string, message = '') =>
+  /** This page goes when its login ends, but what it waits for can still come. */
+  const login = useRef(currentLogin()).current;
+  /** By the time the server answers, they may be looking at another gig, or someone else has logged in. */
+  const tell = (title: string, message = '') => {
+    if (login !== currentLogin()) return;
     Alert.alert(title, isStillThere() ? message || undefined : `About "${order?.title}"${message && `: ${message}`}`);
+  };
   const tellFailed = (title: string, error: any) => {
     if (!isLoginExpired(error)) tell(title, inWords(error));
   };
