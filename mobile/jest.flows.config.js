@@ -28,7 +28,10 @@ module.exports = {
   },
   // The app's React Native builds of these expect a phone's network stack
   moduleNameMapper: {
-    '^axios$': '<rootDir>/node_modules/axios/dist/node/axios.cjs',
+    '^axios$':
+      process.env.FLOW_NET === 'phone'
+        ? '<rootDir>/node_modules/axios/dist/browser/axios.cjs'
+        : '<rootDir>/node_modules/axios/dist/node/axios.cjs',
     '^socket.io-client$': '<rootDir>/node_modules/socket.io-client/build/cjs/index.js',
     '^engine.io-client$': '<rootDir>/node_modules/engine.io-client/build/cjs/index.js',
   },

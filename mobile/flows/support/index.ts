@@ -31,6 +31,12 @@ export function phoneFor(owner: string, network?: { url: string }, os: 'ios' | '
     const reactNative = require('react-native');
     loadNow(reactNative);
     loadNow(reactNative.Animated);
+    if (process.env.FLOW_NET === 'phone') {
+      // What the network library finds on a phone, and looks for as it loads
+      const { default: XMLHttpRequest } = require('react-native/Libraries/Network/XMLHttpRequest');
+      Object.assign(globalThis, { XMLHttpRequest });
+      Object.defineProperty(globalThis, 'navigator', { value: { product: 'ReactNative' }, configurable: true });
+    }
     // An address of its own, since the server counts some requests per address
     const address = ['10', ...[0, 0, 0].map(() => Math.floor(Math.random() * 256))].join('.');
     require('axios').defaults.headers.common['X-Forwarded-For'] = address;
