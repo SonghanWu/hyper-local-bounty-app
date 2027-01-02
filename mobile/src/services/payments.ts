@@ -7,6 +7,7 @@ import {
   resetPaymentSheetCustomer,
 } from '@stripe/stripe-react-native';
 import api from './api';
+import { newGigWords } from './interrupted-edits';
 import { currentLogin, ifStillOn } from './login';
 import { startedPayment } from './started-payment';
 import { Elsewhere, leadBack } from '../utils/elsewhere';
@@ -102,6 +103,10 @@ export type PayResult = 'paid' | 'confirming' | 'canceled' | 'failed' | 'gig can
 
 /** Gigs paid on this phone, so a slower try for the same one has nothing left to say. */
 const paidHere = new Set<string>();
+const havePaid = (orderId: string) => {
+  paidHere.add(orderId);
+  void newGigWords.paid(orderId);
+};
 
 /** Gigs paid on this phone that the server still shows as unpaid. */
 export const confirming = new Map<string, number>();
@@ -175,7 +180,7 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean, 
     sheetUp = true;
     const { error } = await presentPaymentSheet();
     if (!error) {
-      paidHere.add(orderId);
+      havePaid(orderId);
       const result = await waitUntilPaid(orderId);
       if (!result) confirming.set(orderId, Date.now());
       // The wait takes seconds: nothing about it for whoever is here after a log out
@@ -184,7 +189,7 @@ export async function payForOrder(orderId: string, isStillThere: () => boolean, 
     if (error.code === 'Canceled') return 'canceled';
     if (isLostSheet(error)) {
       const result = await waitUntilPaid(orderId);
-      if (result === 'paid') paidHere.add(orderId);
+      if (result === 'paid') havePaid(orderId);
       return ifStillOn(login, result ?? 'canceled');
     }
     Alert.alert('Payment failed', wordsOf(error) ?? 'Please try again.');

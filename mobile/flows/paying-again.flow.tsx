@@ -98,6 +98,42 @@ test('told that posting failed, they pay the saved gig; the same errand posted l
   expect(ann.device.sheetsShown).toBe(2);
 });
 
+test('told that posting failed, they pay the saved gig: its words are gone from the form, so it is not posted twice', async () => {
+  const ann = await newcomer(phoneFor('Ann', server));
+  server.on(/^POST \/orders$/, { status: 502, afterDoingIt: true });
+  await fillInGig(ann, 'Walk the cat');
+  await ann.answer('Could not post your gig');
+  await ann.tap('Close');
+  await openMyGig(ann, 'Walk the cat');
+  await ann.tap(/^Pay /);
+  await ann.answer('Payment received');
+  await ann.goBack();
+
+  await ann.tap('Nearby');
+  await ann.tap('Post a gig');
+  await ann.sees(/your current location/);
+  expect(ann.typedIn('What do you need done?')).toBe('');
+  await ann.tap('Continue to payment');
+  await ann.sees('Give your gig a title.');
+  expect(await ann.myGigs()).toHaveLength(1);
+});
+
+test('told that posting failed, they pay it and had begun to write another: that one stays', async () => {
+  const ann = await newcomer(phoneFor('Ann', server));
+  server.on(/^POST \/orders$/, { status: 502, afterDoingIt: true });
+  await fillInGig(ann, 'Walk the cat');
+  await ann.answer('Could not post your gig');
+  await ann.type('What do you need done?', 'Feed the cat');
+  await ann.tap('Close');
+  await openMyGig(ann, 'Walk the cat');
+  await ann.tap(/^Pay /);
+  await ann.answer('Payment received');
+  await ann.goBack();
+  await ann.tap('Nearby');
+  await ann.tap('Post a gig');
+  expect(ann.typedIn('What do you need done?')).toBe('Feed the cat');
+});
+
 test('cancelled, but the answer was lost: the page shows it is cancelled', async () => {
   const ann = await newcomer(phoneFor('Ann', server));
   await unpaidGig(ann, 'Lost answer');

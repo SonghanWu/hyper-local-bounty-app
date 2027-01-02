@@ -103,14 +103,12 @@ export default function GigFormSheet({
         if (kept.reward !== undefined && !rewardLocked) setReward(kept.reward);
         interruptedEdits.delete(gigId);
       }
-    } else if (!gigId && !title && !description && !reward) {
-      // Typed before their login expired
+    } else if (!gigId) {
+      // From before, or from before their login expired. Nothing, if it has been posted after all
       const before = newGigWords.get();
-      if (before) {
-        setTitle(before.title);
-        setDescription(before.description);
-        setReward(before.reward);
-      }
+      setTitle(before?.title ?? '');
+      setDescription(before?.description ?? '');
+      setReward(before?.reward ?? '');
     }
     return () => {
       if (!gigId || (isDone.current && !saving.current)) return;
