@@ -14,6 +14,9 @@ export class Network {
   /** Connections look fine, but nothing gets through: from the phone ('up') or to it ('down'). */
   swallows: 'up' | 'down' | null = null;
   private online = true;
+  get isOnline() {
+    return this.online;
+  }
   private readonly links = new Set<Socket>();
   private readonly dead = new WeakSet<Socket>();
   private readonly server = net.createServer((phone) => this.relay(phone));
