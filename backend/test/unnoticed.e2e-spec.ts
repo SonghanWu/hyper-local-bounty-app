@@ -249,3 +249,16 @@ it('the next helper starts with a clean slate: when the one before was done says
   await h.orders.acceptOrder(id, cat.id);
   expect(await h.order(id)).toMatchObject({ helperId: cat.id, doneAt: null, happenedAt: null });
 });
+
+it('reports about one person are the same only if they are about the same gig and message', async () => {
+  const [ann, ben] = [await h.user('Ann'), await h.user('Ben')];
+  const gigs = [await h.acceptedOrder(ben, ann), await h.acceptedOrder(ben, ann)];
+  const report = (about: object) =>
+    h.http('POST', '/reports', { as: ann, body: { reportedUserId: ben.id, reason: ReportReason.SPAM, ...about } });
+  for (const about of [{}, { orderId: gigs[0].id }, { orderId: gigs[1].id }, { orderId: gigs[1].id }, {}]) {
+    expect((await report(about)).status).toBe(201);
+  }
+
+  const saved = await h.db.getRepository(Report).findBy({ reporterId: ann.id });
+  expect(saved.map(({ orderId }) => orderId).sort()).toEqual([gigs[0].id, gigs[1].id, null].sort());
+});

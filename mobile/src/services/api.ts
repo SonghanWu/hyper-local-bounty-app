@@ -156,6 +156,18 @@ api.interceptors.response.use(
 const quietly = axios.create({ baseURL: API_URL, timeout: 15000 });
 quietly.interceptors.response.use(ours);
 
+/** The keychain can refuse for a moment. */
+async function untilItWorks(change: () => Promise<void>): Promise<void> {
+  for (let tries = 1; ; tries++) {
+    try {
+      return await change();
+    } catch (error) {
+      if (tries === 3) throw error;
+      await new Promise((resolve) => setTimeout(resolve, 200));
+    }
+  }
+}
+
 export const authApi = {
   register: async (data: RegisterRequest): Promise<AuthResponse> => {
     const response = await api.post<AuthResponse>('/auth/register', data, { signedOut: true });
@@ -200,13 +212,11 @@ export const authApi = {
   },
 
   /** A new login for this phone, e.g. after changing the password. */
-  saveToken: async (token: string): Promise<void> => {
-    await SecureStore.setItemAsync('token', token);
-  },
+  /** After a new password the old login is over, so without this one they are logged out. */
+  saveToken: (token: string): Promise<void> => untilItWorks(() => SecureStore.setItemAsync('token', token)),
 
-  logout: async (): Promise<void> => {
-    await SecureStore.deleteItemAsync('token');
-  },
+  /** Left behind, it would log them in again when the app is next opened. */
+  logout: (): Promise<void> => untilItWorks(() => SecureStore.deleteItemAsync('token')),
 
   getToken: async (): Promise<string | null> => {
     return await SecureStore.getItemAsync('token');

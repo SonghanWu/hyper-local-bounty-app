@@ -141,6 +141,8 @@ export interface DeviceState {
   keychainUnreadable: Set<string>;
   /** Called for each answer of the phone to the app, which gets it once this is over. */
   slowStep?: (what: string) => Promise<void> | void;
+  /** Called before each thing the app asks of the phone, which refuses it on true. */
+  failStep?: (what: string) => boolean;
   /** Stripe's id of the newest payment. */
   lastPayment: string;
   /** Stripe's side of a payment. Set by phone.tsx. */

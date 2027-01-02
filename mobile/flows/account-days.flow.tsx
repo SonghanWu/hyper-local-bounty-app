@@ -137,7 +137,10 @@ async function days(seed: number, log: string[]) {
     await s.phone.type('New password', password);
     if (isLost) s.net.next = 'lost';
     await s.phone.tap('Change password');
-    if (!account) return s.phone.sees(isLost ? /./ : /wrong or has expired/);
+    if (!account) {
+      await s.phone.until(() => s.phone.hasButton('Change password'), 'the button again');
+      return s.phone.sees(isLost ? /Can't reach PinGig/ : /wrong or has expired/);
+    }
     Object.assign(account, { password, verified: true });
     account.session++;
     if (!isLost) return void (await s.phone.answer('Password changed'));
