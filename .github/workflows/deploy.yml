@@ -148,6 +148,8 @@ jobs:
         working-directory: mobile
         env:
           FLOW_OS: ${{ matrix.phone }}
+          # The network code that is in the app on a phone, see mobile/flows/support/native-network.ts
+          FLOW_NET: phone
         run: npm run test:flows -- --shard=${{ matrix.part }}/6
 
   # ── CI: Integration Tests ─────────────────────────────────────────────
