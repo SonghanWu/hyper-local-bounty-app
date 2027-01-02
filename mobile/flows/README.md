@@ -172,4 +172,5 @@ touch areas and native crashes still need a look on a device.
 | `whats-waiting-first` | My gigs starts with what needs an answer and ends with what is over; the payout button shows that it is working |
 | `one-answer-lost` | Each page, with each thing that it asks the server for refused once (`TIMES=2`: twice): told of, or there soon after by itself |
 | `same-after-restart` | After a gig is accepted, done, cancelled, reworded, …, every page shows what it shows when the app is opened anew (`ALL=1` for all twelve) |
+| `just-looking` | Android: every button of every page, then the back button. Nothing is sent, and the page is as it was |
 | `small-things` | Found by planting bugs that no test noticed: an unsent message back in its field, the first position with a slow GPS, a name as it was saved, whose news a refund is, a refusal said again by ear |

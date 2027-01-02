@@ -23,6 +23,8 @@ const up = new Set<string>();
 
 function display(item: Item) {
   const [title, message, buttons, options] = item.args;
+  // Android's back button says no to a question. News stays until it is put away
+  const no = buttons?.find((button) => button.style === 'cancel' && button !== LATER);
   const shown = (open = { ...item });
   const answered = (then?: () => unknown) => {
     // From a copy that was shown again since
@@ -48,7 +50,7 @@ function display(item: Item) {
       ...button,
       onPress: () => answered(button.onPress),
     })),
-    { ...options, onDismiss: () => answered(options?.onDismiss) },
+    { cancelable: !!no, ...options, onDismiss: () => answered(options?.onDismiss ?? no?.onPress) },
   );
 }
 

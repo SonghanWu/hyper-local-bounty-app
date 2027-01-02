@@ -317,6 +317,11 @@ export class Phone {
     return !device.dialogs.length && !device.modalOnScreen && this.stackScreens().length > 1;
   }
 
+  /** How many pages lie on top of each other. */
+  depth(): number {
+    return this.stackScreens().length;
+  }
+
   /** What the server has on record for this person. */
   async myGigs(): Promise<Array<Record<string, any>>> {
     return (await api.get('/orders/my-orders')).data.orders;
