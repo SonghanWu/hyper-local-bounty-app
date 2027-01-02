@@ -23,13 +23,18 @@ const onPhone = keptOnPhone<TypedGig>('new_gig_words', () => {
   return aside?.words ? { of: aside.words, owner: aside.owner } : null;
 });
 
+/** The id these words were sent with, if the answer never came. */
+async function sentAs({ title, description }: TypedGig): Promise<string | null> {
+  const gig = await unfinishedGig.read();
+  const sent = JSON.parse(gig?.content ?? '{}');
+  return gig && sent.title === title.trim() && sent.description === description.trim() ? gig.id : null;
+}
+
 /** Sent, but the app was closed before the answer: then it is under My gigs already. */
-async function hasArrived(title: string, description: string): Promise<boolean> {
+async function hasArrived(typed: TypedGig): Promise<boolean> {
   try {
-    const gig = await unfinishedGig.read();
-    const sent = JSON.parse(gig?.content ?? '{}');
-    if (!gig || sent.title !== title.trim() || sent.description !== description.trim()) return false;
-    return !!(await api.get(`/orders/${gig.id}`)).data.order;
+    const id = await sentAs(typed);
+    return !!id && !!(await api.get(`/orders/${id}`)).data.order;
   } catch {
     // It never arrived, or nobody can say: posted again it keeps its id, so it is there once
     return false;
@@ -42,6 +47,13 @@ export const newGigWords = {
     void onPhone.save();
   },
   get: () => words,
+  /** They were told it wasn't posted, found it and paid. Sent again, the same words would be a second gig. */
+  async paid(gigId: string): Promise<void> {
+    const before = words;
+    if (!before || (await sentAs(before).catch(() => null)) !== gigId || words !== before) return;
+    words = null;
+    void onPhone.save();
+  },
   /** As when the app starts. */
   reset(): void {
     words = aside = null;
@@ -54,7 +66,7 @@ export const newGigWords = {
     if (words || aside) return;
     const before = (words = { title, description, reward });
     // Here at once, as they may open the form or be logged out while the server is asked
-    if (!mayAsk || !(await hasArrived(title, description)) || words !== before) return;
+    if (!mayAsk || !(await hasArrived(before)) || words !== before) return;
     words = null;
     void onPhone.save();
   },

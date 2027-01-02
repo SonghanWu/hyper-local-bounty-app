@@ -30,6 +30,8 @@ export class Faulty {
 
   static async start() {
     const faulty = new Faulty();
+    // As the backend says that it does
+    faulty.server.keepAliveTimeout = 65_000;
     faulty.server.on('connection', (link) => faulty.track(link));
     faulty.server.on('upgrade', (request, link, head) => faulty.upgrade(request, link as Socket, head));
     await new Promise<void>((resolve) => faulty.server.listen(0, '127.0.0.1', resolve));
