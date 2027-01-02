@@ -20,6 +20,8 @@ interface Seat {
   other: string;
   inChat: boolean;
   isOpen: boolean;
+  /** Its live connection is gone without the phone knowing. In real life a notification would tell of news. */
+  isDeaf: boolean;
 }
 
 function random(seed: number) {
@@ -46,7 +48,7 @@ async function days(seed: number, log: string[]) {
     const net = await Network.start();
     nets.push(net);
     const phone = await newcomer(phoneFor(name, net), home);
-    seats.push({ phone, net, other, inChat: false, isOpen: true });
+    seats.push({ phone, net, other, inChat: false, isOpen: true, isDeaf: false });
   }
   const [ann, ben] = seats;
   await setUpPayouts(ben.phone);
@@ -80,10 +82,14 @@ async function days(seed: number, log: string[]) {
     await calm(s);
     if (s.inChat) return;
     await s.phone.goHome();
+    await s.phone.tap('My gigs');
+    // The first question can go to a connection that is gone, which takes its time to be given up
+    for (const end = Date.now() + PATIENCE_MS; !s.phone.reads(title) && Date.now() < end; ) await s.phone.rest();
     await openMyGig(s.phone, title, s === ann ? 'Posted' : 'Helping');
     await s.phone.tap(`Chat with ${s.other}`);
     s.inChat = true;
-    await s.phone.rest();
+    // It stays empty until the phone has laid it out; to who is blocked it has no field
+    for (let i = 0; i < 40 && field(s) === null; i++) await s.phone.rest();
   };
   const moves: Record<string, (s: Seat) => Promise<unknown>> = {
     async write(s) {
@@ -125,10 +131,11 @@ async function days(seed: number, log: string[]) {
     },
     async forget(s) {
       s.net.forget();
+      s.isDeaf = true;
     },
     async kill(s) {
       await s.phone.closeApp();
-      Object.assign(s, { isOpen: false, inChat: false });
+      Object.assign(s, { isOpen: false, inChat: false, isDeaf: false });
     },
     async pocket(s) {
       await s.phone.leaveAndReturn();
@@ -138,7 +145,7 @@ async function days(seed: number, log: string[]) {
       const [there] = database('SELECT 1 FROM user_blocks WHERE "blockerId" = $1 AND "blockedId" = $2', [me, them]) as any[];
       if (!isGood(s)) return;
       log.push(`   ${there ? 'lets them back in' : 'blocks them'}`);
-      await s.phone.call(there ? ('delete' as any) : 'post', `/users/${them}/block`);
+      await s.phone.call(there ? ('delete' as any) : 'post', `/users/${them}/block`).catch((error) => log.push(`   ${error.message}`));
     },
   };
 
@@ -158,7 +165,7 @@ async function days(seed: number, log: string[]) {
       if (shown.includes('Sending…')) return `${s.phone.owner} still sees Sending…`;
       const lines = shown.filter((line) => chat.some(({ message }) => message === line)).reverse();
       const all = chat.map(({ message }) => message);
-      if (JSON.stringify(lines) !== JSON.stringify(all)) return `${s.phone.owner} sees ${JSON.stringify(lines)}, not ${JSON.stringify(all)}`;
+      if (JSON.stringify(lines) !== JSON.stringify(all)) return `${s.phone.owner} sees ${JSON.stringify(lines)}, not ${JSON.stringify(all)}: ${JSON.stringify(shown)}`;
     }
   };
   const check = async () => {
@@ -171,8 +178,10 @@ async function days(seed: number, log: string[]) {
       await enter(s);
     }
     const end = Date.now() + PATIENCE_MS;
-    while (whatIsWrong() && Date.now() < end) {
+    for (let look = Date.now(); whatIsWrong() && Date.now() < end; ) {
       for (const s of seats) {
+        if (s.isDeaf && Date.now() > look) await s.phone.leaveAndReturn();
+        if (s === ben && Date.now() > look) look = Date.now() + 16_000;
         await s.phone.rest();
         await calm(s);
       }
@@ -203,7 +212,7 @@ test.each(SEEDS)('one chat, days %d', async (seed) => {
   try {
     await days(seed, log);
   } catch (error: any) {
-    error.message = `seed ${seed}\n${log.join('\n')}\n${error.message}`;
-    throw error;
+    // Not the error itself: one of a request can't be passed on to Jest
+    throw new Error(`seed ${seed}\n${log.join('\n')}\n${error.stack ?? error.message}`);
   }
 });
