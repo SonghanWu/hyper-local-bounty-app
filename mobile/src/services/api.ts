@@ -204,8 +204,16 @@ export const authApi = {
     await SecureStore.setItemAsync('token', token);
   },
 
+  /** Tried a few times: left behind, it would log them in again when the app is next opened. */
   logout: async (): Promise<void> => {
-    await SecureStore.deleteItemAsync('token');
+    for (let tries = 1; ; tries++) {
+      try {
+        return await SecureStore.deleteItemAsync('token');
+      } catch (error) {
+        if (tries === 3) throw error;
+        await new Promise((resolve) => setTimeout(resolve, 200));
+      }
+    }
   },
 
   getToken: async (): Promise<string | null> => {

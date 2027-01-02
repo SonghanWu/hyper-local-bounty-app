@@ -5,6 +5,9 @@
  * In the end it is as if nothing had happened: done once, paid once, nothing
  * typed is lost, and nobody is stuck.
  *
+ * And the same with a phone that can't do one of those things (a full disk, a locked
+ * keychain): the app stays open, and the person goes on with what they see.
+ *
  * Every fifth answer of each action by default; ALL=1 takes every one (ONLY=post picks an action).
  */
 import { database, phoneFor, type Phone } from './support';
@@ -123,11 +126,11 @@ const actions: Record<string, Action> = {
       await phone.type('Name', words);
     },
     act: ({ phone }) => phone.tap('Save changes'),
-    goOn: async ({ phone, words }) => {
+    goOn: async ({ phone, email, words }) => {
       await phone.tap('Profile');
       await phone.until(() => field(phone, 'Name') !== null, 'for the profile');
       await pause(300);
-      if (field(phone, 'Name') === words) return;
+      if (database('SELECT name FROM users WHERE email = $1', [email])[0].name === words) return expect(field(phone, 'Name')).toBe(words);
       await phone.type('Name', words);
       await phone.tap('Save changes');
       await phone.answer('Changes saved');
@@ -180,6 +183,7 @@ const actions: Record<string, Action> = {
     wanted: 1,
   },
   'log out': {
+    from: 5,
     before: ({ phone }) => phone.tap('Profile'),
     act: async ({ phone }) => {
       await phone.tap('Log out');
@@ -214,6 +218,8 @@ const actions: Record<string, Action> = {
   },
 };
 
+const TROUBLES = ['closes the app', 'fails once'] as const;
+
 /** The process is gone; what it had stored is there when the app is opened again. */
 async function killed(phone: Phone): Promise<Phone> {
   await phone.closeApp();
@@ -228,9 +234,11 @@ async function killed(phone: Phone): Promise<Phone> {
   return next;
 }
 
-test.each(Object.keys(actions).filter((name) => !process.env.ONLY || name === process.env.ONLY))(
-  '%s, and the phone closes the app half way: opened again, it is done once',
-  async (name) => {
+const names = Object.keys(actions).filter((name) => !process.env.ONLY || name === process.env.ONLY);
+const cases = TROUBLES.filter((each) => !process.env.TROUBLE || each === process.env.TROUBLE).flatMap((trouble) => names.map((name) => [name, trouble] as const));
+test.each(cases)(
+  '%s, and the phone %s half way: the person goes on, and it is done once',
+  async (name, trouble) => {
     const action = actions[name];
     const home = somewhere();
     const neighbour = await newcomer(phoneFor('Nia'), home);
@@ -248,7 +256,13 @@ test.each(Object.keys(actions).filter((name) => !process.env.ONLY || name === pr
       await action.before?.(scene);
       let seen = 0;
       let last = '';
-      phone.device.slowStep = (what) => {
+      if (trouble === 'fails once') {
+        phone.device.failStep = (what) => {
+          if (++seen !== n) return false;
+          last = what;
+          return true;
+        };
+      } else phone.device.slowStep = (what) => {
         if (++seen < n) return;
         last ||= what;
         // Nothing of the old process goes on
@@ -256,15 +270,23 @@ test.each(Object.keys(actions).filter((name) => !process.env.ONLY || name === pr
       };
       void action.act(scene).catch(() => undefined);
       for (const end = Date.now() + 2_500; !last && Date.now() < end; ) await pause(10);
-      if (!last) break;
+      if (!last) {
+        phone.device.failStep = undefined;
+        break;
+      }
       tried.push(last);
       if (ALL) process.stdout.write(`${name} #${n} ${last} ${new Date().toISOString()}\n`);
-      phone = scene.phone = await killed(phone);
       try {
+        if (trouble === 'fails once') {
+          await pause(1500);
+          await quiet(phone);
+          if (!phone.reads('New to PinGig?')) await phone.goHome();
+        } else phone = scene.phone = await killed(phone);
         await phone.until(() => phone.reads('New to PinGig?') || phone.reads('Gigs near you'), 'for the first page');
         await pause(300);
         await quiet(phone);
         await action.goOn(scene);
+        phone.device.failStep = undefined;
         const end = action.end(scene);
         if (JSON.stringify(end) !== JSON.stringify(action.wanted)) throw new Error(`In the end: ${JSON.stringify(end)}`);
       } catch (error: any) {
