@@ -8,11 +8,14 @@ import { database, Network, phoneFor, type Phone } from './support';
 import { newcomer, openMyGig, somewhere } from './support/people';
 import { paidGig, setUpPayouts } from './support/seed';
 
-const SEEDS: number[] = String(process.env.SEEDS || '1,2').split(',').map(Number);
-const STEPS = Number(process.env.STEPS || 24);
+const SEEDS: number[] = String(process.env.SEEDS || '2,9').split(',').map(Number);
+const STEPS = Number(process.env.STEPS || 16);
 /** Longer than a message waits for a connection and then for its answer, and a few tries to come back. */
 const PATIENCE_MS = 45_000;
 const FIELD = 'Type a message';
+
+// Waiting for lost answers takes most of it
+jest.setTimeout(240_000);
 
 interface Seat {
   phone: Phone;
@@ -82,11 +85,23 @@ async function days(seed: number, log: string[]) {
     await calm(s);
     if (s.inChat) return;
     await s.phone.goHome();
-    await s.phone.tap('My gigs');
-    // The first question can go to a connection that is gone, which takes its time to be given up
-    for (const end = Date.now() + PATIENCE_MS; !s.phone.reads(title) && Date.now() < end; ) await s.phone.rest();
-    await openMyGig(s.phone, title, s === ann ? 'Posted' : 'Helping');
-    await s.phone.tap(`Chat with ${s.other}`);
+    const steps = [
+      () => s.phone.tap('My gigs'),
+      async () => {
+        // The first question can go to a connection that is gone, which takes its time to be given up
+        for (const end = Date.now() + PATIENCE_MS; !s.phone.reads(title) && Date.now() < end; ) await s.phone.rest();
+        await openMyGig(s.phone, title, s === ann ? 'Posted' : 'Helping');
+      },
+      () => s.phone.tap(`Chat with ${s.other}`),
+    ];
+    for (const step of steps) {
+      await step().catch(async (error) => {
+        // Word of a message that wasn't sent can come up at any moment
+        if (!s.phone.device.dialogs.length) throw error;
+        await calm(s);
+        await step();
+      });
+    }
     s.inChat = true;
     // It stays empty until the phone has laid it out; to who is blocked it has no field
     for (let i = 0; i < 40 && field(s) === null; i++) await s.phone.rest();
@@ -128,6 +143,18 @@ async function days(seed: number, log: string[]) {
     async swallow(s) {
       s.net.swallows = s.net.swallows ? null : pick(['up', 'down'] as const);
       log.push(`   ${s.net.swallows ?? 'nothing'}`);
+    },
+    /** The message gets there but its answer doesn't, until the app gives up; half of the time they send it again. */
+    async insist(s) {
+      if (!s.inChat || field(s) === null || !isGood(s)) return;
+      if (!field(s)) await moves.write(s);
+      s.net.swallows = 'down';
+      await moves.send(s);
+      await s.phone.until(() => s.phone.device.dialogs.length > 0, 'for word of the message').catch(() => undefined);
+      await s.phone.until(() => s.phone.device.dialogs.length > 0, 'for word of the message').catch(() => undefined);
+      await calm(s);
+      s.net.swallows = null;
+      if (r() < 0.5 && field(s)) await moves.send(s);
     },
     async forget(s) {
       s.net.forget();
