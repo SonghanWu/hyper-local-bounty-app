@@ -1,6 +1,10 @@
 import { User } from '../src/users/user.entity';
 import { Order } from '../src/orders/order.entity';
+import { LIMITS } from '../src/orders/fair-use';
 import { Harness, HOUR } from './harness';
+
+// They post, cancel and accept more in one journey than the rules allow in a day
+Object.assign(LIMITS, { gigsToDo: 1000, paidCancels: 1000 });
 
 /**
  * Several people using PinGig for a few weeks, in an order drawn from a seed.

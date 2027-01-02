@@ -2,6 +2,10 @@
 import { User } from '../src/users/user.entity';
 import { OrderPaymentStatus, OrderStatus } from '../src/orders/order.entity';
 import { Harness, HOUR } from './harness';
+import { LIMITS } from '../src/orders/fair-use';
+
+// One person takes and cancels more here than anyone may (fair-use.e2e-spec.ts has the limits)
+Object.assign(LIMITS, { gigsToDo: 1000, paidCancels: 1000 });
 
 let h: Harness;
 let orders: any;

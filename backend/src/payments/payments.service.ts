@@ -9,6 +9,7 @@ import { ConfigService } from '@nestjs/config';
 import { DataSource, EntityManager } from 'typeorm';
 import { isUUID } from 'class-validator';
 import { User } from '../users/user.entity';
+import { assertMayPost } from '../orders/fair-use';
 import { Order, OrderPaymentStatus, OrderStatus } from '../orders/order.entity';
 import { FakeStripeGateway, PaymentGateway, StripeGateway } from './stripe-gateway';
 import { toCents } from '../wallet/wallet.service';
@@ -266,6 +267,8 @@ export class PaymentsService implements OnModuleInit {
           throw error;
         })
       : null;
+    // Also for gigs that were posted before they cancelled so many
+    if (known?.status !== 'succeeded') await assertMayPost(this.dataSource.manager, requester.id);
     // Canceled in the dashboard, or by a cancellation that was not saved here
     const insteadOf = known?.status === 'canceled' ? known.id : undefined;
     const pi = known && !insteadOf

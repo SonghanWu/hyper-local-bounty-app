@@ -4,7 +4,7 @@ import { setUpPayouts } from '../seed';
 import type { Days, Move, Weighted } from './days';
 import { accountMoves, reportMove } from './accounts';
 import { chatMove } from './chat';
-import { NAMES, type Gig, type Name, called, cancelPending, openTo, otherOn, toRefund, keyOf, type World } from './world';
+import { NAMES, type Gig, type Name, called, canTakeMore, cancelPending, openTo, otherOn, toRefund, keyOf, type World } from './world';
 
 export function peopleMoves(days: Days, who: Name): Weighted[] {
   const w = days.world;
@@ -160,7 +160,7 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
         }),
       );
     }
-    if (openTo(w, who).includes(g)) {
+    if (openTo(w, who).includes(g) && canTakeMore(w, who)) {
       add(8, () => ({
         who,
         say: `accepts "${g.title}"`,
@@ -195,7 +195,7 @@ export function peopleMoves(days: Days, who: Name): Weighted[] {
       }));
       const rival = NAMES.find((n) => n !== who && n !== g.by)!;
       add(2, () => {
-        const gone = days.roll(2) === 0 || !openTo(w, rival).includes(g);
+        const gone = days.roll(2) === 0 || !openTo(w, rival).includes(g) || !canTakeMore(w, rival);
         return {
           who,
           say: `accepts "${g.title}" after ${gone ? `${g.by} cancelled it` : `${rival} took it`} unseen`,

@@ -9,6 +9,10 @@ import { CancelAnswer } from '../src/orders/orders.service';
 import { User } from '../src/users/user.entity';
 import { UsersService } from '../src/users/users.service';
 import { Harness, HOUR, stripeError } from './harness';
+import { LIMITS } from '../src/orders/fair-use';
+
+// One person takes and cancels more here than anyone may (fair-use.e2e-spec.ts has the limits)
+Object.assign(LIMITS, { gigsToDo: 1000, paidCancels: 1000 });
 
 /** Suspicions nobody had proved either way. */
 let h: Harness;

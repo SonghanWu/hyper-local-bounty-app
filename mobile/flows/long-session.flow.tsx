@@ -1,5 +1,5 @@
 /** One pair of people, gig after gig with every ending, and then the phone changes hands. */
-import { phoneFor, type Phone } from './support';
+import { database, phoneFor, type Phone } from './support';
 import {
   accept,
   chat,
@@ -224,6 +224,9 @@ test('eight gigs in a row, every ending, then the phone changes hands: nothing i
   ended('Five', 'Cancelled');
   refunded('Five');
   await check(ann, ben);
+
+  // The next day: after three cancelled gigs she has to wait that long
+  database(`UPDATE orders SET "paidCancelAt" = "paidCancelAt" - interval '1 day' WHERE "paidCancelAt" IS NOT NULL`);
 
   // 6: a problem is reported, then they sort it out and the requester confirms
   await start(ann, ben, 'Six', 'Five');

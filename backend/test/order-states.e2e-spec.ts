@@ -2,6 +2,10 @@ import { Order, OrderPaymentStatus as Pay, OrderStatus as Status } from '../src/
 import { SafetyService } from '../src/safety/safety.service';
 import { User } from '../src/users/user.entity';
 import { Harness, HOUR } from './harness';
+import { LIMITS } from '../src/orders/fair-use';
+
+// One person takes and cancels more here than anyone may (fair-use.e2e-spec.ts has the limits)
+Object.assign(LIMITS, { gigsToDo: 1000, paidCancels: 1000 });
 
 /**
  * Every action, by every kind of person, in every state a gig can be in.

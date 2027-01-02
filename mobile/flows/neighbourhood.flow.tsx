@@ -129,6 +129,7 @@ function serverDoes(w: World, who: Who, g: Gig, press: Press, shown?: Gig): Who[
     case 'accept':
       if (running && g.helper === who) return [];
       if (g.status !== 'PENDING' || g.money !== 'PAID' || g.by === who || blockedPair(w, who, g.by)) return null;
+      if (w.gigs.filter((x) => x.helper === who && x.status === 'ACCEPTED' && !x.done && !x.declined).length >= 5) return null;
       // They say yes to what was on their screen
       if (shown && (shown.title !== g.title || shown.details !== g.details)) return null;
       Object.assign(g, { status: 'ACCEPTED', helper: who, done: false, disputed: false, asked: false, declined: false });
@@ -285,6 +286,8 @@ class Neighbourhood {
       BEGIN
         IF OLD."disputedAt" IS NULL THEN NEW."disputedAt" := NEW."disputedAt" + interval '24 hours'; END IF;
         IF OLD."cancelDeclinedAt" IS NULL THEN NEW."cancelDeclinedAt" := NEW."cancelDeclinedAt" + interval '24 hours'; END IF;
+        -- They cancel more in these few minutes than the server allows in a day
+        NEW."paidCancelAt" := NULL;
         RETURN NEW;
       END $$ LANGUAGE plpgsql`);
     database(`CREATE OR REPLACE TRIGGER neighbourhood_judge_waits BEFORE UPDATE ON orders

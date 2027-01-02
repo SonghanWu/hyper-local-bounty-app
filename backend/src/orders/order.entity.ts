@@ -117,6 +117,14 @@ export class Order {
   @Column({ nullable: true, select: false })
   paidAt?: Date;
 
+  // Since when it is open again after its last helper left
+  @Column({ type: 'timestamp', nullable: true, select: false })
+  reopenedAt?: Date | null;
+
+  // When the requester had a paid gig cancelled (see fair-use.ts)
+  @Column({ type: 'timestamp', nullable: true, select: false })
+  paidCancelAt?: Date | null;
+
   @Column({ nullable: true })
   acceptedAt: Date;
 

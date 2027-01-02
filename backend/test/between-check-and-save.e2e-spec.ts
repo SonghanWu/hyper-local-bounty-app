@@ -5,6 +5,10 @@ import { SafetyService } from '../src/safety/safety.service';
 import { User } from '../src/users/user.entity';
 import { UsersService } from '../src/users/users.service';
 import { Harness } from './harness';
+import { LIMITS } from '../src/orders/fair-use';
+
+// One person takes and cancels more here than anyone may (fair-use.e2e-spec.ts has the limits)
+Object.assign(LIMITS, { gigsToDo: 1000, paidCancels: 1000 });
 
 /** Something else happens after a request checked and before it saved. */
 let h: Harness;

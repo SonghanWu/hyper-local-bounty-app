@@ -28,10 +28,10 @@ function setup(piStatus: string) {
     refundPaymentIntent: jest.fn().mockResolvedValue('re_1'),
   };
   const query: any = { setLock: () => query, where: () => query, getOne: async () => order };
-  const manager = { createQueryBuilder: () => query, save: jest.fn(), query: async () => [{ id: '1' }] };
+  const manager = { createQueryBuilder: () => query, save: jest.fn(), find: async () => [], query: async () => [{ id: '1' }] };
   const service = new PaymentsService(
     { get: (key: string) => (key === 'PAYMENTS_MODE' ? 'stripe' : undefined) } as any,
-    { transaction: (fn: any) => fn(manager) } as any,
+    { manager, transaction: (fn: any) => fn(manager) } as any,
   );
   (service as any).gateway = gateway;
   return { service, gateway, order };
