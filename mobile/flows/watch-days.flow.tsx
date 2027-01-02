@@ -5,7 +5,7 @@
  * when it is opened anew on another phone.
  * SEEDS=7 STEPS=40 replays one.
  */
-import { database, phoneFor, ServerTrouble, type Phone } from './support';
+import { database, phoneFor, ServerTrouble, stripeEvent, type Phone } from './support';
 import { emailFor, logIn, newcomer, openMyGig, somewhere } from './support/people';
 import { paidGig, setUpPayouts } from './support/seed';
 
@@ -116,7 +116,7 @@ async function days(seed: number, log: string[]) {
       if (r() < 0.8) await does(ben, 'accepts', 'post', `${at}/accept`);
       else await does(ann, 'cancels', 'post', `${at}/cancel`);
     } else if (now.cancelRequestedAt && !now.cancelDeclinedAt) {
-      const answer = pick(['agree', 'decline']);
+      const answer = pick(['approve', 'decline']);
       await does(ben, answer, 'post', `${at}/cancel-request/${answer}`);
     } else if (now.doneAt) {
       if (r() < 0.75) await does(ann, 'confirms', 'post', `${at}/complete`);
@@ -128,6 +128,48 @@ async function days(seed: number, log: string[]) {
         () => does(ben, 'drops out', 'post', `${at}/cancel`),
         () => does(ann, 'asks to cancel', 'post', `${at}/cancel`),
       ])();
+    }
+  };
+
+  let disputes = 0;
+  const disputeOf = new Map<string, string>();
+  /** The bank, PinGig's team or time does something to a gig, this one or an earlier one. Neither of them did. */
+  const fromOutside = async () => {
+    const all = database(
+      `SELECT id, title, "paymentStatus" AS paid, "paymentIntentId" AS payment, "rewardAmount" AS reward,
+              "chargebackAt" IS NOT NULL AS held FROM orders WHERE "requesterId" = (SELECT "requesterId" FROM orders WHERE id = $1)`,
+      [gig.id],
+    ) as unknown as Array<{ id: string; title: string; paid: string; payment: string; reward: string; held: boolean }>;
+    // 48 or 72 hours without an answer: the server's timer decides
+    const now = row();
+    const waits = now.status === 'ACCEPTED' && !now.disputedAt && !now.cancelDeclinedAt && !now.chargebackAt && (now.doneAt || now.cancelRequestedAt);
+    if (waits && r() < 0.5) {
+      log.push(`   three days pass without an answer about ${gig.title}`);
+      const back = `- interval '73 hours'`;
+      database(
+        `UPDATE orders SET "createdAt" = "createdAt" ${back}, "acceptedAt" = "acceptedAt" ${back}, "doneAt" = "doneAt" ${back}, "cancelRequestedAt" = "cancelRequestedAt" ${back} WHERE id = $1`,
+        [gig.id],
+      );
+      for (const end = Date.now() + 20_000; row().status === 'ACCEPTED' && Date.now() < end; ) await ann.other.rest();
+      if (row().status === 'ACCEPTED') throw new Error(`Nothing happened to ${gig.title}`);
+      return;
+    }
+    const it = pick(all.filter(({ id, held, paid }) => (!held || disputeOf.has(id)) && (paid === 'PAID' || paid === 'PAID_OUT')));
+    if (!it) return;
+    const charge = { payment_intent: it.payment, charge: `ch_${it.id}` };
+    const dispute = { ...charge, amount: Math.round(Number(it.reward) * 100), currency: 'usd', reason: 'fraudulent' };
+    if (it.held) {
+      const status = pick(['won', 'lost']);
+      log.push(`   the bank's answer on ${it.title}: ${status}`);
+      await stripeEvent('charge.dispute.closed', { ...dispute, id: disputeOf.get(it.id), status });
+      disputeOf.delete(it.id);
+    } else if (r() < 0.6) {
+      disputeOf.set(it.id, `dp_watch_${process.pid}_${seed}_${++disputes}`);
+      log.push(`   a chargeback on ${it.title}`);
+      await stripeEvent('charge.dispute.created', { ...dispute, id: disputeOf.get(it.id), status: 'needs_response' });
+    } else {
+      log.push(`   ${it.title} is refunded in Stripe's dashboard`);
+      await stripeEvent('charge.refunded', { id: charge.charge, payment_intent: it.payment, refunded: true });
     }
   };
 
@@ -190,7 +232,8 @@ async function days(seed: number, log: string[]) {
       await trouble[what](p);
     } else {
       log.push(`${i}.`);
-      await happens();
+      if (r() < 0.3) await fromOutside();
+      else await happens();
     }
     if (r() < 0.3) await check();
   }
