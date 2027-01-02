@@ -50,6 +50,25 @@ test('an old request that fails late does not call a fresh gig out of date', asy
   await ann.sees('Cancel gig');
 });
 
+test('a gig that could not be opened does not close the one opened after it', async () => {
+  const { ann } = await annWithGig();
+  await postGig(ann, 'Walk the dog');
+  const gigs = await ann.myGigs();
+  const [lawn, dog] = ['Mow the lawn', 'Walk the dog'].map((title) => gigs.find((gig) => gig.title === title)!.id);
+  let fail!: () => void;
+  const until = new Promise<void>((done) => (fail = done));
+  trouble.on(new RegExp(`^GET /orders/${lawn}$`), { status: 500, until });
+  ann.device.tapNotification(lawn);
+  await ann.until(() => trouble.hits === 1, 'the first gig to be asked for');
+  ann.device.tapNotification(dog);
+  await ann.sees('Cancel gig');
+  fail();
+  await sleep(500);
+  expect(ann.device.dialogs).toHaveLength(0);
+  await ann.sees('Walk the dog');
+  await ann.sees('Cancel gig');
+});
+
 test('Profile shows no empty form while the newest answer is on its way', async () => {
   const { ann } = await annWithGig();
   const route = /^GET \/users\/me$/;

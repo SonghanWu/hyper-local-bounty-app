@@ -1,7 +1,8 @@
 /** Small things that could break without any other test noticing. */
+import { AccessibilityInfo } from 'react-native';
 import { database, phoneFor, stripeEvent } from './support';
 import { Network } from './support/network';
-import { accept, chat, chatIsLive, emailFor, neighbours, newcomer, openMyGig, openNearbyGig, postGig, somewhere } from './support/people';
+import { accept, chat, chatIsLive, emailFor, logIn, logOut, neighbours, newcomer, openMyGig, openNearbyGig, postGig, somewhere } from './support/people';
 import { paidGig, setUpPayouts } from './support/seed';
 
 const networks: Network[] = [];
@@ -82,4 +83,35 @@ test("the refund is the requester's news: the helper does not read that they wer
   await openMyGig(ben, 'Wash the van', 'Helping');
   await ben.sees('Cancelled');
   await ben.doesNotSee('You were refunded');
+});
+
+test('by ear: the same refusal is said again when it happens again, and a page that is up to date does not say it is old', async () => {
+  const said = jest.spyOn(AccessibilityInfo, 'announceForAccessibility');
+  const times = (words: RegExp) => said.mock.calls.filter(([each]) => words.test(each)).length;
+  const email = emailFor('Ann');
+  const ann = await newcomer(phoneFor('Ann'), somewhere(), email);
+  await paidGig(ann, 'Sweep the yard');
+  await openMyGig(ann, 'Sweep the yard');
+  await ann.rest();
+  expect(times(/out of date/)).toBe(0);
+
+  await ann.goHome();
+  await logOut(ann);
+  const empty = /^Enter your /;
+  await ann.tap('Log in');
+  await ann.sees(empty);
+  const first = times(empty);
+  await ann.tap('Log in');
+  await ann.until(() => times(empty) === first + 1, 'to hear what is missing again');
+  const refusal = /^Wrong email, phone number or password/;
+  await logIn(ann, email, 'NotTheOne123');
+  await ann.sees(refusal);
+  // New on the page each time: an iPhone is told to read it out, and Android does so by itself
+  const each = ann.device.os === 'ios' ? 1 : 0;
+  expect(times(refusal)).toBe(each);
+  await ann.tap('Log in');
+  await ann.rest();
+  await ann.sees(refusal);
+  expect(times(refusal)).toBe(2 * each);
+  said.mockRestore();
 });
