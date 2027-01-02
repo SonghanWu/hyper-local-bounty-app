@@ -33,6 +33,8 @@ interface Standing {
   button: 'Set up payouts' | 'Update payout details' | 'Open Stripe';
   /** Why a gig can't be accepted. */
   why?: string;
+  /** The way out that they are offered then, if there is anything for them to do. */
+  way?: 'Set up payouts' | 'Open Stripe';
   /** What Stripe says of the account. */
   account?: object;
   /** What can come next. */
@@ -40,9 +42,9 @@ interface Standing {
 }
 
 const STANDINGS: Record<string, Standing> = {
-  none: { wallet: 'Not set up yet', button: 'Set up payouts', why: 'Set up payouts first', next: [] },
+  none: { wallet: 'Not set up yet', button: 'Set up payouts', why: 'Set up payouts first', way: 'Set up payouts', next: [] },
   started: {
-    wallet: 'Setup not finished', button: 'Set up payouts', why: 'Set up payouts first',
+    wallet: 'Setup not finished', button: 'Set up payouts', why: 'Set up payouts first', way: 'Set up payouts',
     account: { payouts_enabled: false, details_submitted: false, requirements: { currently_due: ['external_account'] } },
     next: ['on', 'on', 'on', 'checking', 'checking', 'refusedEarly', 'gone'],
   },
@@ -52,7 +54,7 @@ const STANDINGS: Record<string, Standing> = {
     next: ['on', 'on', 'on', 'due', 'refused'],
   },
   due: {
-    wallet: 'Payouts on hold at Stripe', button: 'Open Stripe', why: 'Payouts on hold at Stripe',
+    wallet: 'Payouts on hold at Stripe', button: 'Open Stripe', why: 'Payouts on hold at Stripe', way: 'Open Stripe',
     account: { payouts_enabled: false, details_submitted: true, requirements: { currently_due: ['individual.verification.document'] } },
     next: ['on', 'on', 'checking', 'refused', 'gone'],
   },
@@ -63,7 +65,7 @@ const STANDINGS: Record<string, Standing> = {
   },
   /** To their bank, but nothing reaches the account any more. */
   transfersOff: {
-    wallet: 'Payouts on hold at Stripe', button: 'Open Stripe', why: 'Payouts on hold at Stripe',
+    wallet: 'Payouts on hold at Stripe', button: 'Open Stripe', why: 'Payouts on hold at Stripe', way: 'Open Stripe',
     account: { payouts_enabled: true, details_submitted: true, capabilities: { transfers: 'inactive' } },
     next: ['on', 'due'],
   },
@@ -78,7 +80,7 @@ const STANDINGS: Record<string, Standing> = {
     next: ['gone', 'on'],
   },
   gone: {
-    wallet: 'Your Stripe payout account can no longer be used', button: 'Set up payouts', why: 'Set up payouts again', next: [],
+    wallet: 'Your Stripe payout account can no longer be used', button: 'Set up payouts', why: 'Set up payouts again', way: 'Set up payouts', next: [],
   },
 };
 
@@ -232,6 +234,7 @@ async function days(seed: number, log: string[]) {
       if (!fault && !why && status !== 'ACCEPTED') throw new Error(`not accepted: "${says?.title}", though payouts are on`);
       if (!fault && why && !mayNotKnow && says?.title !== why) throw new Error(`told "${says?.title}", not "${why}"`);
       const way = says?.buttons.find(({ text }) => text === 'Set up payouts' || text === 'Open Stripe');
+      if (!fault && why && !mayNotKnow && way?.text !== STANDINGS[standing].way) throw new Error(`offered ${way?.text}, not ${STANDINGS[standing].way}, ${standing}`);
       if (!way || r() < 0.4) return calm();
       log.push(`   ${says!.title}: ${way.text}`);
       await ben.answer(says!.title, way.text);

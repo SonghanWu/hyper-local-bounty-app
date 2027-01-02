@@ -808,3 +808,18 @@ test('wallet while the payment settings get a 503: no made-up balance, no missin
   await ann.sees('Paid: Paid before');
   expect(during).toEqual([]);
 });
+
+test('a look at the wallet fails long after a newer one worked: not a word of it', async () => {
+  const ann = await solo('Ann');
+  await paidGig(ann, 'Paid and shown');
+  balancer.answer(/wallet\/balance$/, 503, { afterMs: 3_000 });
+  await ann.tap('Wallet');
+  await ann.tap('Nearby');
+  await ann.tap('Wallet');
+  await ann.sees('Paid: Paid and shown');
+  expect(balancer.met).toEqual([]);
+  await ann.until(() => balancer.met.length > 0, 'for the first look to fail');
+  await awhile(ann);
+  expect(ann.device.dialogs).toHaveLength(0);
+  expect(ann.reads('Paid: Paid and shown')).toBe(true);
+});
