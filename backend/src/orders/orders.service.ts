@@ -1441,12 +1441,12 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         tell(order.helperId, 'COMPLETED', `"${order.title}" was confirmed and you were paid.`);
         tell(order.requesterId, 'COMPLETED', `"${order.title}" is completed and your helper was paid. Your bank is now reviewing the payment. Questions: team@pin-gig.com.`);
       }
-      const close = (message: string, toHelper = message) => {
+      const close = (message: string, toHelper = message, rest = '') => {
         order.paymentStatus = OrderPaymentStatus.REFUNDED;
         if (!open) {
           // Taken down for a chargeback that the bank then decided for us
           const what = partOf
-            ? `Your bank returned ${partOf} you paid for "${order.title}" to you.`
+            ? `Your bank returned ${partOf} you paid for "${order.title}" to you.${rest}`
             : `Your payment for "${order.title}" has been refunded.`;
           if (held) tell(order.requesterId, 'CANCELLED', what);
           return;
@@ -1716,10 +1716,8 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           if (ours) {
             const isPart = !!partOf && left > 0;
             const why = `"${order.title}" was cancelled because the bank returned ${isPart ? 'part of the payment' : 'the payment'}`;
-            close(
-              isPart ? `${why}. PinGig will settle the rest. Questions: team@pin-gig.com.` : why,
-              `${why}. If you already did the work, write to team@pin-gig.com.`,
-            );
+            const rest = isPart ? ' PinGig will settle the rest. Questions: team@pin-gig.com.' : '';
+            close(rest ? `${why}.${rest}` : why, `${why}. If you already did the work, write to team@pin-gig.com.`, rest);
           }
           if (order.paymentStatus === OrderPaymentStatus.PAID_OUT) {
             // Their Wallet shows it now, so their open screens have to hear of it
