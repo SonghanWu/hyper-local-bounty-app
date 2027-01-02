@@ -152,6 +152,29 @@ test('it did arrive and only the answer was lost: sent again it is kept once', a
   expect(stored('Bring a rake')).toBe(1);
 });
 
+test('it did arrive, and they reword it before sending it again: the new words get there too', async () => {
+  const { ann, stored } = await setUp();
+  await openChat(ann, 'Ben');
+  await chatIsLive(ann);
+  network.swallows = 'down';
+  await chat(ann, 'Bring a ladder');
+  await eventually(() => titles(ann).includes('Slow connection'));
+  await ann.answer('Slow connection');
+  expect(stored('Bring a ladder')).toBe(1);
+
+  // Before the phone hears that the first one is in the chat
+  await ann.type('Type a message', 'Bring a ladder and a rope');
+  network.swallows = null;
+  await ann.tap('send');
+  network.cut();
+  network.restore();
+  await eventually(() => stored('Bring a ladder and a rope') === 1);
+  await ann.sees('Bring a ladder and a rope');
+  await ann.sees('Bring a ladder');
+  expect(stored('Bring a ladder')).toBe(1);
+  expect(field(ann)).toBe('');
+});
+
 test('it did arrive: once the chat shows it, it no longer waits in the field', async () => {
   const { ann } = await setUp();
   await openChat(ann, 'Ben');

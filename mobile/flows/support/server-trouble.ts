@@ -18,6 +18,7 @@ interface Fault {
 
 const PAGES: Record<number, [string, string]> = {
   401: ['application/json', '{"statusCode":401,"message":"Unauthorized"}'],
+  404: ['application/json', '{"statusCode":404,"message":"Order not found","error":"Not Found"}'],
   429: ['application/json', '{"statusCode":429,"message":"Too many attempts. Try again in 15 minutes."}'],
   500: ['application/json', '{"statusCode":500,"message":"Internal server error"}'],
   502: ['text/html', '<html><head><title>502 Bad Gateway</title></head><body>502 Bad Gateway</body></html>'],

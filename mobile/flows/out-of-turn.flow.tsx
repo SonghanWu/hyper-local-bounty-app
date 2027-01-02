@@ -57,16 +57,18 @@ test('a gig that could not be opened does not close the one opened after it', as
   const [lawn, dog] = ['Mow the lawn', 'Walk the dog'].map((title) => gigs.find((gig) => gig.title === title)!.id);
   let fail!: () => void;
   const until = new Promise<void>((done) => (fail = done));
-  trouble.on(new RegExp(`^GET /orders/${lawn}$`), { status: 500, until });
+  trouble.on(new RegExp(`^GET /orders/${lawn}$`), { status: 404, until });
   ann.device.tapNotification(lawn);
   await ann.until(() => trouble.hits === 1, 'the first gig to be asked for');
+  const answer = trouble.hold(new RegExp(`^GET /orders/${dog}$`));
   ann.device.tapNotification(dog);
-  await ann.sees('Cancel gig');
+  await ann.until(answer.answered, 'the second gig to be asked for');
   fail();
   await sleep(500);
-  expect(ann.device.dialogs).toHaveLength(0);
+  answer();
   await ann.sees('Walk the dog');
   await ann.sees('Cancel gig');
+  expect(ann.device.dialogs).toHaveLength(0);
 });
 
 test('Profile shows no empty form while the newest answer is on its way', async () => {
