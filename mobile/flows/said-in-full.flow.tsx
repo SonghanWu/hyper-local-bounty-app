@@ -139,6 +139,8 @@ const STATES: Record<string, State> = {
   },
 };
 
+const NOT_FOR_BEN = ['Bank gave it back', 'Bank after the end', 'Taken back'];
+
 test.each(Object.entries(STATES))('%s: both read what is going on, and what it means for them', async (title, state) => {
   const [ann, ben] = await neighbours('Ann', 'Ben');
   await setUpPayouts(ben);
@@ -160,6 +162,8 @@ test.each(Object.entries(STATES))('%s: both read what is going on, and what it m
     await openMyGig(phone, title, tab);
     for (const words of says) await phone.sees(full(words));
     if (state.timeline) await phone.sees(state.timeline);
+    // Not beside the news that it was taken back
+    if (phone === ben) expect(phone.reads(/^You get \$17/)).toBe(!NOT_FOR_BEN.includes(title));
     phone.putAway();
   }
 });
