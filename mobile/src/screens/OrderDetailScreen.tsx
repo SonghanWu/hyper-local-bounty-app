@@ -401,7 +401,12 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
             const response = await api.post(`/orders/${orderId}/cancel`, { outcome });
             if (response.data.success) {
               if (response.data.order.status === 'ACCEPTED') {
-                tell('Cancellation requested', 'We asked your helper. They have 48 hours to respond.');
+                tell(
+                  'Cancellation requested',
+                  response.data.order.chargebackAt
+                    ? 'We told your helper. This is settled once your bank has decided.'
+                    : 'We asked your helper. They have 48 hours to respond.',
+                );
               } else {
                 geofencingService.stopMonitoring(orderId);
                 tell(dropsOut ? 'You dropped out' : 'Gig cancelled');
@@ -669,7 +674,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     notices.push({
       title: 'Cancellation requested',
       body: order.chargebackAt
-        ? "This is settled once the requester's bank has decided."
+        ? `This is settled once ${isRequester ? 'your' : "the requester's"} bank has decided.`
         : isCancelLate
         ? `${isHelper ? 'You' : 'Your helper'} didn't respond within 48 hours, so the gig is cancelled and ${isHelper ? '' : 'you are '}refunded automatically. If it takes longer than an hour, write to team@pin-gig.com.`
         : isHelper

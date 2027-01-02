@@ -2294,7 +2294,11 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           );
         }
         if (order.cancelRequestedAt) {
-          throw new BadRequestException('You already asked to cancel. Your helper has 48 hours to respond.');
+          throw new BadRequestException(
+            order.chargebackAt
+              ? 'You already asked to cancel. This is settled once your bank has decided.'
+              : 'You already asked to cancel. Your helper has 48 hours to respond.',
+          );
         }
         order.cancelRequestedAt = new Date();
         await manager.save(Order, order);

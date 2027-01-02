@@ -174,4 +174,5 @@ touch areas and native crashes still need a look on a device.
 | `same-after-restart` | After a gig is accepted, done, cancelled, reworded, …, every page shows what it shows when the app is opened anew (`ALL=1` for all twelve) |
 | `just-looking` | Android: every button of every page, then the back button. Nothing is sent, and the page is as it was |
 | `refused-once` | Accepting, cancelling, confirming, blocking, saving, deleting the account, … each refused once with a 429 and a 500: told in plain words, as it was before, and done by the same button the next time |
+| `said-in-full` | The gig page in fifteen states, whole sentences for both people; empty pages, a half-filled password change and a message too long to send |
 | `small-things` | Found by planting bugs that no test noticed: an unsent message back in its field, the first position with a slow GPS, a name as it was saved, whose news a refund is, a refusal said again by ear |
