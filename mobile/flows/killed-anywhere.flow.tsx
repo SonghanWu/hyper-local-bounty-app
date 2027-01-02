@@ -322,7 +322,10 @@ test.each(cases)(
           }
           await pause(1500);
           await quiet(phone);
-          if (!phone.reads('New to PinGig?')) await phone.goHome();
+          // Logged out by it, they get the first page of all
+          await phone.goHome().catch((error) => {
+            if (!phone.reads('New to PinGig?')) throw error;
+          });
         } else phone = scene.phone = await killed(phone);
         await phone.until(() => phone.reads('New to PinGig?') || phone.reads('Gigs near you'), 'for the first page');
         await pause(300);

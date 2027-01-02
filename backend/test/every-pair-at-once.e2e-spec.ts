@@ -172,6 +172,22 @@ const ACTIONS: Record<string, [Who | null, Action]> = {
   'suspend newcomer': ['stranger', suspend('stranger')],
 };
 
+const leave = (who: Who): [Who, Action] => [
+  who,
+  async (g, s) => (await s.http('DELETE', '/users/me', { as: g[who] })).status < 300,
+];
+const block = (whom: Who): [Who, Action] => [
+  'requester',
+  async (g, s) => (await s.http('POST', `/users/${g[whom].id}/block`, { as: g.requester })).status < 300,
+];
+Object.assign(ACTIONS, {
+  'requester leaves': leave('requester'),
+  'helper leaves': leave('helper'),
+  'newcomer leaves': leave('stranger'),
+  'block helper': block('helper'),
+  'block newcomer': block('stranger'),
+});
+
 // ── States ────────────────────────────────────────────────────────────
 
 type People = Pick<Gig, 'requester' | 'helper' | 'stranger'>;
@@ -199,6 +215,18 @@ const then = (state: (p: People) => Promise<string>, ...actions: string[]) => as
   return gig.id;
 };
 
+/** People and not money: with each of the other things, in the states where it can matter. */
+const LEAVING: Record<string, string[]> = {
+  unpaid: ['requester leaves'],
+  open: ['requester leaves', 'newcomer leaves', 'block newcomer'],
+  accepted: ['helper leaves', 'requester leaves', 'block helper'],
+  'cancel request expired': ['helper leaves', 'requester leaves', 'block helper'],
+  'done 73 hours ago': ['helper leaves', 'requester leaves', 'block helper'],
+  'disputed, judge says refund': ['helper leaves', 'requester leaves'],
+  'chargeback open': ['helper leaves', 'requester leaves'],
+  completed: ['helper leaves', 'requester leaves', 'block helper'],
+  cancelled: ['requester leaves'],
+};
 const BANK = ['chargeback', 'dashboard refund'];
 const TEAM = ['remove', 'suspend requester'];
 const HELD = [...BANK, ...TEAM, 'suspend helper', 'confirm', 'drop out', 'cancel'];
@@ -376,12 +404,16 @@ async function trial(state: string, first: string, second: string, stopAt = 0): 
   if ([first, second].includes('suspend requester') && after.status === Status.ACCEPTED && !before.cancelRequestedAt) {
     if (after.cancelRequestedAt && ![first, second].includes('cancel')) wrong.push('the helper was asked to cancel');
   }
+  const gone = async (who: string | null) => !!who && !!(await a.db.getRepository(User).findOneBy({ id: who }))?.deletedAt;
+  if ([Status.PENDING, Status.ACCEPTED].includes(after.status) && ((await gone(after.requesterId)) || (await gone(after.helperId)))) {
+    wrong.push(`someone who deleted their account still has this ${after.status} gig`);
+  }
   wrong.push(...(await money(gig, 'after')), ...(await news(gig, did, before)), ...(await end(gig)), ...broken);
   return wrong.map((w) => `[${first} first, ${stopAt ? `stopped at ${stopAt}, ` : ''}then ${second}] ${w}`);
 }
 
 const PAIRS = Object.entries(STATES).filter(([state]) => !ONLY || state === ONLY).flatMap(([state, [, actions]]) =>
-  actions.flatMap((x, i) => actions.slice(i + 1).map((y): [string, string, string] => [state, x, y])),
+  [...actions, ...(LEAVING[state] ?? [])].flatMap((x, i, all) => all.slice(i + 1).map((y): [string, string, string] => [state, x, y])),
 );
 
 let stops = 0;
