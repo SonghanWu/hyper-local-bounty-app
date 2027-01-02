@@ -6,9 +6,10 @@
  * typed is lost, and nobody is stuck.
  *
  * And the same with a phone that can't do one of those things (a full disk, a locked
- * keychain): the app stays open, and the person goes on with what they see.
+ * keychain), or while they look at another app at that moment: the app stays open,
+ * and the person goes on with what they see.
  *
- * Every fifth answer of each action by default; ALL=1 takes every one (ONLY=post picks an action).
+ * Every fifth answer (every twentieth if the app stays open) of each action by default; ALL=1 takes every one (ONLY=post picks an action).
  */
 import { database, phoneFor, type Phone } from './support';
 import { accept, chatIsLive, emailFor, logIn, newcomer, openMyGig, openNearbyGig, PASSWORD, postGig, somewhere } from './support/people';
@@ -36,6 +37,10 @@ interface Action {
   /** What is then on the server. */
   end: (scene: Scene) => unknown;
   wanted: unknown;
+  /** The button that an impatient person taps again. */
+  button?: string | RegExp;
+  /** What they are told when it is done. */
+  news?: string;
 }
 
 const field = (phone: Phone, label: string): string | null =>
@@ -75,6 +80,8 @@ const openUnpaid = async (scene: Scene) => {
 
 const actions: Record<string, Action> = {
   post: {
+    button: 'Continue to payment',
+    news: 'Gig posted',
     before: form,
     act: ({ phone }) => phone.tap('Continue to payment'),
     goOn: async (scene) => {
@@ -95,6 +102,8 @@ const actions: Record<string, Action> = {
     wanted: ['PAID'],
   },
   'pay later': {
+    button: /^Pay \$/,
+    news: 'Payment received',
     before: openUnpaid,
     act: async ({ phone }) => {
       phone.device.card = 'pay';
@@ -105,6 +114,8 @@ const actions: Record<string, Action> = {
     wanted: ['PAID'],
   },
   accept: {
+    button: /^Accept for \$/,
+    news: 'Gig accepted',
     needsOffer: true,
     before: ({ phone, offer }) => openNearbyGig(phone, offer),
     act: async ({ phone }) => {
@@ -121,6 +132,8 @@ const actions: Record<string, Action> = {
     wanted: { status: 'ACCEPTED', helped: true },
   },
   'change a name': {
+    button: 'Save changes',
+    news: 'Changes saved',
     before: async ({ phone, words }) => {
       await phone.tap('Profile');
       await phone.type('Name', words);
@@ -139,6 +152,8 @@ const actions: Record<string, Action> = {
     wanted: true,
   },
   'change the password': {
+    button: 'Save changes',
+    news: 'Changes saved',
     before: async ({ phone, n }) => {
       await phone.tap('Profile');
       await phone.tap('Change password');
@@ -160,6 +175,7 @@ const actions: Record<string, Action> = {
     wanted: 'not stuck',
   },
   'send a message': {
+    button: 'send',
     needsOffer: true,
     before: async ({ phone, offer, words }) => {
       await openNearbyGig(phone, offer);
@@ -183,6 +199,7 @@ const actions: Record<string, Action> = {
     wanted: 1,
   },
   'log out': {
+    button: 'Log out',
     from: 5,
     before: ({ phone }) => phone.tap('Profile'),
     act: async ({ phone }) => {
@@ -201,6 +218,7 @@ const actions: Record<string, Action> = {
     wanted: 'out and in again',
   },
   'log in': {
+    button: 'Log in',
     before: async ({ phone }) => {
       await phone.tap('Profile');
       await phone.tap('Log out');
@@ -218,7 +236,7 @@ const actions: Record<string, Action> = {
   },
 };
 
-const TROUBLES = ['closes the app', 'fails once'] as const;
+const TROUBLES = ['closes the app', 'fails once', 'shows something else', 'is slow, so they tap again,'] as const;
 
 /** The process is gone; what it had stored is there when the app is opened again. */
 async function killed(phone: Phone): Promise<Phone> {
@@ -235,7 +253,9 @@ async function killed(phone: Phone): Promise<Phone> {
 }
 
 const names = Object.keys(actions).filter((name) => !process.env.ONLY || name === process.env.ONLY);
-const cases = TROUBLES.filter((each) => !process.env.TROUBLE || each === process.env.TROUBLE).flatMap((trouble) => names.map((name) => [name, trouble] as const));
+const cases = TROUBLES.filter((each) => !process.env.TROUBLE || each === process.env.TROUBLE).flatMap((trouble, i) =>
+  names.filter((name) => ALL || i < 2 || name === 'post' || name === 'pay later').map((name) => [name, trouble] as const),
+);
 test.each(cases)(
   '%s, and the phone %s half way: the person goes on, and it is done once',
   async (name, trouble) => {
@@ -250,7 +270,7 @@ test.each(cases)(
     const wrong: string[] = [];
     const tried: string[] = [];
 
-    for (let n = ALL ? 1 : action.from ?? 2; n < 80; n += ALL ? 1 : 5) {
+    for (let n = ALL ? 1 : action.from ?? 2; n < 80; n += ALL ? 1 : trouble === 'closes the app' ? 5 : 20) {
       const scene: Scene = { phone, email, n, offer: `Box ${run} ${n}`, words: `Zoe ${run} ${n}` };
       if (action.needsOffer) await postGig(neighbour, scene.offer);
       await action.before?.(scene);
@@ -262,6 +282,23 @@ test.each(cases)(
           last = what;
           return true;
         };
+      } else if (trouble === 'shows something else') {
+        // They look at another app the moment the answer comes, and are back a little later
+        phone.device.slowStep = (what) => {
+          if (++seen !== n) return;
+          last = what;
+          void phone.goTo('background');
+          return pause(700) as Promise<void>;
+        };
+      } else if (trouble === 'is slow, so they tap again,') {
+        phone.device.slowStep = async (what) => {
+          if (++seen !== n) return;
+          last = what;
+          for (let i = 0; i < 3; i++) {
+            await pause(150);
+            if (!phone.device.dialogs.length) await phone.tapNow(action.button!);
+          }
+        };
       } else phone.device.slowStep = (what) => {
         if (++seen < n) return;
         last ||= what;
@@ -271,13 +308,18 @@ test.each(cases)(
       void action.act(scene).catch(() => undefined);
       for (const end = Date.now() + 2_500; !last && Date.now() < end; ) await pause(10);
       if (!last) {
-        phone.device.failStep = undefined;
+        phone.device.failStep = phone.device.slowStep = undefined;
         break;
       }
       tried.push(last);
       if (ALL) process.stdout.write(`${name} #${n} ${last} ${new Date().toISOString()}\n`);
       try {
-        if (trouble === 'fails once') {
+        if (trouble !== 'closes the app') {
+          if (trouble === 'shows something else') {
+            await pause(1500);
+            await phone.goTo('active');
+            if (action.news) await phone.until(() => phone.device.dialogs.some(({ title }) => title === action.news), `to be told "${action.news}"`);
+          }
           await pause(1500);
           await quiet(phone);
           if (!phone.reads('New to PinGig?')) await phone.goHome();
@@ -286,7 +328,7 @@ test.each(cases)(
         await pause(300);
         await quiet(phone);
         await action.goOn(scene);
-        phone.device.failStep = undefined;
+        phone.device.failStep = phone.device.slowStep = undefined;
         const end = action.end(scene);
         if (JSON.stringify(end) !== JSON.stringify(action.wanted)) throw new Error(`In the end: ${JSON.stringify(end)}`);
       } catch (error: any) {

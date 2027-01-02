@@ -1,4 +1,6 @@
+import { AsyncLocalStorage } from 'async_hooks';
 import { Logger } from '@nestjs/common';
+import { Client } from 'pg';
 import { LocationGateway } from '../src/location/location.gateway';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { Order, OrderPaymentStatus as Pay, OrderStatus as Status } from '../src/orders/order.entity';
@@ -12,6 +14,10 @@ import { secondServer } from './two-servers';
  * each of two servers. Whatever wins: the money goes one way once, the gig and
  * its payment agree, nobody is told something that is not so, nobody is left
  * without news, and the gig can still be brought to an end.
+ *
+ * HOLD=7: the first of the two stops before its 7th step (a statement for the
+ * database) until the other is through, or waits for it. HOLD=all takes every
+ * step in turn, which takes hours; ONLY=accepted picks a state.
  */
 type Who = 'requester' | 'helper' | 'stranger';
 interface Gig {
@@ -64,6 +70,18 @@ afterAll(async () => {
   await b.stop();
   await a.stop();
 });
+
+const { HOLD, ONLY } = process.env;
+/** What the first one is at, if it is to stop half way. */
+const halfWay = new AsyncLocalStorage<{ stopAt: number; seen: number; over: Promise<unknown> }>();
+if (HOLD) {
+  const real = Client.prototype.query as any;
+  (Client.prototype as any).query = function (this: any, ...args: any[]) {
+    const at = halfWay.getStore();
+    if (!at || typeof args[args.length - 1] === 'function' || ++at.seen !== at.stopAt) return real.apply(this, args);
+    return at.over.then(() => real.apply(this, args));
+  };
+}
 
 const pause = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const ago = (hours: number) => new Date(Date.now() - hours * HOUR);
@@ -313,13 +331,28 @@ async function end(g: Gig): Promise<string[]> {
   return [...wrong, ...(await money(g, 'at the end'))];
 }
 
-async function trial(state: string, first: string, second: string): Promise<string[]> {
+/** `stopAt`: the step before which the first one stops. Null once it has no such step. */
+async function trial(state: string, first: string, second: string, stopAt = 0): Promise<string[] | null> {
   const people = { requester: await a.user('Ann'), helper: await a.user('Ben'), stranger: await a.user('Cat') };
   const id = await STATES[state][0](people);
   const gig: Gig = { id, ...people, retry: [] };
   notes.length = a.mails.length = b.mails.length = broken.length = 0;
   const before = await a.order(id);
-  const results = await Promise.allSettled([ACTIONS[first][1](gig, a), ACTIONS[second][1](gig, b)]);
+  let results: PromiseSettledResult<boolean>[];
+  if (stopAt) {
+    let goOn!: () => void;
+    const at = { stopAt, seen: 0, over: new Promise<void>((done) => (goOn = done)) };
+    const one = halfWay.run(at, () => ACTIONS[first][1](gig, a));
+    one.catch(() => undefined);
+    for (const end = Date.now() + 3000; at.seen < stopAt && Date.now() < end; await pause(2)) {
+      if (await Promise.race([one.then(() => true, () => true), pause(1)])) break;
+    }
+    if (at.seen < stopAt) return null;
+    const two = ACTIONS[second][1](gig, b);
+    await Promise.race([two.catch(() => undefined), pause(250)]);
+    goOn();
+    results = await Promise.allSettled([one, two]);
+  } else results = await Promise.allSettled([ACTIONS[first][1](gig, a), ACTIONS[second][1](gig, b)]);
   await pause(20);
   const wrong = results.flatMap((r) => (r.status === 'rejected' ? [`threw: ${r.reason.message}`] : []));
   const did = [first, second].flatMap((name, i) => {
@@ -332,15 +365,29 @@ async function trial(state: string, first: string, second: string): Promise<stri
     if (after.cancelRequestedAt && ![first, second].includes('cancel')) wrong.push('the helper was asked to cancel');
   }
   wrong.push(...(await money(gig, 'after')), ...(await news(gig, did, before)), ...(await end(gig)), ...broken);
-  return wrong.map((w) => `[${first} first, then ${second}] ${w}`);
+  return wrong.map((w) => `[${first} first, ${stopAt ? `stopped at ${stopAt}, ` : ''}then ${second}] ${w}`);
 }
 
-const PAIRS = Object.entries(STATES).flatMap(([state, [, actions]]) =>
+const PAIRS = Object.entries(STATES).filter(([state]) => !ONLY || state === ONLY).flatMap(([state, [, actions]]) =>
   actions.flatMap((x, i) => actions.slice(i + 1).map((y): [string, string, string] => [state, x, y])),
 );
 
+let stops = 0;
+afterAll(() => void (HOLD && process.stdout.write(`Stopped ${stops} times half way\n`)));
+
 describe('Every pair of things at once, on two servers', () => {
   it.each(PAIRS)('%s: "%s" and "%s"', async (state, x, y) => {
-    expect([...(await trial(state, x, y)), ...(await trial(state, y, x))]).toEqual([]);
-  }, 20000);
+    if (!HOLD) return expect([...(await trial(state, x, y))!, ...(await trial(state, y, x))!]).toEqual([]);
+    const wrong: string[] = [];
+    for (const [one, two] of [[x, y], [y, x]]) {
+      for (let n = HOLD === 'all' ? 1 : Number(HOLD); n < 100; n++) {
+        const found = await trial(state, one, two, n);
+        if (!found) break;
+        stops++;
+        wrong.push(...found);
+        if (HOLD !== 'all') break;
+      }
+    }
+    expect(wrong).toEqual([]);
+  }, HOLD === 'all' ? 300_000 : 20000);
 });

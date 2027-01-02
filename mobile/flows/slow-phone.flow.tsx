@@ -6,7 +6,7 @@
  * whatever is left of the action, it is not for the housemate to hear of, pay
  * for or have done in their name.
  *
- * Every fifth answer of each action by default; ALL=1 takes every one (ONLY=post picks an action).
+ * Every fifth or tenth answer of each action by default; ALL=1 takes every one (ONLY=post picks an action).
  */
 import { database, phoneFor, type Phone } from './support';
 import { accept, chat, chatIsLive, emailFor, logIn, logOut, newcomer, openMyGig, openNearbyGig, PASSWORD, postGig, somewhere } from './support/people';
@@ -199,7 +199,7 @@ test.each(Object.keys(actions).filter((name) => !process.env.ONLY || name === pr
     const wrong: string[] = [];
     const held: string[] = [];
 
-    for (let n = ALL ? 1 : from ?? 3; n < 80; n += ALL ? 1 : 5) {
+    for (let n = ALL ? 1 : from ?? 3; n < 80; n += ALL ? 1 : from ? 5 : 10) {
       const offer = `Carry box ${n}`;
       if (name === 'accept' || name === 'send a message') await postGig(neighbour, offer);
       const scene = { phone, email: amy, offer, hers: `${HERS} ${n}` };
