@@ -53,6 +53,7 @@ export class AuthService {
       if (await this.usersService.isEmailTaken(email)) {
         const earlier = await this.sameSignUp(email, password, ip);
         if (earlier) {
+          this.assertNotSuspended(earlier);
           // With what they corrected on the form meanwhile
           await this.assertPhoneIsFree(phone, earlier.id);
           const corrected = { name, phone: phone || null };
@@ -124,9 +125,7 @@ export class AuthService {
     const account = loginName(identifier);
     const user = await this.rateLimit.login(account, ip, () => this.findByPassword(identifier, password));
     if (!user) throw new UnauthorizedException('Wrong email, phone number or password.');
-    if (user.suspendedAt) {
-      throw new ForbiddenException('This account is suspended. Questions: team@pin-gig.com.');
-    }
+    this.assertNotSuspended(user);
 
     // Generate JWT token
     const token = this.jwtService.sign(user.tokenPayload(askedAt));
@@ -135,6 +134,10 @@ export class AuthService {
       user: this.publicUser(user),
       token,
     };
+  }
+
+  private assertNotSuspended(user: User): void {
+    if (user.suspendedAt) throw new ForbiddenException('This account is suspended. Questions: team@pin-gig.com.');
   }
 
   private async findByPassword(identifier: string, password: string): Promise<User | null> {
