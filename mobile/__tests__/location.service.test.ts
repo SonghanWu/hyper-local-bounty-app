@@ -5,6 +5,7 @@ jest.mock('expo-location', () => ({
   Accuracy: { Balanced: 3, High: 4 },
   getCurrentPositionAsync: jest.fn(),
   getLastKnownPositionAsync: jest.fn(),
+  getForegroundPermissionsAsync: jest.fn(),
   hasServicesEnabledAsync: jest.fn(),
   requestForegroundPermissionsAsync: jest.fn(),
   watchPositionAsync: jest.fn(),
@@ -129,6 +130,25 @@ it('forgets a position after an hour', async () => {
   gps.mockResolvedValue(at(40.2, Date.now() - 61 * 60 * 1000));
   await service.getCurrentLocation();
   expect(service.getLatest()).toBeNull();
+});
+
+it('the next screen starts where the phone was seen last, by GPS or while a map followed it', async () => {
+  let move: (location: object) => void = () => {};
+  (Location.getForegroundPermissionsAsync as jest.Mock).mockResolvedValue({ status: 'granted' });
+  (Location.hasServicesEnabledAsync as jest.Mock).mockResolvedValue(true);
+  (Location.watchPositionAsync as jest.Mock).mockImplementation(async (_options, callback) => {
+    move = callback;
+    return { remove: jest.fn() };
+  });
+  const now = Date.now();
+  gps.mockResolvedValue(at(40.2, now - 60_000));
+  await service.getCurrentLocation();
+  await service.follow(() => {});
+  move(at(40.3, now - 30_000));
+  expect(service.getLatest()).toMatchObject({ latitude: 40.3, approximate: true });
+  gps.mockResolvedValue(at(40.4, now));
+  await service.getCurrentLocation();
+  expect(service.getLatest()).toMatchObject({ latitude: 40.4, approximate: true });
 });
 
 it('measures distances', () => {

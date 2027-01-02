@@ -77,7 +77,7 @@ const PAYOUTS_WHILE_STOPPING_MS = 5_000;
 /** For everything that keeps failing: a reminder to the team this often. */
 const REMIND_TEAM = '7 days';
 const PAYOUT_RETURNED = 'Your PinGig payout was returned';
-const PAYOUT_CANCELED = 'Your PinGig payout was canceled';
+const PAYOUT_CANCELED = 'Your PinGig payout was cancelled';
 const PAYOUT_NOT_SENT = 'Your PinGig payout could not be sent';
 const NOT_AVAILABLE = 'This gig is no longer available';
 /** Which helper the requester's gig page last showed, for apps that don't say so when they confirm. */
@@ -1907,7 +1907,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     payout: { id: string; amount: number },
     canceled: boolean,
   ): Promise<void> {
-    const title = canceled ? 'Payout canceled' : 'Payout returned';
+    const title = canceled ? 'Payout cancelled' : 'Payout returned';
     const news = await this.dataSource.transaction(async (manager) => {
       // The same event can reach two servers at once
       await manager.query(`SELECT pg_advisory_xact_lock(hashtext('payout-returned'), hashtext($1))`, [payout.id]);
@@ -1918,14 +1918,14 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       const amount = `$${(payout.amount / 100).toFixed(2)}`;
       const next = paydayAfter(new Date().toISOString().slice(0, 7));
       const message = canceled
-        ? `Your payout of ${amount} was canceled before it reached your bank. The money is safe in your Stripe balance; we pay it out again on ${next}.`
+        ? `Your payout of ${amount} was cancelled before it reached your bank. The money is safe in your Stripe balance; we pay it out again on ${next}.`
         : `Your bank returned your payout of ${amount}. The money is safe in your Stripe balance. ` +
           `Open Wallet and check your bank details; we pay it out again on ${next}.`;
       let mail: number | null = null;
       if (helper.deletedAt) {
         await this.tellTeam(
-          `A deleted helper's payout was ${canceled ? 'canceled' : 'returned'}`,
-          `${canceled ? `A payout of ${amount} was canceled for` : `The bank returned a payout of ${amount} to`} a helper who has deleted their account. The money is in their Stripe balance and is paid out again on ${next}${canceled ? '' : ', which fails again if the bank account is closed'}.\n\nStripe account: ${stripeAccountId}\nPayout: ${payout.id}`,
+          `A deleted helper's payout was ${canceled ? 'cancelled' : 'returned'}`,
+          `${canceled ? `A payout of ${amount} was cancelled for` : `The bank returned a payout of ${amount} to`} a helper who has deleted their account. The money is in their Stripe balance and is paid out again on ${next}${canceled ? '' : ', which fails again if the bank account is closed'}.\n\nStripe account: ${stripeAccountId}\nPayout: ${payout.id}`,
         );
       } else {
         mail = await this.holdPayoutMail(manager, helper, message, canceled ? PAYOUT_CANCELED : PAYOUT_RETURNED);

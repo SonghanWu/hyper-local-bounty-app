@@ -95,21 +95,6 @@ services. It also fails if the backend logged an error that no screen showed.
 | `kept-on-the-phone` | What stays in storage and the Keychain: left by an older version, cut off, missing, restored onto a new phone, unreadable at startup, a full disk, the app killed midway, a login that expired weeks ago |
 | `login-unreadable` | Android: a saved login that can never be decrypted does not stop signing in. |
 | `quiet-messages` | Messages nothing else reads: alerts switched on with location off (Android), no signal when sending a code or a report. |
-
-`support/phone.tsx` only does what a person can: tapping something hidden,
-disabled or behind a dialog fails. When a step fails, it prints what was on screen.
-
-`phoneFor(name, network, 'android')` gives an Android phone: React Native's real
-`Alert` (at most three buttons) and `BackHandler` run, `back()` and dialogs that
-can't be dismissed behave as there, a new alert takes the place of the one that
-is up, and a modal's `onDismiss` never fires.
-
-## What these can't catch
-
-Stand-ins replace the native parts (`support/device.tsx`): Stripe's sheet, the
-map, GPS, push, and iOS's own animations. The rule that a modal gets stuck when
-the payment sheet opens too early is copied from a real iPhone, but layout,
-touch areas and native crashes still need a look on a device.
 | `walked-away` | A button tapped, then on to something else before the server answers: no pop-up about the wrong gig, no payment sheet over other work, nothing typed is lost |
 | `anything-goes` | Seeded random walks on three phones (one Android, one account on two) where the signal, the server, the app, storage, the Keychain, location, the card and the login go wrong between taps, load balancer pages appear, killed apps come back as a fresh copy, the map is used, alerts are switched and tabs opened mid-action; then everything is repaired and phones, server and money are compared (`SEEDS`, `STEPS`) |
 | `anything-goes-found` | What `anything-goes` turned up, each as a short fixed story |
@@ -177,3 +162,41 @@ touch areas and native crashes still need a look on a device.
 | `refused-once` | Accepting, cancelling, confirming, blocking, saving, deleting the account, … each refused once with a 429, a 500 or no answer at all: told in plain words, as it was before, and done by the same button the next time |
 | `said-in-full` | The gig page in fifteen states, whole sentences for both people; empty pages, a half-filled password change and a message too long to send |
 | `small-things` | Found by planting bugs that no test noticed: an unsent message back in its field, the first position with a slow GPS, a name as it was saved, whose news a refund is, a refusal said again by ear |
+| `about-where` | People who have not taken a gig see about where it is; the requester and the helper see the exact place, each from the moment they may |
+| `account-days` | Seeded random days of two accounts on three phones: sign up, log in and out, forgotten and changed passwords, new names, deleted accounts, lost answers |
+| `against-the-clock` | The 48 and 72 hours running out while questions are open, requests crossing each other, a problem reported in the last minute |
+| `alert-days` | Seeded random days of the alert switch, permissions, walking and no signal: afterwards the server knows where they are only while they want alerts |
+| `android-alerts` | Android has room for one dialog: questions, news and refused words take turns and none gets lost |
+| `brand-new` | The first minutes: a mistyped or taken email, starting again, nothing near yet |
+| `codes-by-mail` | A forgotten password and the mailed code with somebody else guessing, a second phone, the app closed to read the mail |
+| `distance-alerts` | "You are far from this gig": when it is due, when it is not, and how often |
+| `earnings-and-bank-news` | Money over months, and the bank's news while both people are looking |
+| `fair-use` | No helper for 30 days, five gigs at a time, three paid gigs cancelled in a day: what each limit says and when it is over |
+| `late-taps` | Old notifications tapped after a block, a deleted account, a settled problem, or over an open question |
+| `map-and-my-gigs` | Map, list and My gigs over a long stretch show the same gigs |
+| `off-the-beaten-path` | Empty and failed lists, empty forms, a gig that no longer exists |
+| `out-of-turn` | Answers and failures that arrive late do not bring back an older state |
+| `people-moving` | A day's walk, a tunnel, a wandering GPS, the sharing switch, and who is told about a new gig |
+| `price-and-card` | A price typed wrong, one unpaid gig on two phones, a card or bank in the way, Stripe answering much later |
+| `profile-over-weeks` | A new name in the middle of a gig, settings on two phones, blocking again and again, leaving with gigs open |
+| `said-which` | News and failures that arrive over another page say which gig or person they are about |
+| `settings-in-real-life` | Typing on during a slow save, a first load that fails, and whether the alert distance decides who hears of a gig |
+| `several-chats` | Several conversations at once: messages, drafts and notifications belong to their own chat |
+| `switch-in-a-hurry` | "Share my location" tapped while it is still being switched on: off means off |
+| `wallet-in-full` | Every line of the Wallet for everything that can happen to a payment; it adds up with the gig page |
+| `wallet-order` | The newest entry of the Wallet is on top |
+
+`support/phone.tsx` only does what a person can: tapping something hidden,
+disabled or behind a dialog fails. When a step fails, it prints what was on screen.
+
+`phoneFor(name, network, 'android')` gives an Android phone: React Native's real
+`Alert` (at most three buttons) and `BackHandler` run, `back()` and dialogs that
+can't be dismissed behave as there, a new alert takes the place of the one that
+is up, and a modal's `onDismiss` never fires.
+
+## What these can't catch
+
+Stand-ins replace the native parts (`support/device.tsx`): Stripe's sheet, the
+map, GPS, push, and iOS's own animations. The rule that a modal gets stuck when
+the payment sheet opens too early is copied from a real iPhone, but layout,
+touch areas and native crashes still need a look on a device.
