@@ -121,6 +121,8 @@ interface Gig {
   helper: Person | null;
   status: 'PENDING' | 'ACCEPTED' | 'CANCELLED';
   exact: Point;
+  /** Its helper took it more than ten minutes ago: told again when they leave. */
+  longAgo?: boolean;
 }
 
 async function history(seed: number, log: string[], people: Person[], gigs: Gig[]) {
@@ -266,14 +268,21 @@ async function history(seed: number, log: string[], people: Person[], gigs: Gig[
         // Real gigs can only be taken by someone who can be paid
         await h.db.getRepository(User).update(p.user.id, { stripeAccountId: `acct_${p.user.id}`, stripePayoutsEnabled: true });
         await h.orders.acceptOrder(g.id, p.user.id);
-        Object.assign(g, { status: 'ACCEPTED', helper: p });
+        const longAgo = people.indexOf(p) % 2 === gigs.indexOf(g) % 2;
+        if (longAgo) await h.set(g.id, { acceptedAt: new Date(Date.now() - 11 * 60_000) });
+        Object.assign(g, { status: 'ACCEPTED', helper: p, longAgo });
       }
     } else if (what === 'drop' && taken.length) {
       const g = pick(taken);
       dropped = g.helper!;
       await h.orders.cancelOrder(g.id, dropped.user.id);
-      Object.assign(g, { status: 'PENDING', helper: null });
-      news = g;
+      if (g.poster.gone) {
+        // A suspended account's gig doesn't open again
+        g.status = 'CANCELLED';
+      } else {
+        Object.assign(g, { status: 'PENDING', helper: null });
+        if (g.longAgo) news = g;
+      }
     } else if (what === 'expire' && taken.length) {
       const g = pick(taken);
       await h.orders.cancelOrder(g.id, g.poster.user.id);

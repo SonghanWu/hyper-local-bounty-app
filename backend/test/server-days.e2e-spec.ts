@@ -17,6 +17,7 @@ import { io } from 'socket.io-client';
 import { MailService } from '../src/mail/mail.service';
 import { NotificationsService } from '../src/notifications/notifications.service';
 import { publicSpot } from '../src/orders/public-spot';
+import { LIMITS, UNTAKEN_DAYS } from '../src/orders/fair-use';
 import { Harness, stripeError } from './harness';
 import { secondServer } from './two-servers';
 
@@ -88,6 +89,10 @@ interface Gig {
   /** Stripe moved money although nobody here heard the answer. */
   ghostPaid: boolean;
   doneAfterAll?: boolean;
+  paidSince?: number;
+  openSince?: number;
+  /** When the requester had it cancelled after paying. */
+  paidCancel?: number;
   /** When the newest news of a refund, and of a failed one, happened at Stripe. */
   refundedNews?: number;
   failedNews?: number;
@@ -143,6 +148,17 @@ function payHelper(x: Gig, refundedAtStripe = false) {
 }
 const openRequest = (x: Gig) => x.status === 'ACCEPTED' && x.asked !== null && x.declined === null;
 
+/** One that the requester wanted cancelled, which counts for who may post again. */
+function refundAsked(m: Model, x: Gig) {
+  const ok = refund(x);
+  if (ok && x.pay === 'REFUNDED') x.paidCancel = m.hour;
+  return ok;
+}
+const mayPost = (m: Model, p: string) =>
+  m.gigs.filter((x) => x.req === p && x.paidCancel !== undefined && m.hour - x.paidCancel < 24).length < LIMITS.paidCancels;
+const toDo = (m: Model, p: string) =>
+  m.gigs.filter((x) => x.helper === p && x.status === 'ACCEPTED' && x.done === null && x.declined === null).length;
+
 /** The rules for one person's tap: false = refused, and nothing changed. */
 const TAPS: Record<string, (m: Model, x: Gig, p: string, arg: string) => boolean> = {
   accept(m, x, p) {
@@ -150,6 +166,7 @@ const TAPS: Record<string, (m: Model, x: Gig, p: string, arg: string) => boolean
     const who = m.people[p];
     if (x.status !== 'PENDING' || x.req === p || x.pay !== 'PAID' || blocked(m, x.req, p)) return false;
     if (!(who.stored || (who.account && who.enabled))) return false;
+    if (toDo(m, p) >= LIMITS.gigsToDo) return false;
     Object.assign(x, { status: 'ACCEPTED', helper: p, done: null, asked: null, declined: null, disputed: null });
     // The same one again, with nobody in between, still reads what the two said
     if (!x.past?.length || x.past.some((id) => id !== p)) x.epoch += 1;
@@ -168,18 +185,19 @@ const TAPS: Record<string, (m: Model, x: Gig, p: string, arg: string) => boolean
       x.asked = m.hour;
       return true;
     }
-    if (isReq || x.asked !== null || x.disputed !== null) return refund(x);
+    if (isReq || x.asked !== null) return refundAsked(m, x);
+    if (x.disputed !== null) return refund(x);
     if (x.held) {
       x.status = 'CANCELLED';
       return true;
     }
     if (x.status !== 'ACCEPTED' || x.ghostPaid) return refund(x);
     (x.past ??= []).push(x.helper!);
-    Object.assign(x, { status: 'PENDING', helper: null, asked: null, declined: null, done: null });
+    Object.assign(x, { status: 'PENDING', openSince: m.hour, helper: null, asked: null, declined: null, done: null });
     return true;
   },
-  approve(_m, x, p) {
-    return x.helper === p && openRequest(x) && refund(x);
+  approve(m, x, p) {
+    return x.helper === p && openRequest(x) && refundAsked(m, x);
   },
   decline(m, x, p) {
     // The 48 hours stand still while the bank decides
@@ -202,13 +220,14 @@ const TAPS: Record<string, (m: Model, x: Gig, p: string, arg: string) => boolean
     x.title = title;
     return true;
   },
-  pay(_m, x, p) {
+  pay(m, x, p) {
     if (x.req !== p || x.pay !== 'REQUIRES_PAYMENT') return false;
     // Already charged, only the news is missing: the server catches up and says so
     if (x.intent && x.charged) {
       x.pay = 'PAID';
       return false;
     }
+    if (!mayPost(m, p)) return false;
     x.intent = true;
     return true;
   },
@@ -289,7 +308,13 @@ function hear(m: Model, n: News): boolean {
 /** What the timers do, to every gig that is due. */
 const SWEEPS = {
   cancels(m: Model) {
-    for (const x of m.gigs) if (openRequest(x) && !x.held && over(m, x.asked, 48)) refund(x);
+    for (const x of m.gigs) if (openRequest(x) && !x.held && over(m, x.asked, 48)) refundAsked(m, x);
+  },
+  untaken(m: Model) {
+    for (const x of m.gigs) {
+      const since = x.openSince ?? x.paidSince;
+      if (x.status === 'PENDING' && x.pay === 'PAID' && !x.held && since !== undefined && over(m, since, UNTAKEN_DAYS * 24)) refund(x);
+    }
   },
   autopay(m: Model, refunded: Set<number>) {
     for (const x of m.gigs) {
@@ -608,7 +633,7 @@ class World {
             }
             return r;
           },
-          model: (m) => !gone(m),
+          model: (m) => !gone(m) && mayPost(m, who),
           after: async (ok) => {
             if (!ok || !step.paid) return;
             const sheet = await this.call(s, 'POST', `/payments/orders/${id}/payment-sheet`, who, {});
@@ -796,7 +821,7 @@ class World {
         return {
           label: `${step.hours}h pass`,
           run: async () => {
-            const columns = ['acceptedAt', 'doneAt', 'disputedAt', 'cancelRequestedAt', 'cancelDeclinedAt', 'aiClaimedAt', 'aiReviewedAt'];
+            const columns = ['acceptedAt', 'doneAt', 'disputedAt', 'cancelRequestedAt', 'cancelDeclinedAt', 'aiClaimedAt', 'aiReviewedAt', 'paidAt', 'reopenedAt', 'paidCancelAt'];
             await a.db.query(
               `UPDATE orders SET ${columns.map((c) => `"${c}" = "${c}" - make_interval(hours => $1)`).join(', ')}`,
               [step.hours],
@@ -819,6 +844,7 @@ class World {
             if (kind === 'cancels') await o().expireCancelRequests();
             if (kind === 'autopay') await o().payUnansweredOrders();
             if (kind === 'judge') await o().settleDisputes();
+            if (kind === 'untaken') await o().refundUntakenGigs();
             if (kind === 'mails') await o().retryTeamMails();
           },
         };
@@ -1057,6 +1083,11 @@ class World {
     return status;
   }
 
+  /** Time only passes between steps, so this is as exact as the hours are. */
+  private noteHours() {
+    for (const x of this.model.gigs) if (x.pay === 'PAID') x.paidSince ??= this.model.hour;
+  }
+
   /** Two at the same instant: it must look like one after the other. */
   async both(x: Unit, y: Unit) {
     this.ghosts();
@@ -1115,6 +1146,7 @@ class World {
   }
 
   async apply(step: Step) {
+    this.noteHours();
     if (step.do === 'both') {
       const x = this.prepare(step.x);
       const y = this.prepare(step.y);
@@ -1285,6 +1317,11 @@ function choose(w: World, r: ReturnType<typeof random>, gigs: { n: number }, dep
     do: 'post', g: gigs.n++, p: somebody(), s, reward: r.next() < 0.3 ? (1000 + r.int(19000)) / 100 : 10 + r.int(90),
     lat: lat(), lng: lng(), paid: r.next() < 0.9, now: r.next() < 0.75,
   }));
+  // Paid, cancelled, and right away another one
+  for (const x of w.model.gigs) {
+    if (x.paidCancel === undefined || w.model.hour - x.paidCancel > 24 || seatOf(x.req) < 0) continue;
+    add(2, () => ({ do: 'post', g: gigs.n++, p: seatOf(x.req), s, reward: 10 + r.int(90), lat: lat(), lng: lng(), paid: true, now: true }));
+  }
 
   for (const x of w.model.gigs) {
     const live = x.status === 'PENDING' || x.status === 'ACCEPTED';
@@ -1336,8 +1373,8 @@ function choose(w: World, r: ReturnType<typeof random>, gigs: { n: number }, dep
 
   if (w.news.length) add(12, () => ({ do: 'news', i: r.int(1000), s }));
   if (w.delivered.length) add(1.5, () => ({ do: 'news', i: r.int(1000), s, again: true }));
-  add(4, () => ({ do: 'time', hours: r.of([1, 23, 25, 47, 49, 71, 73, 192]) }));
-  add(4, () => ({ do: 'sweep', kind: r.of(['cancels', 'autopay', 'judge', 'mails']), s }));
+  add(4, () => ({ do: 'time', hours: r.of([1, 23, 25, 47, 49, 71, 73, 192, 360]) }));
+  add(4, () => ({ do: 'sweep', kind: r.of(['cancels', 'autopay', 'judge', 'untaken', 'mails']), s }));
   add(0.8, () => ({ do: 'payday', month: month++, s, day: r.of([1, 1, 2]) }));
   add(0.8, () => ({ do: 'block', p: somebody(), q: somebody(), s }));
   add(0.6, () => ({ do: 'unblock', p: somebody(), q: somebody(), s }));
@@ -1401,7 +1438,7 @@ async function settle(w: World) {
     }
   };
   const sweeps = async () => {
-    for (const kind of ['cancels', 'autopay', 'judge', 'mails']) await w.apply({ do: 'sweep', kind, s: month % 2 });
+    for (const kind of ['cancels', 'autopay', 'judge', 'untaken', 'mails']) await w.apply({ do: 'sweep', kind, s: month % 2 });
   };
   for (let round = 0; round < 3; round++) {
     for (const x of w.model.gigs) {
@@ -1435,6 +1472,10 @@ async function books(w: World) {
   const team = (x: Gig) => mails.filter((m) => m.to === 'team@example.com' && m.text.includes(x.id));
   const rows = await a.db.query('SELECT id, "unsentTeamMail" FROM orders WHERE "unsentTeamMail" IS NOT NULL');
   if (rows.length) throw new Error(`team mail never sent: ${rows[0].unsentTeamMail}`);
+  const [odd] = await a.db.query(`SELECT id, status FROM orders WHERE (status = 'CANCELLED') <> ("cancelledAt" IS NOT NULL) AND id = ANY($1)`, [
+    w.model.gigs.map((x) => x.id),
+  ]);
+  if (odd) throw new Error(`when it was cancelled does not fit ${odd.status}: ${odd.id}`);
   for (const x of w.model.gigs) {
     const lost = w.disputesOf(x.id).some((d) => d.status === 'lost');
     const failed = stripe.refunds.some((f: any) => f.paymentIntentId === w.pi(x) && f.failed);
@@ -1495,6 +1536,8 @@ async function days(seed: number, count: number, given?: Step[]) {
   mails.length = 0;
   mailDown = false;
   const r = random(seed);
+  // So few that these short days run into them
+  Object.assign(LIMITS, { gigsToDo: 1 + (seed % 3), paidCancels: 1 + (seed % 2) });
   const w = new World(`${seed}x${Math.floor(Math.random() * 1e9)}`);
   current = w;
   const steps: Step[] = [];

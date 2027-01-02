@@ -55,6 +55,9 @@ interface OrderDetail {
   doneAt?: string | null;
   disputedAt?: string | null;
   /** When these happened at first, if the time to answer started again after a bank review */
+  cancelledAt?: string | null;
+  /** When an open gig is refunded by itself. Only its requester gets this. */
+  openUntil?: string | null;
   happenedAt?: Partial<Record<'doneAt' | 'cancelRequestedAt' | 'disputedAt' | 'cancelDeclinedAt', string>> | null;
   /** PinGig took it down */
   removedAt?: string | null;
@@ -573,6 +576,14 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       body: 'Helpers can see your gig as soon as it is confirmed. You don\'t need to pay again.',
     });
   }
+  if (order.status === 'PENDING' && order.openUntil) {
+    notices.push({
+      title: 'Open to helpers nearby',
+      body: serverNow() < new Date(order.openUntil).getTime()
+        ? `If nobody takes it by ${formatTimestamp(order.openUntil)}, it is cancelled and you get a full refund.`
+        : 'Nobody took it within 30 days, so it is being cancelled and you get a full refund.',
+    });
+  }
   if (disputed) {
     notices.push({
       title: 'Problem reported',
@@ -722,6 +733,7 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
     { label: 'Marked as done', at: order.happenedAt?.doneAt ?? order.doneAt },
     { label: 'Reported a problem', at: order.happenedAt?.disputedAt ?? order.disputedAt },
     { label: paidBySilence ? 'Completed automatically' : 'Completed', at: order.completedAt },
+    { label: 'Cancelled', at: order.status === 'CANCELLED' ? order.cancelledAt : null },
   ]
     .filter((step) => !!step.at)
     .sort((a, b) => new Date(a.at!).getTime() - new Date(b.at!).getTime());

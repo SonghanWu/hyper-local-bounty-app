@@ -82,9 +82,10 @@ function walk(phone: Phone, where: string, { clockIsRight = true } = {}) {
       if (decimals && decimals.length !== 3) problems.add(`${where}: ${amount} in "${text}"`);
     }
     for (const [when] of text.matchAll(DATE)) {
+      const longest = text.startsWith('If nobody takes it by') ? 30 * 24 : 72;
       const at = Date.parse(when.replace(' at ', ', ').replace(/\u202f/g, ' '));
       if (Number.isNaN(at)) problems.add(`${where}: can't read the date "${when}"`);
-      else if (clockIsRight && text.includes(`by ${when}`) && at < Date.now() + 73 * 3_600_000) continue; // a deadline
+      else if (clockIsRight && text.includes(`by ${when}`) && at < Date.now() + (longest + 1) * 3_600_000) continue; // a deadline
       else if (clockIsRight && at > Date.now() + 60_000) problems.add(`${where}: ${when} has not happened yet`);
     }
   }

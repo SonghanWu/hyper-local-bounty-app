@@ -771,7 +771,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       const earlierHelpers = await this.findEarlierHelpers(order);
       if (order.helperId) await this.noteShownHelper(order.id, order.helperId);
       // lastHelper is for apps from before earlierHelpers
-      return Object.assign(order, { earlierHelpers, ...(!order.helperId && { lastHelper: earlierHelpers[0] ?? null }) });
+      return Object.assign(order, { earlierHelpers, openUntil: await this.openUntil(order), ...(!order.helperId && { lastHelper: earlierHelpers[0] ?? null }) });
     }
     if (order.helperId === viewerId) return order;
 
@@ -793,6 +793,17 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
       stripeChargeId: undefined,
       stripeTransferId: undefined,
     });
+  }
+
+  /** When refundUntakenGigs gives the money of this gig back, if nobody takes it. */
+  private async openUntil(order: Order): Promise<Date | null> {
+    if (order.status !== OrderStatus.PENDING || order.paymentStatus !== OrderPaymentStatus.PAID) return null;
+    if (order.isDemo || order.chargebackAt) return null;
+    const { paidAt, reopenedAt } = await this.ordersRepository.findOne({
+      select: ['id', 'paidAt', 'reopenedAt'],
+      where: { id: order.id },
+    });
+    return new Date((reopenedAt ?? paidAt ?? order.createdAt).getTime() + UNTAKEN_DAYS * 24 * 60 * 60 * 1000);
   }
 
   private async noteShownHelper(orderId: string, helperId: string): Promise<void> {
@@ -1439,6 +1450,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           return;
         }
         order.status = OrderStatus.CANCELLED;
+        order.cancelledAt = new Date();
         tell(order.requesterId, 'CANCELLED', message);
         tell(order.helperId, 'CANCELLED', toHelper);
       };
@@ -1504,6 +1516,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           order.aiRuling = null;
           if (order.status === OrderStatus.PENDING) {
             order.status = OrderStatus.CANCELLED;
+            order.cancelledAt = new Date();
             tell(
               order.requesterId,
               'CANCELLED',
@@ -2171,6 +2184,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
 
       if (wasCancelled) {
         order.status = OrderStatus.PENDING;
+        order.cancelledAt = null;
         if (order.helperId) order.pastHelperIds = [...new Set([...order.pastHelperIds, order.helperId])];
         order.helperId = null;
         order.acceptedAt = null;
@@ -2318,6 +2332,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
         // The money is frozen, so nobody else may start on it. The bank's
         // decision settles the payment (handlePaymentIssue).
         order.status = OrderStatus.CANCELLED;
+        order.cancelledAt = new Date();
         await manager.save(Order, order);
         notify = {
           to: order.requesterId,
@@ -2739,6 +2754,7 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
     // Also if Stripe had the payment before we heard of it
     if (byRequester && order.paymentStatus === OrderPaymentStatus.REFUNDED) order.paidCancelAt = new Date();
     order.status = OrderStatus.CANCELLED;
+    order.cancelledAt = new Date();
     order.escrowedAmount = 0;
     await manager.save(Order, order);
 
