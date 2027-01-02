@@ -307,13 +307,19 @@ class NotificationService {
   private waitToRegister(ms: number) {
     this.stopWaiting();
     this.registerAgain = setTimeout(this.registerNow, ms);
-    websocketService.on('connect', this.registerNow);
+    websocketService.on('connect', this.signalIsBack);
   }
 
   private stopWaiting() {
     clearTimeout(this.registerAgain);
-    websocketService.off('connect', this.registerNow);
+    websocketService.off('connect', this.signalIsBack);
   }
+
+  private readonly signalIsBack = () => {
+    // What failed without it says little about the next time
+    this.failures = 0;
+    this.registerNow();
+  };
 
   private readonly registerNow = () => {
     this.stopWaiting();
