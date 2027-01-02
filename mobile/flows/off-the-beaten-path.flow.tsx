@@ -131,7 +131,7 @@ test('Stripe is slow to tell us: "being confirmed", and the gig appears by itsel
   const said = await ann.answer('Gig posted');
   expect(said.message).toMatch(/being confirmed/);
   await openMyGig(ann, 'Paint the fence');
-  expect(database('SELECT "paymentStatus" FROM orders WHERE title = $1', ['Paint the fence'])[0].paymentStatus).toBe('REQUIRES_PAYMENT');
+  expect((await ann.myGigs())[0].paymentStatus).toBe('REQUIRES_PAYMENT');
   // No second payment is asked for meanwhile
   expect(ann.hasButton(/^Pay \$/)).toBe(false);
   ann.device.onPaid = charge;

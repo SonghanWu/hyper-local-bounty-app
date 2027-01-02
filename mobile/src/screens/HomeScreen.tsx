@@ -24,7 +24,7 @@ import GigFormSheet, { GigDraft } from '../components/GigFormSheet';
 import { StreetScene } from '../components/loading/LoadingScene';
 import { Button, Choices, GigRow, Message, useAnnounce, useLargeText } from '../components/ui';
 import { colors, fonts, type } from '../theme';
-import { isAnswerLost, isLoginExpired, showError, inWords } from '../utils/showError';
+import { isAnswerLost, isLoginExpired, mayPass, showError, inWords } from '../utils/showError';
 import { useReload } from '../utils/useReload';
 import { uuid } from '../utils/uuid';
 
@@ -220,30 +220,33 @@ export default function HomeScreen({ navigation }: Props) {
   const shown = useRef<{ search: number; radius: number | null; from?: UserLocation; any?: boolean }>({ search: 0, radius: null });
   /** The last refresh failed, so the list shown is from before. */
   const [stale, setStale] = useState(false);
-  const loadGigs = useCallback(async (location: UserLocation, radius: number, quietly = false) => {
+  /** False: it failed for now. */
+  const loadGigs = useCallback(async (location: UserLocation, radius: number, quietly = false): Promise<boolean> => {
     const search = ++latestSearch.current;
     try {
       const response = await api.get('/orders/nearby', {
         params: { latitude: location.latitude, longitude: location.longitude, radius },
       });
       // Of use although a newer search is under way, which may fail
-      if (search < shown.current.search || radius !== chosenRadius.current) return;
+      if (search < shown.current.search || radius !== chosenRadius.current) return true;
       shown.current = { search, radius, from: location, any: response.data.orders.length > 0 };
       setStale(false);
       setGigs(response.data.orders);
       setGigsRadius(radius);
       setLoadError(null);
+      return true;
     } catch (error: any) {
-      if (search !== latestSearch.current) return;
+      if (search !== latestSearch.current) return true;
       // The list they are looking at is still of use, if they know that it is old
       const { from, any } = shown.current;
       if (shown.current.radius === radius && (quietly || (any && from && distanceBetween(from, location) < SAME_PLACE_METERS))) {
         if (any) setStale(true);
-        return;
+        return !mayPass(error);
       }
       setStale(false);
       shown.current.radius = null;
       setLoadError(inWords(error));
+      return !mayPass(error);
     }
   }, []);
 
@@ -264,7 +267,7 @@ export default function HomeScreen({ navigation }: Props) {
   // Search again whenever this tab opens, the location is found, the distance changes or the connection returns
   useReload(
     useCallback(async (quietly?: boolean) => {
-      if (searchFrom) await loadGigs(searchFrom, searchRadius, quietly);
+      return !searchFrom || loadGigs(searchFrom, searchRadius, quietly);
     }, [searchFrom, searchRadius, loadGigs]),
   );
 

@@ -387,6 +387,28 @@ test('watching the Wallet while the requester confirms: the money appears', asyn
   await ben.sees('Earned: Stack the wood');
 });
 
+test.each([
+  ['Wallet', 'No payments yet', 'Earned: Stack the wood'],
+  ['My gigs', 'Stack the wood', /^Completed$/],
+])('watching %s, and the one question after the news is met by a server in trouble: it asks again by itself', async (tab, before, after) => {
+  const server = await ServerTrouble.start();
+  try {
+    const { ann, ben, id } = await atWork('Stack the wood', { ben: server });
+    await ben.call('post', `/orders/${id}/mark-done`);
+    await ben.tap(tab);
+    if (tab === 'My gigs') await ben.tap(/^Helping/);
+    await ben.sees(before);
+    server.on(/my-orders/, { status: 502 });
+
+    await ann.call('post', `/orders/${id}/complete`);
+
+    await ben.sees(after);
+    expect(server.hits).toBe(1);
+  } finally {
+    server.stop();
+  }
+});
+
 test('on Nearby, the distance is changed in a dead spot: the list comes back with the signal', async () => {
   const his = await network();
   const { ben } = await annAndBen('Sweep the path', { ben: his });

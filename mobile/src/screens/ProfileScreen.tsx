@@ -23,7 +23,7 @@ import { formatDistance } from '../utils/format';
 import { StampRow } from '../components/Stamps';
 import { Button, Choices, Field, Loading, Message } from '../components/ui';
 import { colors, type } from '../theme';
-import { isAnswerLost, showError, inWords, isLoginExpired } from '../utils/showError';
+import { isAnswerLost, mayPass, showError, inWords, isLoginExpired } from '../utils/showError';
 import { useReload } from '../utils/useReload';
 
 const RADII = [500, 1000, 2000, 5000];
@@ -94,8 +94,10 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
     ]);
   };
 
+  /** False: it failed for now. */
   const loadUserProfile = async (quietly = false) => {
     const request = ++profileAsked.current;
+    let isDone = true;
     try {
       const response = await api.get('/users/me');
       if (response.data.success && request >= profileShown.current) {
@@ -119,9 +121,11 @@ export default function ProfileScreen({ navigation }: { navigation: TabNavigatio
       console.error('Failed to load profile:', error);
       if (!isLoaded.current) setFailed(inWords(error));
       if (!isLoaded.current && !quietly) showError("Couldn't load your profile", error);
+      isDone = !mayPass(error);
     }
     // Until the newest answer is here there is nothing to fill the form with
     if (request === profileAsked.current) setIsLoading(false);
+    return isDone;
   };
 
   const handleSave = async () => {
