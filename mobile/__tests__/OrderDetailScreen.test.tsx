@@ -109,9 +109,10 @@ it('a gig whose 30 days are over is not promised to end in the past', async () =
 });
 
 it('a cancelled gig says when that was', async () => {
-  await open('ben', { status: 'CANCELLED', paymentStatus: 'REFUNDED', cancelledAt: NOW });
-  expect(screen.getByText('Cancelled', { includeHiddenElements: true })).toBeTruthy();
-  expect(screen.getAllByText(formatTimestamp(NOW)).length).toBeGreaterThan(0);
+  await open('ben', { status: 'CANCELLED', paymentStatus: 'REFUNDED', cancelledAt: '2027-01-11T12:00:00Z' });
+  expect(screen.getByText(formatTimestamp('2027-01-11T12:00:00Z'))).toBeTruthy();
+  // The badge on top, and the last line of what happened
+  expect(screen.getAllByText('Cancelled')).toHaveLength(2);
 });
 
 it("doesn't call a gig refunded when the bank returned only a part", async () => {
