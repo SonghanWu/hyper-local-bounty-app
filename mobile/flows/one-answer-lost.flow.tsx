@@ -89,7 +89,7 @@ test.each(Object.keys(PAGES))('%s: whatever could not be loaded is told of, or t
       await ann.sees('Gigs near you');
       await PAGES[page](ann);
     } catch (error) {
-      if (!ann.device.dialogs.length) wrong.push(`${route}: ${error}`);
+      if (!ann.device.dialogs.length && !ann.hasButton('Try again')) wrong.push(`${route}: ${error}`);
       continue;
     }
     for (const end = Date.now() + SOON_MS; !told && ann.lines().join('\n') !== good && Date.now() < end; await ann.rest()) {

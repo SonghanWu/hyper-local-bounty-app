@@ -42,6 +42,9 @@ const PICTURES: Record<string, [earned: ImageSourcePropType, locked: ImageSource
   'local-legend': [require('../../assets/stamps/local-legend.png'), require('../../assets/stamps/local-legend-locked.png')],
 };
 
+/** How long a gig's page waits before it asks again. */
+const RETRY_MS = 5000;
+
 /** Nothing depends on stamps, so without an answer there simply are none to see. Null: it failed for now. */
 async function loadStamps(): Promise<Stamp[] | null> {
   try {
@@ -145,9 +148,13 @@ export function NewStamps({ orderId }: { orderId: string }) {
 
   useEffect(() => {
     let onScreen = true;
+    let again: ReturnType<typeof setTimeout> | undefined;
     setStamps([]);
-    loadStamps().then(async (all) => {
-      const earned = (all ?? []).filter((stamp) => stamp.orderId === orderId);
+    const look = async () => {
+      const all = await loadStamps();
+      if (!onScreen) return;
+      if (!all) return void (again = setTimeout(look, RETRY_MS));
+      const earned = all.filter((stamp) => stamp.orderId === orderId);
       if (!earned.length) return;
       const still = await AccessibilityInfo.isReduceMotionEnabled().catch(() => true);
       if (!onScreen) return;
@@ -155,9 +162,11 @@ export function NewStamps({ orderId }: { orderId: string }) {
       if (still) return;
       press.setValue(1.8);
       Animated.spring(press, { toValue: 1, friction: 5, tension: 120, useNativeDriver: true }).start();
-    });
+    };
+    look();
     return () => {
       onScreen = false;
+      clearTimeout(again);
       press.stopAnimation();
     };
   }, [orderId, press]);
