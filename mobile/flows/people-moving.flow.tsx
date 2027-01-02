@@ -301,6 +301,7 @@ const pushesTo = (token: string, orderId?: string): Push[] =>
   fs
     .readFileSync(process.env.FLOW_BACKEND_LOG!, 'utf8')
     .split('\n')
+    .slice(0, -1) // The last one may be half written
     .filter((line) => line.startsWith('FLOW push '))
     .map((line) => JSON.parse(line.slice('FLOW push '.length)) as Push)
     .filter((push) => push.to === token && push.data.type === 'NEW_ORDER' && (!orderId || push.data.orderId === orderId));

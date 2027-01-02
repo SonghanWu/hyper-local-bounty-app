@@ -82,7 +82,7 @@ test.each(Object.keys(PAGES))('%s: whatever could not be loaded is told of, or t
     server.calm();
     const hits = server.hits;
     const exactly = { test: (each: string) => each === route } as RegExp;
-    server.on(exactly, { status: 502, times: TIMES });
+    server.on(exactly, process.env.LATE ? { delayMs: 4000 } : { status: 502, times: TIMES });
     await ann.openApp();
     let told = false;
     try {
