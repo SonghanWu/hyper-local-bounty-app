@@ -173,3 +173,21 @@ test('the team takes the gig down while the reasons for a report are up: the rep
   await ben.answer('Report sent');
   expect(database('SELECT reason FROM reports WHERE "orderId" = $1', [id])).toEqual([{ reason: 'SCAM' }]);
 });
+
+test('the helper drops out and another takes the gig while nobody reads the phone: the news is read in that order', async () => {
+  const { ann, ben, cat, id } = await posted('Sweep the yard');
+  await ben.call('post', `/orders/${id}/accept`);
+  await openMyGig(ann, 'Sweep the yard');
+  ann.putAway();
+  const news = async (send: () => Promise<unknown>, text: string) => {
+    await send();
+    await ann.until(() => ann.news().some(({ message }) => message?.includes(text)), `the news "${text}"`);
+  };
+  await news(() => ben.call('post', `/orders/${id}/cancel`), 'Other people can take it again');
+  await news(() => cat.call('post', `/orders/${id}/accept`), 'Cat accepted');
+
+  const read: string[] = [];
+  while (ann.device.dialogs.length) read.push((await ann.answer('Gig updated')).message!);
+  expect(read[read.length - 1]).toContain('Cat accepted');
+  expect(ann.buttons()).toContain('Chat with Cat');
+});

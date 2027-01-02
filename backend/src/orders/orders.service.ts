@@ -1768,8 +1768,9 @@ export class OrdersService implements OnApplicationBootstrap, OnModuleDestroy {
           // Stripe can report it more than once, and the team may have tried again with another one
           const isNews = refundId ? await this.noteOnce(manager, `refund failed ${refundId}`) : !order.refundFailedAt;
           if (!isNews) return;
-          // PinGig has that money again, so a later chargeback can be about it
-          if (order.refundedCents && failedCents) order.refundedCents = Math.max(0, order.refundedCents - failedCents);
+          // PinGig has that money again, so a later chargeback can be about it. Stripe is
+          // asked, as news of another refund may have left this one out already
+          if (order.refundedCents && failedCents) order.refundedCents = await this.paymentsService.refundedCents(order);
           if (order.bankReturnedAt) break;
           if (order.refundFailedAt) {
             mail = "Another refund did not reach the requester's card. Arrange another way to return the money.";

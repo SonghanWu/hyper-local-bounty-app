@@ -18,8 +18,8 @@ let open: Item | null = null;
 let waiting: Item[] = [];
 /** Goes up when a login ends: what waits then is not put back. */
 let logins = 0;
-/** iPhone: warnings not yet put away */
-const up = new Set<string>();
+/** iPhone: news not yet put away, with what is to be read after it */
+const up = new Map<string, Item[]>();
 
 function display(item: Item) {
   const [title, message, buttons, options] = item.args;
@@ -103,14 +103,16 @@ export function alertsOneAtATime() {
 
 /**
  * News that a newer one with the same key makes old. An iPhone can't take an
- * alert back, so there `single` keeps a second one from piling on the first.
+ * alert back, and puts a newer one on top, so that the old news would be read
+ * last. There the newer one waits, or with `single` isn't shown at all.
  */
 export function keyedAlert(title: string, message: string, { key, lasting, single }: About & { key: string; single?: boolean }) {
   if (Platform.OS !== 'android' || !show) {
-    if (!single) return Alert.alert(title, message);
-    if (up.has(key)) return;
-    up.add(key);
-    return Alert.alert(title, message, [{ text: 'OK', onPress: () => up.delete(key) }]);
+    const next = up.get(key);
+    if (!next) up.set(key, []);
+    else if (!single) up.set(key, [...next.filter((item) => item.lasting), { args: [title, message], lasting }]);
+    if (!next) alertInTurn(key, title, message);
+    return;
   }
   const item = { args: [title, message] as Args, key, lasting };
   dropAlerts(key);
@@ -118,8 +120,20 @@ export function keyedAlert(title: string, message: string, { key, lasting, singl
   else waiting.push(item);
 }
 
+/** iPhone: once it is put away comes the next one about the same. */
+function alertInTurn(key: string, title: string, message?: string) {
+  const putAway = () => {
+    const [next, ...rest] = up.get(key) ?? [];
+    if (!next) return void up.delete(key);
+    up.set(key, rest);
+    alertInTurn(key, next.args[0], next.args[1]);
+  };
+  Alert.alert(title, message, [{ text: 'OK', onPress: putAway }]);
+}
+
 /** What waits about this is not true any more. */
 export function dropAlerts(key: string) {
+  if (up.has(key)) up.set(key, up.get(key)!.filter((item) => item.lasting));
   waiting = waiting.filter((item) => item.key !== key || item.lasting);
 }
 
@@ -133,7 +147,7 @@ export function dropAllAlerts() {
 }
 
 /** For tests: what is still to come. */
-export const alertsWaiting = () => waiting.map(({ args: [title, message] }) => ({ title, message }));
+export const alertsWaiting = () => [...waiting, ...[...up.values()].flat()].map(({ args: [title, message] }) => ({ title, message }));
 
 /** For tests, where a closed app keeps its memory. */
 export function forgetAlerts() {
