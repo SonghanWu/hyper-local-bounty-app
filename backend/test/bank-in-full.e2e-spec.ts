@@ -266,3 +266,47 @@ it('the bank returns the rest of what the team had begun to refund: nothing is l
   expect(last(ben.email)).toBe('"Carry boxes" was cancelled because the bank returned the payment. If you already did the work, write to team@pin-gig.com.');
   expect(lost()).toContain('Nothing of the reward is left to refund: the rest was refunded before. Decide whether to pay the helper');
 });
+
+describe.each([
+  ['untaken', 'The reward stays frozen until both are decided.', ' The reward stays frozen.'],
+  ['working', 'The reward stays frozen until both are decided.', ' The reward stays frozen.'],
+  ['paid out', "The helper's share stays taken back until both are decided.", " The helper's share stays taken back until the bank decides."],
+  [
+    'paid out, money gone',
+    'The helper was already paid and keeps it, so losing both can cost PinGig the whole payment.',
+    ' The helper was already paid.',
+  ],
+  ['refunded', 'The payment is no longer held.', ' The payment is no longer held. If it was refunded, send the refund as evidence.'],
+] as const)('%s: the team reads where the money is', (state, second, worse) => {
+  const newest = async (order: { id: string }, type: string, object: object) => {
+    await new Promise((r) => setTimeout(r, 200));
+    h.mails.length = 0;
+    expect(await h.webhook(`charge.dispute.${type}`, { ...object })).toBe(200);
+    for (let i = 0; i < 50 && !h.teamMails('').length; i++) await new Promise((r) => setTimeout(r, 100));
+    return h.teamMails('').map(({ text }) => text.split('\n\n')[1]);
+  };
+  const begin = async (status: string) => {
+    const { order } = await gig(state);
+    if (state === 'paid out, money gone') {
+      jest.spyOn(h.stripe, 'reverseTransfer').mockRejectedValue(stripeError('StripeInvalidRequestError', 'Insufficient funds'));
+    }
+    const dispute = { id: `dp_${order.id}`, payment_intent: order.paymentIntentId, amount: 2000, status };
+    await newest(order, 'created', dispute);
+    return { order, dispute };
+  };
+  afterEach(() => void (jest.isMockFunction(h.stripe.reverseTransfer) && (h.stripe.reverseTransfer as jest.Mock).mockRestore()));
+
+  it('when a second chargeback comes', async () => {
+    const { order, dispute } = await begin('needs_response');
+    expect(await newest(order, 'created', { ...dispute, id: `${dispute.id}_2` })).toEqual([
+      `The bank opened another chargeback on the same payment. ${second} Answer this one in the Stripe dashboard too.`,
+    ]);
+  });
+
+  it("when the bank's question becomes a chargeback", async () => {
+    const { order, dispute } = await begin('warning_needs_response');
+    expect(await newest(order, 'funds_withdrawn', { ...dispute, status: 'needs_response' })).toEqual([
+      `The bank's question (inquiry) is now a chargeback: the bank has taken the money. Send evidence in the Stripe dashboard before its deadline, or it is lost automatically.${worse}`,
+    ]);
+  });
+});
