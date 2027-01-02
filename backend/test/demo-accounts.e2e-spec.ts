@@ -137,10 +137,15 @@ it('what is said about the money of a practice gig says that none moves, in the 
   await h.http('POST', `/orders/${off}/cancel`, { as: testerA });
   await h.http('POST', `/orders/${off}/cancel-request/approve`, { as: testerB });
   expect((await h.order(off)).status).toBe('CANCELLED');
+  // Ruled on by PinGig: the push leaves out the reason, and is written apart from the mail
+  const argued = await taken();
+  await h.http('POST', `/orders/${argued}/mark-done`, { as: testerB });
+  await h.http('POST', `/orders/${argued}/dispute`, { as: testerA });
+  await h.orders.resolveDispute(argued, 'refund', 'It was not done.');
   await new Promise((r) => setTimeout(r, 500));
   spies.forEach((spy) => spy.mockRestore());
   const mailed = h.mails.slice(before).filter((m) => m.subject.startsWith('News')).map((m) => m.text);
-  const aboutMoney = (text: string) => /paid|refund|reward/i.test(text.replace(/".*"/g, ''));
+  const aboutMoney = (text: string) => /paid|payment|refund|reward/i.test(text.replace(/".*"/g, ''));
   expect(said.filter(aboutMoney).length).toBeGreaterThanOrEqual(4);
   expect([...said, ...mailed].filter((text) => aboutMoney(text) !== text.includes('practice gig'))).toEqual([]);
 });

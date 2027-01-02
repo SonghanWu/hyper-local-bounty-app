@@ -150,8 +150,9 @@ const speaksOfMoney = ({ payload }: OrderUpdate) => /\b(paid|pays?|payment|refun
 
 /** Said by the app's own questions as well (OrderDetailScreen). */
 function sayIfPractice(order: Order, update: OrderUpdate): OrderUpdate {
-  if (!order.isDemo || !speaksOfMoney(update) || update.payload.message.endsWith(PRACTICE)) return update;
-  const add = (text: string) => `${text}${/[.!?]$/.test(text) ? '' : '.'} ${PRACTICE}`;
+  if (!order.isDemo || !speaksOfMoney(update)) return update;
+  // Two people can share one payload, but not the push
+  const add = (text: string) => (text.endsWith(PRACTICE) ? text : `${text}${/[.!?]$/.test(text) ? '' : '.'} ${PRACTICE}`);
   update.payload.message = add(update.payload.message);
   if (update.push) update.push = add(update.push);
   return update;
