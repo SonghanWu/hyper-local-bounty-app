@@ -182,7 +182,8 @@ const TAPS: Record<string, (m: Model, x: Gig, p: string, arg: string) => boolean
     return x.helper === p && openRequest(x) && refund(x);
   },
   decline(m, x, p) {
-    if (x.helper !== p || !openRequest(x) || over(m, x.asked, 48)) return false;
+    // The 48 hours stand still while the bank decides
+    if (x.helper !== p || !openRequest(x) || (over(m, x.asked, 48) && !x.held)) return false;
     x.declined = m.hour;
     return true;
   },
