@@ -97,3 +97,27 @@ it('a save that fails after the form was taken away keeps what was typed', async
   await act(async () => answer(false));
   expect(interruptedEdits.get('g1')?.title).toBe('New');
 });
+
+it('an edit cut short comes back with the new reward, and keeps nothing of what was not touched', async () => {
+  const props = {
+    heading: 'Edit gig',
+    submitLabel: 'Save changes',
+    busy: false,
+    gigId: 'g2',
+    initial: { title: 'Walk the dog', description: 'Twice', rewardAmount: 15 } as any,
+    onSubmit: async () => true,
+    onClose: () => {},
+  };
+  const first = await render(<GigFormSheet visible {...props} />);
+  await fireEvent.changeText(screen.getByDisplayValue('15'), '30');
+  await first.unmount(); // the login expired
+  expect(interruptedEdits.get('g2')).toEqual({ reward: '30' });
+
+  const second = await render(<GigFormSheet visible {...props} initial={{ ...props.initial, title: 'Walk both dogs' }} />);
+  expect(screen.getByDisplayValue('30')).toBeTruthy();
+  expect(screen.getByDisplayValue('Walk both dogs')).toBeTruthy();
+  await second.unmount();
+  // Paid in the meantime: the reward can't change any more
+  await render(<GigFormSheet visible {...props} rewardLocked />);
+  expect(screen.queryByDisplayValue('30')).toBeNull();
+});
