@@ -695,12 +695,12 @@ export default function OrderDetailScreen({ navigation, route }: Props) {
       body:
         `${
           order.status === 'COMPLETED'
-            ? 'The helper was paid.'
+            ? isHelper ? 'You were paid.' : 'Your helper was paid.'
             : order.refundFailedAt
-              ? 'The requester is owed a refund.'
+              ? `${isRequester ? 'You are' : 'The requester is'} owed a refund.`
               : order.bankReturnedCents != null
-              ? `The requester's bank returned $${(order.bankReturnedCents / 100).toFixed(2)} to them.`
-              : 'The requester was refunded.'
+              ? `${isRequester ? 'Your' : "The requester's"} bank returned $${(order.bankReturnedCents / 100).toFixed(2)} to ${isRequester ? 'you' : 'them'}.`
+              : `${isRequester ? 'You were' : 'The requester was'} refunded.`
         } ` +
         'If PinGig decided this and you disagree, write to team@pin-gig.com within 7 days of the decision.',
     });

@@ -96,8 +96,22 @@ it('says why a gig that PinGig took down is over', async () => {
 
 it("doesn't call a gig refunded when the bank returned only a part", async () => {
   await open('ann', { status: 'CANCELLED', paymentStatus: 'REFUNDED', disputedAt: NOW, bankReturnedCents: 999 });
-  expect(screen.getByText(/bank returned \$9\.99 to them/)).toBeTruthy();
-  expect(screen.queryByText(/The requester was refunded/)).toBeNull();
+  expect(screen.getByText(/^Your bank returned \$9\.99 to you\./)).toBeTruthy();
+  expect(screen.queryByText(/were refunded|was refunded/)).toBeNull();
+});
+
+it.each([
+  ['ann', { status: 'CANCELLED', paymentStatus: 'REFUNDED' }, /^You were refunded\. If PinGig/],
+  ['ben', { status: 'CANCELLED', paymentStatus: 'REFUNDED' }, /^The requester was refunded\. If PinGig/],
+  ['ann', { status: 'CANCELLED', paymentStatus: 'REFUNDED', refundFailedAt: NOW }, /^You are owed a refund\. If PinGig/],
+  ['ben', { status: 'CANCELLED', paymentStatus: 'REFUNDED', refundFailedAt: NOW }, /^The requester is owed a refund\. If PinGig/],
+  ['ben', { status: 'CANCELLED', paymentStatus: 'REFUNDED', bankReturnedCents: 999 }, /^The requester's bank returned \$9\.99 to them\./],
+  ['ann', { status: 'COMPLETED', paymentStatus: 'PAID_OUT', completedAt: NOW }, /^Your helper was paid\. If PinGig/],
+  ['ben', { status: 'COMPLETED', paymentStatus: 'PAID_OUT', completedAt: NOW }, /^You were paid\. If PinGig/],
+])('a settled dispute is told to %s as theirs: %o', async (who, changes, words) => {
+  await open(who, { disputedAt: NOW, ...changes });
+  expect(screen.getByText('The dispute is settled')).toBeTruthy();
+  expect(screen.getByText(words)).toBeTruthy();
 });
 
 it('says what happens to the money when cancelled while the payment is confirming', async () => {
