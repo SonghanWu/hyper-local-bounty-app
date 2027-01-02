@@ -137,7 +137,13 @@ describe('after an account is deleted', () => {
   it('is refused while money is held, and works once when asked twice at once', async () => {
     const [ann, ben] = [await h.user('Ann'), await h.user('Ben')];
     const order = await h.disputedOrder(ann, ben);
-    for (const who of [ann, ben]) expect((await h.http('DELETE', '/users/me', { as: who })).status).toBe(400);
+    const refused = (who: typeof ann) => h.http('DELETE', '/users/me', { as: who }).then(({ status, body }) => `${status} ${body.message}`);
+    for (const who of [ann, ben]) {
+      expect(await refused(who)).toBe('400 You have 1 open gig. Complete or cancel it before deleting your account.');
+    }
+    const more = await h.paidOrder(ann);
+    expect(await refused(ann)).toBe('400 You have 2 open gigs. Complete or cancel them before deleting your account.');
+    await h.orders.cancelOrder(more.id, ann.id);
     const run = await runScript(h, 'moderate', 'delete-account', ann.id);
     expect(run.out).toContain('open gig');
     await h.orders.resolveDispute(order.id, 'payout');
